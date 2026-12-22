@@ -153,7 +153,7 @@ enum class PdfEngine(val slug: String, private val ko: String, private val en: S
     }
 }
 
-/** 조건에 맞을 때 기본 가격을 대신하는 가격. 시각은 UTC 기준 HHMM이고, 조건이 없으면 null이나 빈 목록이다. */
+/** 조건에 맞을 때 기본 가격을 대신하는 가격. 입력이 minTokens를 넘어야 적용된다. 시각은 UTC 기준 HHMM이고, 조건이 없으면 0이나 null, 빈 목록이다. */
 data class PriceRule(
     val minTokens: Int = 0,
     val days: List<String> = emptyList(),
@@ -229,6 +229,9 @@ data class UsageRecord(
     val today: Double = 0.0,
     val total: Double = 0.0,
 )
+
+/** 요금을 아직 모르는 생성의 ID와 요청이 끝난 시각(밀리초). */
+data class UnsettledCosts(val since: Map<String, Long> = emptyMap())
 
 enum class PresetMode(private val ko: String, private val en: String, private val koPrompt: String, private val enPrompt: String) {
     PWN(

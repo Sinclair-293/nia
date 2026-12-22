@@ -109,6 +109,10 @@ class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device
         get() = read("usage", UsageRecord())
         set(value) = write("usage", value)
 
+    var unsettled: UnsettledCosts
+        get() = read("unsettled", UnsettledCosts())
+        set(value) = write("unsettled", value)
+
     var calibration: TokenCalibration
         get() = read("calibration", TokenCalibration())
         set(value) = write("calibration", value)

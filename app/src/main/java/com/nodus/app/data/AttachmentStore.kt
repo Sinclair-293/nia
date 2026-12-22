@@ -30,7 +30,11 @@ class AttachmentStore(private val context: Context) {
         val name = displayName(uri)
         val type = context.contentResolver.getType(uri).orEmpty()
         // 이미지인데 종류를 모른다고 답하는 앱도 있어 확장자도 본다.
-        if (type.startsWith("image/") && "svg" !in type || imageName.containsMatchIn(name)) return@withContext importImage(uri, name)
+        if (type.startsWith("image/") && "svg" !in type || imageName.containsMatchIn(name)) return@withContext try {
+            importImage(uri, name)
+        } catch (e: OutOfMemoryError) {
+            throw IOException(tr("$name: 이미지가 너무 커서 처리할 수 없습니다.", "$name: The image is too large to process."), e)
+        }
         val stream = context.contentResolver.openInputStream(uri) ?: throw IOException(tr("파일을 열 수 없습니다.", "Could not open the file."))
         val bytes = stream.use { readLimited(it, MAX_PDF_BYTES) }
             ?: throw IOException(tr(

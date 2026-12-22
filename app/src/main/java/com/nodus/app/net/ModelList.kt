@@ -54,6 +54,7 @@ fun parseModels(json: String): List<ModelInfo> {
             restricted = needsApproval(m.str("description").orEmpty()),
             expires = m.str("expiration_date").orEmpty().take(10),
             created = m.dbl("created")?.toLong() ?: 0,
+            // 규칙에 없는 가격은 기본 가격을 따른다.
             priceRules = pricing?.items("overrides").orEmpty().filter { it.isJsonObject }.mapNotNull {
                 val rule = it.asJsonObject
                 PriceRule(
@@ -61,8 +62,8 @@ fun parseModels(json: String): List<ModelInfo> {
                     days = rule.items("utc_days").filter { day -> day.isJsonPrimitive }.map { day -> day.asString.lowercase() },
                     start = rule.int("utc_start"),
                     end = rule.int("utc_end"),
-                    prompt = rule.money("prompt") ?: return@mapNotNull null,
-                    completion = rule.money("completion") ?: return@mapNotNull null,
+                    prompt = rule.money("prompt") ?: pricing?.money("prompt") ?: return@mapNotNull null,
+                    completion = rule.money("completion") ?: pricing?.money("completion") ?: return@mapNotNull null,
                 )
             },
             reasoning = m.obj("reasoning")?.let(::reasoningSupport),

@@ -282,4 +282,52 @@ class OpenRouterClientTest {
         assertTrue("하루" in describeError(ApiException(429, "Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day")))
         assertTrue("잠시 후" in describeError(ApiException(429, "Rate limit exceeded: free-models-per-min.")))
     }
+
+    /** 크레딧 부족이 아닌데 충전하라고 안내하면 사용자가 엉뚱한 것을 고친다. */
+    @Test
+    fun explainsWhichLimitCaused402() {
+        fun hint(source: String): String {
+            server.enqueue(MockResponse().setResponseCode(402).setBody("""{"error":{"code":402,"message":"no","metadata":{"limit_source":"$source"}}}"""))
+            val error = assertThrows(ApiException::class.java) { runBlocking { client.stream("K", body).toList() } }
+            return describeError(error)
+        }
+        hint("openrouter_in_flight_budget").let { assertTrue("잠시 후" in it); assertFalse("부족" in it) }
+        hint("openrouter_key_limit").let { assertTrue("키" in it); assertFalse("부족" in it) }
+        assertTrue("크레딧이 부족" in hint("openrouter_credits"))
+    }
+
+    /** 거절 문구는 본문이 아니라 refusal에 따로 올 수 있다. 버리면 빈 응답으로 보인다. */
+    @Test
+    fun showsRefusalMessage() = runBlocking {
+        server.enqueue(
+            sse(
+                """{"id":"g","model":"a/b","choices":[{"delta":{"content":null,"refusal":"도와드릴 "}}]}""",
+                """{"id":"g","model":"a/b","choices":[{"delta":{"refusal":"수 없습니다"}}]}""",
+                """{"id":"g","choices":[{"delta":{"content":"","refusal":null},"finish_reason":"stop"}]}""",
+                """{"id":"g","choices":[{"delta":{"content":""},"finish_reason":"stop"}],"usage":{"cost":0.1}}""",
+                "[DONE]",
+            ),
+        )
+        val events = client.stream("K", body).toList()
+        assertEquals("도와드릴 수 없습니다", events.filterIsInstance<StreamEvent.Text>().joinToString("") { it.delta })
+        assertEquals(setOf("refusal"), events.filterIsInstance<StreamEvent.Finish>().map { it.reason }.toSet())
+    }
+
+    /** 첫 조각이 오기 전에 멈추거나 끊겨도 요금을 조회할 수 있어야 한다. */
+    @Test
+    fun knowsGenerationIdBeforeTheFirstChunk() = runBlocking {
+        server.enqueue(MockResponse().setHeader("X-Generation-Id", "gen-9").setBody(": OPENROUTER PROCESSING\n\n"))
+        val events = mutableListOf<StreamEvent>()
+        assertTrue(runCatching { client.stream("K", body).collect { events += it } }.exceptionOrNull() is IOException)
+        assertEquals(listOf<StreamEvent>(StreamEvent.Meta("gen-9", "")), events)
+    }
+
+    /** 지급받은 크레딧은 구입한 크레딧과 따로 온다. 빼면 쓸 수 있는데도 잔액이 없다고 막는다. */
+    @Test
+    fun countsGrantedCredits() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"data":{"total_credits":0,"total_usage":0,"grant_credits":250,"grant_usage":102.5}}"""))
+        assertEquals(147.5, client.balance("K").remaining, 1e-9)
+        server.enqueue(MockResponse().setBody("""{"data":{"total_credits":3,"total_usage":1,"grant_credits":5,"grant_usage":6}}"""))
+        assertEquals(2.0, client.balance("K").remaining, 1e-9)
+    }
 }

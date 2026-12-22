@@ -67,7 +67,7 @@ fun createSandbox(
         override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult) = block(result)
         override fun onJsPrompt(view: WebView, url: String, message: String, default: String?, result: JsPromptResult) = block(result)
 
-        // 문서는 다른 주소로 갈 수 없으므로 떠날지 물을 일이 없다.
+        // 미리보기에는 떠나면 잃을 것이 없으므로 묻지 않는다.
         override fun onJsBeforeUnload(view: WebView, url: String, message: String, result: JsResult): Boolean {
             result.confirm()
             return true

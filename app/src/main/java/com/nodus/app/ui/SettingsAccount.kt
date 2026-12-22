@@ -87,6 +87,10 @@ fun DataPolicySection(vm: ChatViewModel) {
                     tr(
                         "그런 곳도 빼려면 OpenRouter 계정 설정에서 'ZDR only'를 고르세요.",
                         "To exclude those too, choose 'ZDR only' in your OpenRouter account settings.",
+                    ) +
+                    tr(
+                        " OpenRouter는 모든 요청에서 아동 성착취물을 검사하며, 의심되는 내용은 이 설정과 상관없이 보관할 수 있습니다.",
+                        " OpenRouter screens every request for child sexual abuse material and may retain suspected content regardless of this setting.",
                     )
             },
         )

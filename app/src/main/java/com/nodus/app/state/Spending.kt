@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nodus.app.data.PrefsStore
+import com.nodus.app.data.UnsettledCosts
 import com.nodus.app.data.UsageRecord
 import com.nodus.app.logic.Budget
 import com.nodus.app.logic.cost
@@ -20,6 +21,12 @@ import kotlinx.coroutines.launch
 /** OpenRouter의 잔액은 사용 직후 잠시 이전 값을 돌려줄 수 있다. */
 private const val BALANCE_LAG_MS = 60_000L
 
+/** 응답에 요금이 없던 요청의 요금을 바로 이어서 조회하는 간격. 그래도 모르면 잔액을 새로 읽을 때마다 다시 조회한다. */
+private val COST_DELAYS_MS = longArrayOf(1500, 3000, 6000, 12000)
+private const val COST_RETRY_AFTER_MS = 25_000L
+private const val COST_MAX_AGE_MS = 24 * 60 * 60 * 1000L
+private const val MAX_UNSETTLED = 20
+
 /** 이 앱의 사용액과 한도, OpenRouter의 잔액. */
 class Spending(
     private val scope: CoroutineScope,
@@ -35,6 +42,7 @@ class Spending(
         private set
 
     private var balanceJob: Job? = null
+    private var settleJob: Job? = null
     private var lastChargeAt = 0L
 
     /** 한도까지 남은 금액. 한도가 없으면 null이다. */
@@ -64,6 +72,7 @@ class Spending(
             balanceError = null
             return
         }
+        settleLate(key)
         balanceJob = scope.launch {
             try {
                 while (true) {
@@ -102,10 +111,44 @@ class Spending(
         if (cost != null) {
             charge(cost)
         } else if (generationId != null) {
+            // 조회를 마치기 전에 앱이 종료되거나 연결이 끊겨도 한도에서 빠지지 않게 적어 둔다.
+            val waiting = prefs.unsettled.since + (generationId to System.currentTimeMillis())
+            prefs.unsettled = UnsettledCosts(waiting.entries.sortedBy { it.value }.takeLast(MAX_UNSETTLED).associate { it.key to it.value })
             scope.launch {
-                val late = client.generationCost(apiKey, generationId) ?: return@launch
-                charge(late)
-                onLate(late)
+                for (wait in COST_DELAYS_MS) {
+                    delay(wait)
+                    val late = client.generationCost(apiKey, generationId) ?: continue
+                    if (settled(generationId)) {
+                        charge(late)
+                        onLate(late)
+                    }
+                    break
+                }
+            }
+        }
+    }
+
+    /** 요금을 알아낸 생성을 목록에서 뺀다. 이미 빠져 있으면 다른 조회가 기록한 것이므로 false다. */
+    private fun settled(id: String): Boolean {
+        val waiting = prefs.unsettled.since
+        if (id !in waiting) return false
+        prefs.unsettled = UnsettledCosts(waiting - id)
+        return true
+    }
+
+    /** 전에 알아내지 못한 요금을 다시 조회한다. 서버의 잔액에는 이미 반영돼 있으므로 사용액에만 더한다. */
+    private fun settleLate(key: String) {
+        if (settleJob?.isActive == true) return
+        settleJob = scope.launch {
+            for ((id, since) in prefs.unsettled.since) {
+                val age = System.currentTimeMillis() - since
+                if (age in 0 until COST_RETRY_AFTER_MS) continue
+                val cost = client.generationCost(key, id)
+                if (cost != null) {
+                    if (settled(id)) save(Budget.add(usage, today(), cost))
+                } else if (age !in 0..COST_MAX_AGE_MS) {
+                    settled(id)
+                }
             }
         }
     }

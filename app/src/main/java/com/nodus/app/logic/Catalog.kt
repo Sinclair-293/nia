@@ -21,12 +21,14 @@ fun ModelInfo.rate(inputTokens: Int, now: ZonedDateTime = ZonedDateTime.now()): 
     val utc = now.withZoneSameInstant(ZoneOffset.UTC)
     val time = utc.hour * 100 + utc.minute
     val day = utc.dayOfWeek.name.lowercase(Locale.ROOT)
-    val rule = priceRules.filter { rule ->
+    val rules = priceRules.filter { rule ->
         val start = rule.start ?: 0
         val end = rule.end?.takeIf { it > 0 } ?: 2400
         val inWindow = if (start < end) time in start until end else time >= start || time < end
-        inputTokens >= rule.minTokens && inWindow && (rule.days.isEmpty() || day in rule.days)
-    }.maxByOrNull { it.minTokens }
+        (rule.minTokens == 0 || inputTokens > rule.minTokens) && inWindow && (rule.days.isEmpty() || day in rule.days)
+    }
+    // OpenRouter는 길이 조건이 없는 규칙을 차례로 적용한 뒤, 길이 조건이 가장 높은 규칙 하나를 적용한다.
+    val rule = rules.filter { it.minTokens > 0 }.maxByOrNull { it.minTokens } ?: rules.lastOrNull()
     return if (rule != null) rule.prompt to rule.completion else (promptPrice ?: return null) to (completionPrice ?: return null)
 }
 
@@ -71,8 +73,8 @@ fun ModelInfo.cost(input: Int, output: Int, cached: Int = 0, written: Int = 0): 
 fun priceRuleLabel(model: ModelInfo): String? {
     val tiers = model.priceRules.filter { it.minTokens > 0 }.sortedBy { it.minTokens }.map {
         tr(
-            "입력 ${contextLabel(it.minTokens)} 토큰부터 ${perMillion(it.prompt)} / ${perMillion(it.completion)}",
-            "From ${contextLabel(it.minTokens)} input tokens: ${perMillion(it.prompt)} / ${perMillion(it.completion)}",
+            "입력 ${contextLabel(it.minTokens)} 토큰 초과 ${perMillion(it.prompt)} / ${perMillion(it.completion)}",
+            "Over ${contextLabel(it.minTokens)} input tokens: ${perMillion(it.prompt)} / ${perMillion(it.completion)}",
         )
     }
     val timed = if (model.priceRules.any { it.start != null || it.days.isNotEmpty() }) listOf(tr(

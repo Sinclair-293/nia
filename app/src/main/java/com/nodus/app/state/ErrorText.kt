@@ -32,7 +32,16 @@ internal fun describeError(e: IOException, direct: Provider? = null): String {
             "API 키를 확인하세요.",
             "Check your API key.",
         ) else tr("설정의 ${direct.label} API 키를 확인하세요.", "Check your ${direct.label} API key in Settings.")
-        402 -> if (direct != null) tr("${direct.label} 계정의 크레딧을 확인하세요.", "Check the credit in your ${direct.label} account.") else tr(
+        402 -> if (direct != null) tr("${direct.label} 계정의 크레딧을 확인하세요.", "Check the credit in your ${direct.label} account.")
+        else if (e.limit == "openrouter_in_flight_budget") tr(
+            "방금 보낸 요청들의 요금이 아직 정산되지 않아 거절됐습니다. 잠시 후 다시 시도하세요.",
+            "Turned down because recent requests have not been billed yet. Try again in a moment.",
+        )
+        else if (e.limit == "openrouter_key_limit") tr(
+            "API 키에 설정된 한도를 넘었습니다. OpenRouter 키 설정에서 한도를 늘리세요.",
+            "Your API key's limit was exceeded. Raise it in the OpenRouter key settings.",
+        )
+        else tr(
             "크레딧이 부족합니다. 충전하거나 최대 응답 토큰을 줄이거나 더 저렴한 모델을 선택하세요. 무료 모델도 웹 검색과 PDF OCR은 유료입니다.",
             "Not enough credit. Top up, lower the maximum response tokens, or choose a cheaper model. Web search and PDF OCR cost money even with free models.",
         )

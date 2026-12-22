@@ -87,7 +87,8 @@ fun ModelDropdown(
         val width = if (phone) 340.dp else 440.dp
         var query by remember { mutableStateOf("") }
         val results = remember(vm.catalog, query, vm.newestFirst) { searchModels(vm.catalog, query, vm.newestFirst) }
-        val recent = remember(vm.catalog) { vm.settings.recentModels.mapNotNull { vm.catalog.find(it) } }
+        // `이름`과 `이름:online`을 둘 다 골랐으면 같은 모델이 두 번 나온다.
+        val recent = remember(vm.catalog) { vm.settings.recentModels.mapNotNull { vm.catalog.find(it) }.distinctBy { it.id } }
         val list = rememberLazyListState()
         LaunchedEffect(query, vm.newestFirst) { list.scrollToItem(0) }
         val pick: (String) -> Unit = {

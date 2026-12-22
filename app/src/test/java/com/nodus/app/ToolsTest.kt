@@ -20,6 +20,7 @@ import com.nodus.app.logic.rate
 import com.nodus.app.logic.searchModels
 import com.nodus.app.net.TcpClient
 import com.nodus.app.net.TcpEvent
+import com.nodus.app.net.parseModels
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
@@ -95,15 +96,32 @@ class ToolsTest {
         )
         val tuesday = ZonedDateTime.parse("2026-12-22T12:00:00Z")
         assertEquals(1e-6 to 2e-6, model.rate(199_999, tuesday))
-        assertEquals(2e-6 to 3e-6, model.rate(200_000, tuesday))
+        assertEquals(1e-6 to 2e-6, model.rate(200_000, tuesday))
+        assertEquals(2e-6 to 3e-6, model.rate(200_001, tuesday))
+        // 입력 길이 조건이 시간 조건보다 우선한다.
+        assertEquals(2e-6 to 3e-6, model.rate(200_001, ZonedDateTime.parse("2026-12-19T08:00:00Z")))
         // 한국 시간 일요일 오전 8시는 UTC로 토요일이다.
         assertEquals(5e-7 to 1e-6, model.rate(10, ZonedDateTime.parse("2026-12-20T08:00:00+09:00")))
         assertEquals(4e-7 to 9e-7, model.rate(10, ZonedDateTime.parse("2026-12-21T00:59:00Z")))
         assertEquals(1e-6 to 2e-6, model.rate(10, ZonedDateTime.parse("2026-12-21T01:00:00Z")))
         assertEquals(4e-7 to 9e-7, model.rate(10, ZonedDateTime.parse("2026-12-21T15:00:00Z")))
         assertNull(ModelInfo(id = "x").rate(1, tuesday))
-        assertEquals("입력 200K 토큰부터 $2.00 / $3.00 · 시간대·요일별 요금 상이", priceRuleLabel(model))
+        assertEquals("입력 200K 토큰 초과 $2.00 / $3.00 · 시간대·요일별 요금 상이", priceRuleLabel(model))
         assertNull(priceRuleLabel(ModelInfo()))
+    }
+
+    /** 규칙에 없는 가격은 기본 가격을 따르고, 시간 조건이 겹치면 뒤에 적힌 것이 이긴다. */
+    @Test
+    fun followsDocumentedOverrideOrder() {
+        val model = parseModels(
+            """{"data":[{"id":"a/b","pricing":{"prompt":"0.000001","completion":"0.000002","overrides":[
+            {"utc_days":["tuesday"],"prompt":"0.000003"},
+            {"utc_start":1000,"utc_end":1300,"completion":"0.000005"},
+            {"min_prompt_tokens":100,"prompt":"0.000009"}]}}]}""",
+        ).single()
+        assertEquals(1e-6 to 5e-6, model.rate(0, ZonedDateTime.parse("2026-12-22T12:00:00Z")))
+        assertEquals(3e-6 to 2e-6, model.rate(0, ZonedDateTime.parse("2026-12-22T13:00:00Z")))
+        assertEquals(9e-6 to 2e-6, model.rate(101, ZonedDateTime.parse("2026-12-22T12:00:00Z")))
     }
 
     /** 어림값이 구간 경계 바로 아래면 실제로는 비싼 구간일 수 있으므로 비싼 쪽으로 계획한다. */

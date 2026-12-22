@@ -9,7 +9,6 @@ import com.nodus.app.tr
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -44,8 +43,11 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
 
     private fun read(response: Response, emit: (StreamEvent) -> Boolean) {
         if (!response.isSuccessful) throw apiError(response.code, response.body?.string().orEmpty())
+        // 첫 조각이 오기 전에 중단해도 요금을 조회할 수 있게 한다.
+        response.header("X-Generation-Id")?.let { if (!emit(StreamEvent.Meta(it, ""))) return }
         val source = response.body?.source() ?: throw IOException(tr("응답 본문이 비어 있습니다.", "The response body is empty."))
         var finished = false
+        var refused = false
         var metaSent = false
         // 상태 코드가 200이어도 SSE가 아니라 오류 JSON이 올 수 있어, 첫 데이터가 오기 전의 글을 모아 둔다.
         val other = StringBuilder()
@@ -75,6 +77,10 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
             val delta = choice?.obj("delta")
             delta?.str("reasoning")?.takeIf { it.isNotEmpty() }?.let { if (!emit(StreamEvent.Reasoning(it))) return }
             delta?.str("content")?.takeIf { it.isNotEmpty() }?.let { if (!emit(StreamEvent.Text(it))) return }
+            delta?.str("refusal")?.takeIf { it.isNotEmpty() }?.let {
+                refused = true
+                if (!emit(StreamEvent.Text(it))) return
+            }
             delta?.arr("annotations")?.forEach { item ->
                 val cite = item.takeIf { it.isJsonObject }?.asJsonObject?.obj("url_citation") ?: return@forEach
                 val url = cite.str("url") ?: return@forEach
@@ -86,7 +92,7 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
             choice?.str("finish_reason")?.let {
                 // 모델이 검색을 요청했다는 뜻일 뿐이고 답변은 그 뒤에 온다.
                 finished = it != TOOL_CALLS
-                if (!emit(StreamEvent.Finish(it))) return
+                if (!emit(StreamEvent.Finish(if (refused) "refusal" else it))) return
             }
             chunk.obj("usage")?.let {
                 val reasoning = it.obj("completion_tokens_details")?.count("reasoning_tokens") ?: 0
@@ -139,7 +145,9 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
         try {
             val data = getData(apiKey, "credits")
             val total = data.dbl("total_credits") ?: throw IOException(tr("잔액 응답 형식이 다릅니다.", "Unexpected format in the balance response."))
-            Balance(total - (data.dbl("total_usage") ?: 0.0), isKeyLimit = false)
+            // 지급받은 크레딧은 구입한 크레딧에 들어 있지 않다. 일부 모델에만 쓸 수 있기도 하지만 그 판단은 서버에 맡긴다.
+            val granted = (data.dbl("grant_credits") ?: 0.0) - (data.dbl("grant_usage") ?: 0.0)
+            Balance(total - (data.dbl("total_usage") ?: 0.0) + granted.coerceAtLeast(0.0), isKeyLimit = false)
         } catch (e: ApiException) {
             if (e.code != 401 && e.code != 403) throw e
             val left = runCatching { getData(apiKey, "key").dbl("limit_remaining") }.getOrNull() ?: throw e
@@ -147,18 +155,13 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
         }
     }
 
-    /** 중단된 요청처럼 usage 청크를 받지 못한 생성의 비용을 나중에 조회한다. */
+    /** 중단된 요청처럼 usage 청크를 받지 못한 생성의 비용. 아직 알 수 없으면 null이다. */
     suspend fun generationCost(apiKey: String, id: String): Double? = withContext(Dispatchers.IO) {
-        for (wait in longArrayOf(1500, 3000, 6000, 12000)) {
-            delay(wait)
-            val cost = try {
-                getData(apiKey, "generation", id).money("total_cost")
-            } catch (_: IOException) {
-                null
-            }
-            if (cost != null) return@withContext cost
+        try {
+            getData(apiKey, "generation", id).money("total_cost")
+        } catch (_: IOException) {
+            null
         }
-        null
     }
 
     private fun getData(apiKey: String, path: String, id: String? = null): JsonObject =
