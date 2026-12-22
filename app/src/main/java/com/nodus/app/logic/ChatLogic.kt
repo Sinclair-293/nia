@@ -76,5 +76,9 @@ fun parseMemoryCommand(input: String): String? =
 fun makeTitle(firstMessage: String): String {
     if (firstMessage.startsWith(ErrorAnalysis.INSTRUCTION)) return "에러 분석"
     val line = firstMessage.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return "새 대화"
-    return if (line.length > 32) line.take(32) + "…" else line
+    return if (line.length > 32) takeWhole(line, 32) + "…" else line
 }
+
+/** 앞에서 [limit]자를 자른다. 이모지처럼 두 글자로 저장되는 문자를 반으로 가르지 않는다. */
+fun takeWhole(text: String, limit: Int): String =
+    text.take(if (limit in 1..<text.length && text[limit - 1].isHighSurrogate()) limit - 1 else limit)

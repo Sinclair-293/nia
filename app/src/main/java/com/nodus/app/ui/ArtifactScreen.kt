@@ -62,6 +62,7 @@ import com.nodus.app.logic.artifactFileName
 import com.nodus.app.logic.codeLines
 import com.nodus.app.logic.hasMachineCode
 import com.nodus.app.logic.sandboxOrigin
+import com.nodus.app.logic.takeWhole
 import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +89,10 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
     val copy = rememberCopy()
     val save = rememberSave()
     val focus = LocalFocusManager.current
-    LaunchedEffect(tab) { if (tab != ArtifactTab.EDIT) focus.clearFocus() }
+    LaunchedEffect(tab) {
+        if (tab != ArtifactTab.EDIT) focus.clearFocus()
+        if (tab == ArtifactTab.PREVIEW || tab == ArtifactTab.CONSOLE) vm.onSandboxUsed()
+    }
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
@@ -146,7 +150,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                     ArtifactTab.VIEW -> CodeView(state, hideMachineCode) { hideMachineCode = it }
                     ArtifactTab.EDIT -> CodeEditor(state)
                     ArtifactTab.PREVIEW -> if (document != null) {
-                        key(reload, document) { WebPreview(document, state.storageKey) }
+                        key(reload, document) { WebPreview(document, state.storageKey, dialogs = { !vm.stealth }) }
                     } else {
                         Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                             Text(
@@ -232,8 +236,10 @@ private fun CodeView(state: ArtifactState, hideMachineCode: Boolean, onHideMachi
     }
 }
 
+private const val MAX_ERROR_LENGTH = 2_000
+
 @Composable
-private fun WebPreview(document: String, storageKey: String) {
+private fun WebPreview(document: String, storageKey: String, dialogs: () -> Boolean) {
     val errors = remember { mutableStateListOf<String>() }
     var crashed by remember { mutableStateOf(false) }
 
@@ -251,9 +257,10 @@ private fun WebPreview(document: String, storageKey: String) {
                             context,
                             document,
                             sandboxOrigin(storageKey),
+                            dialogs,
                             onConsole = { message ->
                                 if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR && errors.size < 20) {
-                                    errors += "${message.message()} (줄 ${message.lineNumber()})"
+                                    errors += "${takeWhole(message.message(), MAX_ERROR_LENGTH)} (줄 ${message.lineNumber()})"
                                 }
                             },
                             onGone = { crashed = true },

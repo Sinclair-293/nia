@@ -7,6 +7,9 @@ import android.graphics.Color
 import android.util.Log
 import android.view.View
 import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -16,21 +19,27 @@ import android.webkit.WebViewClient
 import android.webkit.WebViewRenderProcess
 import android.webkit.WebViewRenderProcessClient
 
+private const val MAX_DIALOGS = 20
+
 /**
  * AI가 만들었거나 사용자가 고친 신뢰할 수 없는 코드를 실행하므로 앱 데이터에 닿을 통로를 두지 않는다:
- * addJavascriptInterface를 쓰지 않고, 파일/콘텐츠 접근을 끄고, 실제로 존재하지 않는 출처에서 실행한다.
+ * addJavascriptInterface를 쓰지 않고, 파일/콘텐츠 접근과 쿠키를 끄고, 실제로 존재하지 않는 출처에서 실행한다.
  *
  * @param origin 출처가 같은 문서끼리는 저장한 데이터를 서로 읽을 수 있다. sandboxOrigin으로 나눈다.
+ * @param dialogs alert, confirm, prompt를 띄워도 되는지. 창 위에 따로 뜨므로 위장 화면도 가린다.
  */
 @SuppressLint("SetJavaScriptEnabled")
 fun createSandbox(
     context: Context,
     document: String,
     origin: String,
+    dialogs: () -> Boolean,
     onConsole: (ConsoleMessage) -> Unit,
     onLoaded: (WebView) -> Unit = {},
     onGone: () -> Unit,
 ): WebView = WebView(context).apply {
+    // 쿠키는 상위 도메인에 저장할 수 있어 출처를 나눠도 다른 코드의 미리보기가 읽는다.
+    CookieManager.getInstance().setAcceptCookie(false)
     setBackgroundColor(Color.BLACK)
     settings.apply {
         javaScriptEnabled = true
@@ -42,6 +51,25 @@ fun createSandbox(
         mediaPlaybackRequiresUserGesture = true
     }
     webChromeClient = object : WebChromeClient() {
+        private var shown = 0
+
+        /** 반복해서 띄우면 앱을 쓸 수 없게 되므로 문서마다 횟수를 제한한다. true면 띄우지 않고 취소로 답했다. */
+        private fun block(result: JsResult): Boolean {
+            if (dialogs() && ++shown <= MAX_DIALOGS) return false
+            result.cancel()
+            return true
+        }
+
+        override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult) = block(result)
+        override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult) = block(result)
+        override fun onJsPrompt(view: WebView, url: String, message: String, default: String?, result: JsPromptResult) = block(result)
+
+        // 문서는 다른 주소로 갈 수 없으므로 떠날지 물을 일이 없다.
+        override fun onJsBeforeUnload(view: WebView, url: String, message: String, result: JsResult): Boolean {
+            result.confirm()
+            return true
+        }
+
         override fun onConsoleMessage(message: ConsoleMessage): Boolean {
             onConsole(message)
             return true
@@ -80,11 +108,14 @@ fun createSandbox(
     loadDataWithBaseURL(origin, document, "text/html", "utf-8", null)
 }
 
-/** 미리보기나 콘솔에서 실행한 코드가 localStorage 등에 남긴 데이터를 지운다. */
-fun clearSandboxStorage(origins: Collection<String>) {
+/**
+ * 미리보기와 콘솔에서 실행한 모든 코드가 localStorage 등에 남긴 데이터를 지운다.
+ * 출처 하나만 지우는 deleteOrigin은 Web SQL만 지운다고 문서에 적혀 있어 쓰지 않는다.
+ */
+fun clearSandboxStorage() {
     try {
-        val storage = WebStorage.getInstance()
-        origins.forEach(storage::deleteOrigin)
+        WebStorage.getInstance().deleteAllData()
+        CookieManager.getInstance().removeAllCookies(null)
     } catch (e: RuntimeException) {
         Log.e("Sandbox", "저장 공간을 지울 수 없음", e)
     }

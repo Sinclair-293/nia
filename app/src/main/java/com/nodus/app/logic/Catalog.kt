@@ -38,7 +38,10 @@ fun ModelInfo.cost(input: Int, output: Int, cached: Int = 0, written: Int = 0): 
     val (prompt, completion) = rate(input) ?: return null
     // 입력 길이나 시간대에 따라 가격이 달라져도 캐시 가격의 비율은 같다.
     fun factor(price: Double?) = if (price != null && promptPrice != null && promptPrice > 0) price / promptPrice else 1.0
-    val units = (input - cached - written) + cached * factor(cacheReadPrice) + written * factor(cacheWritePrice)
+    // 캐시 토큰은 입력의 일부다. 응답이 어긋나 더 크게 오면 요금이 음수가 되지 않게 자른다.
+    val read = cached.coerceIn(0, input)
+    val stored = written.coerceIn(0, input - read)
+    val units = (input - read - stored) + read * factor(cacheReadPrice) + stored * factor(cacheWritePrice)
     return units * prompt + output * completion
 }
 

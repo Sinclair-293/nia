@@ -4,9 +4,11 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.nodus.app.net.count
 import com.nodus.app.net.dbl
 import com.nodus.app.net.int
 import com.nodus.app.net.items
+import com.nodus.app.net.money
 import com.nodus.app.net.obj
 import com.nodus.app.net.str
 import java.text.SimpleDateFormat
@@ -18,6 +20,9 @@ class BackupData(val sessions: List<ChatSession>, val personalization: Personali
 
 object Backup {
     private const val FORMAT = "nodus-backup"
+
+    /** 텍스트 첨부는 512KB까지라 이보다 많을 수 없다. 큰 값을 그대로 두면 합계가 넘쳐 음수가 된다. */
+    private const val MAX_FILE_TOKENS = 1_000_000
     private val gson = Gson()
     private val pretty = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
@@ -79,11 +84,21 @@ object Backup {
             model = o.str("model").orEmpty(),
             createdAt = o.dbl("createdAt")?.toLong() ?: updated,
             updatedAt = updated,
-            // 메시지 ID는 LazyColumn의 key이므로 한 세션 안에서 중복되면 안 된다.
-            messages = o.items("messages").filter { it.isJsonObject }
-                .map { decodeMessage(it.asJsonObject) }.distinctBy { it.id },
+            messages = uniqueIds(o.items("messages").filter { it.isJsonObject }.map { decodeMessage(it.asJsonObject) }),
             pinned = o.str("pinned") == "true",
         )
+    }
+
+    /**
+     * 메시지 ID는 화면 목록(LazyColumn)의 key라서 한 대화 안에서 겹치면 앱이 종료된다.
+     * 가려진 버전도 화면에 나올 수 있으므로 함께 확인하고, 겹치는 메시지는 버리고 겹치는 버전에는 새 ID를 준다.
+     */
+    private fun uniqueIds(messages: List<ChatMessage>): List<ChatMessage> {
+        val shown = messages.distinctBy { it.id }
+        val used = shown.mapTo(mutableSetOf()) { it.id }
+        return shown.map { m ->
+            m.copy(versions = m.versions.map { if (used.add(it.id)) it else it.copy(id = UUID.randomUUID().toString()) })
+        }
     }
 
     private fun decodeMessage(o: JsonObject): ChatMessage {
@@ -98,13 +113,13 @@ object Backup {
         original = o.str("original").orEmpty(),
         reasoning = o.str("reasoning").orEmpty(),
         model = o.str("model").orEmpty(),
-        cost = o.dbl("cost"),
-        outputTokens = o.dbl("outputTokens")?.toInt(),
+        cost = o.money("cost"),
+        outputTokens = o.count("outputTokens"),
         outputEstimated = o.str("outputEstimated") == "true",
-        promptTokens = o.dbl("promptTokens")?.toInt(),
-        cachedTokens = o.dbl("cachedTokens")?.toInt() ?: 0,
-        hiddenTokens = o.dbl("hiddenTokens")?.toInt() ?: 0,
-        seconds = o.dbl("seconds"),
+        promptTokens = o.count("promptTokens"),
+        cachedTokens = o.count("cachedTokens") ?: 0,
+        hiddenTokens = o.count("hiddenTokens") ?: 0,
+        seconds = o.money("seconds"),
         citations = o.items("citations").filter { it.isJsonObject }.mapNotNull {
             val c = it.asJsonObject
             c.str("url")?.let { url -> Citation(c.str("title") ?: url, url) }
@@ -116,8 +131,8 @@ object Backup {
                 id = id,
                 name = a.str("name").orEmpty(),
                 isPdf = a.str("isPdf") == "true",
-                size = a.dbl("size")?.toLong() ?: 0,
-                tokens = a.dbl("tokens")?.toInt() ?: 0,
+                size = a.money("size")?.toLong() ?: 0,
+                tokens = (a.count("tokens") ?: 0).coerceAtMost(MAX_FILE_TOKENS),
                 repoPath = a.str("repoPath").orEmpty(),
                 repoSha = a.str("repoSha").orEmpty(),
                 mime = a.str("mime").orEmpty(),

@@ -248,11 +248,11 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
                 if (!emit(StreamEvent.Finish(it))) return
             }
             chunk.obj("usage")?.let {
-                val reasoning = it.obj("completion_tokens_details")?.int("reasoning_tokens") ?: 0
+                val reasoning = it.obj("completion_tokens_details")?.count("reasoning_tokens") ?: 0
                 val prompt = it.obj("prompt_tokens_details")
                 val usage = StreamEvent.Usage(
-                    it.dbl("cost"), it.int("completion_tokens"), it.int("prompt_tokens"), reasoning,
-                    prompt?.int("cached_tokens"), prompt?.int("cache_write_tokens"),
+                    it.money("cost"), it.count("completion_tokens"), it.count("prompt_tokens"), reasoning,
+                    prompt?.count("cached_tokens"), prompt?.count("cache_write_tokens"),
                 )
                 if (!emit(usage)) return
             }
@@ -297,7 +297,7 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
         for (wait in longArrayOf(1500, 3000, 6000, 12000)) {
             delay(wait)
             val cost = try {
-                getData(apiKey, "generation", id).dbl("total_cost")
+                getData(apiKey, "generation", id).money("total_cost")
             } catch (_: IOException) {
                 null
             }
@@ -403,11 +403,11 @@ fun parseModels(json: String): List<ModelInfo> {
         ModelInfo(
             id = id,
             name = m.str("name") ?: id,
-            contextLength = m.int("context_length") ?: 0,
-            promptPrice = pricing?.dbl("prompt")?.takeIf { it >= 0 },
-            completionPrice = pricing?.dbl("completion")?.takeIf { it >= 0 },
-            cacheReadPrice = pricing?.dbl("input_cache_read")?.takeIf { it >= 0 },
-            cacheWritePrice = pricing?.dbl("input_cache_write")?.takeIf { it >= 0 },
+            contextLength = m.count("context_length") ?: 0,
+            promptPrice = pricing?.money("prompt"),
+            completionPrice = pricing?.money("completion"),
+            cacheReadPrice = pricing?.money("input_cache_read"),
+            cacheWritePrice = pricing?.money("input_cache_write"),
             maxOutput = m.obj("top_provider")?.int("max_completion_tokens")?.takeIf { it > 0 },
             chat = chat,
             vision = m.obj("architecture")?.arr("input_modalities")?.any { it.isJsonPrimitive && it.asString == "image" } ?: true,
@@ -420,12 +420,12 @@ fun parseModels(json: String): List<ModelInfo> {
             priceRules = pricing?.items("overrides").orEmpty().filter { it.isJsonObject }.mapNotNull {
                 val rule = it.asJsonObject
                 PriceRule(
-                    minTokens = rule.int("min_prompt_tokens") ?: 0,
+                    minTokens = rule.count("min_prompt_tokens") ?: 0,
                     days = rule.items("utc_days").filter { day -> day.isJsonPrimitive }.map { day -> day.asString.lowercase() },
                     start = rule.int("utc_start"),
                     end = rule.int("utc_end"),
-                    prompt = rule.dbl("prompt") ?: return@mapNotNull null,
-                    completion = rule.dbl("completion") ?: return@mapNotNull null,
+                    prompt = rule.money("prompt") ?: return@mapNotNull null,
+                    completion = rule.money("completion") ?: return@mapNotNull null,
                 )
             },
             reasoning = m.obj("reasoning")?.let(::reasoningSupport),
@@ -450,5 +450,12 @@ internal fun JsonObject.arr(key: String): JsonArray? = get(key).present()?.takeI
 internal fun JsonObject.items(key: String): List<JsonElement> = arr(key)?.toList().orEmpty()
 internal fun JsonObject.str(key: String): String? =
     get(key).present()?.takeIf { it.isJsonPrimitive }?.asString
-internal fun JsonObject.dbl(key: String): Double? = str(key)?.toDoubleOrNull()
+/** NaN과 무한대는 계산을 망가뜨리고 JSON으로 다시 저장할 수도 없어 값이 없는 것으로 본다. */
+internal fun JsonObject.dbl(key: String): Double? = str(key)?.toDoubleOrNull()?.takeIf { it.isFinite() }
 internal fun JsonObject.int(key: String): Int? = dbl(key)?.toInt()
+
+/** 금액과 가격. 음수를 받으면 사용액이 줄어 한도가 무너지므로 값이 없는 것으로 본다. */
+internal fun JsonObject.money(key: String): Double? = dbl(key)?.takeIf { it >= 0 }
+
+/** 토큰 수처럼 음수일 수 없는 정수 */
+internal fun JsonObject.count(key: String): Int? = int(key)?.takeIf { it >= 0 }

@@ -36,6 +36,7 @@ import com.google.gson.JsonParser
 import com.nodus.app.ArtifactState
 import com.nodus.app.logic.consoleOrigin
 import com.nodus.app.logic.consoleRuntime
+import com.nodus.app.logic.takeWhole
 import com.nodus.app.net.int
 import com.nodus.app.net.str
 
@@ -50,6 +51,7 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
     private var queued: String? = null
     private var runId = 0
     private var unavailable = false
+    private var received = 0
 
     val lines = mutableStateListOf<ConsoleLine>()
     var status by mutableStateOf("")
@@ -68,6 +70,7 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
     fun start(runtime: String, code: String) {
         runId++
         lines.clear()
+        received = 0
         lastCode = code
         running = true
         status = "준비 중"
@@ -94,6 +97,7 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
             context,
             page,
             consoleOrigin(storageKey),
+            dialogs = { false }, // 코드가 도는 Worker에는 대화상자가 없다.
             onConsole = { receive(it.message()) },
             onLoaded = { view ->
                 loaded = true
@@ -124,14 +128,22 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
         val data = runCatching { JsonParser.parseString(message.removePrefix(PREFIX)).asJsonObject }.getOrNull() ?: return
         // 중단했거나 새로 시작한 뒤에 도착한 이전 실행의 출력은 버린다.
         // 실행한 코드가 형식을 꾸며 보낼 수 있으므로 타입을 확인하는 도우미로 읽는다.
-        if (data.int("id") != runId) return
+        if (data.int("id") != runId || !running) return
         val text = data.str("text").orEmpty()
         when (data.str("type")) {
-            "out" -> lines += ConsoleLine(text, false)
-            "err" -> lines += ConsoleLine(text, true)
+            "out" -> print(text, false)
+            "err" -> print(text, true)
             "status" -> status = if (text == "loading") "Python 로딩 중 (첫 실행은 수 초 소요)" else "실행 중"
             "done" -> finish(null)
         }
+    }
+
+    /** console.html도 출력량을 제한하지만, 실행한 코드가 그것을 거치지 않고 보낼 수 있어 여기서 다시 막는다. */
+    private fun print(text: String, isError: Boolean) {
+        if (received >= MAX_OUTPUT) return
+        val part = takeWhole(text, MAX_OUTPUT - received)
+        received += part.length + 1
+        lines += ConsoleLine(part, isError)
     }
 
     private fun finish(error: String?) {
@@ -142,6 +154,9 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
 
     private companion object {
         const val PREFIX = "@console"
+
+        /** console.html의 한도에 생략 안내까지 들어가는 크기 */
+        const val MAX_OUTPUT = 250_000
     }
 }
 

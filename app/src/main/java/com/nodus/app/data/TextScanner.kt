@@ -20,6 +20,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.hypot
 import kotlin.math.sqrt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -54,6 +55,11 @@ class TextScanner(private val context: Context) {
             throw IOException("이미지가 너무 커서 처리할 수 없습니다.", e)
         } catch (e: LinkageError) {
             throw IOException("이 기기에서 OCR 엔진을 불러올 수 없습니다.", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            // 사진을 건네준 앱이나 OCR 엔진이 어떤 예외를 던질지 알 수 없다.
+            throw IOException("이미지를 읽을 수 없습니다.", e)
         }
     }
 

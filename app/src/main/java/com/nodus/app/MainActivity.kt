@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -32,6 +33,15 @@ class MainActivity : ComponentActivity() {
 
     /** 다른 앱에서 공유한 글과 파일을 입력창에 넣는다. 보내는 것은 사용자가 한다. */
     private fun receive(intent: Intent) {
+        try {
+            share(intent)
+        } catch (e: RuntimeException) {
+            // 다른 앱이 이 앱에 없는 클래스를 넣어 보내면 값을 꺼낼 때 BadParcelableException이 난다.
+            Log.e("MainActivity", "공유받은 내용을 읽지 못함", e)
+        }
+    }
+
+    private fun share(intent: Intent) {
         // 최근 앱 목록에서 다시 열면 예전 공유가 그대로 한 번 더 들어온다.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val files = when (intent.action) {

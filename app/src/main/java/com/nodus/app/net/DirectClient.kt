@@ -262,14 +262,14 @@ private class AnthropicReader(slug: String) : EventReader(slug) {
     /** message_start의 출력 토큰은 아직 다 세지 않은 값이다. */
     private fun usage(json: JsonObject, output: Boolean): StreamEvent.Usage {
         // input_tokens에는 캐시를 거친 토큰이 빠져 있다.
-        val written = json.int("cache_creation_input_tokens")
-        val cached = json.int("cache_read_input_tokens")
-        val input = json.int("input_tokens")?.let { it + (written ?: 0) + (cached ?: 0) }
+        val written = json.count("cache_creation_input_tokens")
+        val cached = json.count("cache_read_input_tokens")
+        val input = json.count("input_tokens")?.let { it + (written ?: 0) + (cached ?: 0) }
         return StreamEvent.Usage(
             cost = null,
-            outputTokens = if (output) json.int("output_tokens") else null,
+            outputTokens = if (output) json.count("output_tokens") else null,
             promptTokens = input,
-            reasoningTokens = json.obj("output_tokens_details")?.int("thinking_tokens") ?: 0,
+            reasoningTokens = json.obj("output_tokens_details")?.count("thinking_tokens") ?: 0,
             cachedTokens = cached,
             writtenTokens = written,
         )
@@ -292,12 +292,12 @@ private class OpenAiReader(slug: String) : EventReader(slug) {
             "response.completed", "response.incomplete" -> {
                 val response = event.obj("response")
                 response?.obj("usage")?.let {
-                    val reasoning = it.obj("output_tokens_details")?.int("reasoning_tokens") ?: 0
+                    val reasoning = it.obj("output_tokens_details")?.count("reasoning_tokens") ?: 0
                     val input = it.obj("input_tokens_details")
                     emit(
                         StreamEvent.Usage(
-                            null, it.int("output_tokens"), it.int("input_tokens"), reasoning,
-                            input?.int("cached_tokens"), input?.int("cache_write_tokens"),
+                            null, it.count("output_tokens"), it.count("input_tokens"), reasoning,
+                            input?.count("cached_tokens"), input?.count("cache_write_tokens"),
                         ),
                     )
                 }

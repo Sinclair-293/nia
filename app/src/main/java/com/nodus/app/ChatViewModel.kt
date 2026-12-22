@@ -53,7 +53,6 @@ import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.TokenCounter
 import com.nodus.app.logic.artifactFileName
 import com.nodus.app.logic.calibrate
-import com.nodus.app.logic.consoleOrigin
 import com.nodus.app.logic.cost
 import com.nodus.app.logic.estimateTokens
 import com.nodus.app.logic.fencedAs
@@ -69,7 +68,6 @@ import com.nodus.app.logic.reasoningFor
 import com.nodus.app.logic.runLocalCommand
 import com.nodus.app.logic.sameLanguage
 import com.nodus.app.logic.sameModel
-import com.nodus.app.logic.sandboxOrigin
 import com.nodus.app.logic.speakable
 import com.nodus.app.net.ApiException
 import com.nodus.app.net.Balance
@@ -177,7 +175,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 임시 대화에서 고친 코드. 파일에 저장하지 않고 대화를 벗어나면 버린다. */
     private val temporaryArtifacts = mutableMapOf<Segment.Code, ArtifactState>()
-    private val temporaryStorage = mutableSetOf<String>()
+
+    /** 임시 대화에서 미리보기나 콘솔을 썼다는 표시. 앱이 강제로 종료돼도 다음에 켤 때 남은 데이터를 지운다. */
+    private val sandboxMark = File(app.noBackupFilesDir, "temporary-sandbox")
+    private var sandboxUsed = false
     private val openedRepoFiles = mutableMapOf<String, ArtifactState>()
 
     // 위장 화면 위에는 알림도 띄우지 않는다.
@@ -275,12 +276,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         prefs.takeProblem()?.let { alert = Alert(it, AlertAction.SETTINGS) }
+        if (sandboxMark.exists()) clearSandbox()
         viewModelScope.launch {
             val loaded = store.loadAll().map(::markInterrupted)
             sessions = (sessions + loaded).distinctBy { it.id }.sortedByDescending { it.updatedAt }
             val used = sessions.flatMap { s -> s.messages.flatMap { m -> m.attachments.map { it.id } } }.toSet()
             restoreDrafts(draftStore.load())
-            files.deleteOrphans(used + pending.map { it.id }, startedAt)
+            if (!store.damaged) files.deleteOrphans(used + pending.map { it.id }, startedAt)
         }
         viewModelScope.launch {
             val cached = catalogStore.load()
@@ -461,12 +463,24 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         deleteUnused(session.messages.flatMap { it.attachments } + unsent)
         temporaryArtifacts.clear()
         if (artifact?.temporaryId != null) artifact = null
-        val origins = temporaryStorage.toList()
-        temporaryStorage.clear()
-        if (origins.isNotEmpty()) viewModelScope.launch {
+        if (sandboxUsed) viewModelScope.launch {
+            sandboxUsed = false
             delay(1000) // 닫히는 미리보기가 마지막으로 저장한 것까지 지운다.
-            clearSandboxStorage(origins)
+            clearSandbox()
         }
+    }
+
+    /** 저장된 코드의 미리보기가 남긴 데이터도 함께 지워진다. WebView에는 하나만 확실히 지우는 방법이 없다. */
+    private fun clearSandbox() {
+        clearSandboxStorage()
+        if (!sandboxUsed) sandboxMark.delete()
+    }
+
+    /** 미리보기나 콘솔을 열었을 때 부른다. */
+    fun onSandboxUsed() {
+        if (artifact?.temporaryId == null || sandboxUsed) return
+        sandboxUsed = true
+        runCatching { sandboxMark.createNewFile() }.onFailure { Log.e("ChatViewModel", "임시 대화의 실행 기록을 남기지 못함", it) }
     }
 
     fun renameSession(id: String, title: String) {
@@ -794,9 +808,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         closeArtifact() // 넓은 화면에서는 다른 코드를 편집하던 중에도 열 수 있다.
         val session = current
         artifact = if (session.temporary) {
-            (temporaryArtifacts[code] ?: ArtifactState(code, temporaryId = session.id)).also {
-                temporaryStorage += listOf(sandboxOrigin(it.storageKey), consoleOrigin(it.storageKey))
-            }
+            temporaryArtifacts[code] ?: ArtifactState(code, temporaryId = session.id)
         } else {
             editedArtifacts[code] ?: ArtifactState(code)
         }
@@ -1498,6 +1510,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 sessions = (incoming + sessions).distinctBy { it.id }.sortedByDescending { it.updatedAt }
                 incoming.forEach(store::save)
+                deleteUnused(incoming.flatMap { s -> existing[s.id]?.messages.orEmpty().flatMap { it.attachments } })
                 val before = personalization
                 data.personalization?.let(::mergePersonalization)
                 // 남이 만든 백업이면 모든 답변에 영향을 주는 지시가 들어 있을 수 있다.

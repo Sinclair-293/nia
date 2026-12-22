@@ -2,15 +2,20 @@ package com.nodus.app
 
 import androidx.compose.ui.unit.dp
 import com.google.gson.JsonObject
+import com.nodus.app.data.Backup
 import com.nodus.app.data.ModelInfo
 import com.nodus.app.logic.Compression
 import com.nodus.app.logic.SpendPlanner
+import com.nodus.app.logic.cost
+import com.nodus.app.logic.makeTitle
 import com.nodus.app.logic.renderMath
 import com.nodus.app.logic.rouletteCandidates
 import com.nodus.app.logic.speakable
+import com.nodus.app.logic.takeWhole
 import com.nodus.app.net.ApiException
 import com.nodus.app.net.GitHubClient
 import com.nodus.app.net.OpenRouterClient
+import com.nodus.app.net.StreamEvent
 import com.nodus.app.net.parseModels
 import com.nodus.app.ui.Layout
 import com.nodus.app.ui.clockText
@@ -22,6 +27,7 @@ import com.nodus.app.ui.isTableSeparator
 import java.io.IOException
 import java.time.LocalDateTime
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -149,5 +155,68 @@ class RobustnessTest {
         assertEquals("12월 22일 화요일" to "21:05", clockText(evening, true).let { it.date to it.time })
         assertEquals("12월 22일 화요일 오후" to "9:05", clockText(evening, false).let { it.date to it.time })
         assertEquals("12:00", clockText(LocalDateTime.of(2026, 1, 1, 0, 0), false).time)
+    }
+
+    /** 비정상적인 금액이 사용액에 더해지면 한도가 무너지고, NaN은 저장하다 앱이 종료된다. */
+    @Test
+    fun ignoresImpossibleAmountsFromServers() {
+        for (bad in listOf("\"NaN\"", "\"Infinity\"", "1e999", "-5", "\"x\"")) {
+            val server = MockWebServer()
+            server.start()
+            try {
+                val body = """data: {"id":"g","choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"cost":$bad,"prompt_tokens":-3,"completion_tokens":7}}"""
+                server.enqueue(MockResponse().setBody("$body\n\ndata: [DONE]\n\n"))
+                val usage = runBlocking { OpenRouterClient(server.url("/").toString()).stream("k", JsonObject()).toList() }
+                    .filterIsInstance<StreamEvent.Usage>().single()
+                assertEquals(bad, null, usage.cost)
+                assertEquals(null, usage.promptTokens)
+                assertEquals(7, usage.outputTokens)
+            } finally {
+                server.shutdown()
+            }
+            val model = parseModels("""{"data":[{"id":"a/b","context_length":-1,"pricing":{"prompt":$bad,"completion":"0.1"}}]}""").single()
+            assertEquals(bad, null, model.promptPrice)
+            assertEquals(0, model.contextLength)
+        }
+    }
+
+    @Test
+    fun costIsNeverNegative() {
+        val model = ModelInfo(id = "a", promptPrice = 1.0, completionPrice = 1.0, cacheReadPrice = 0.1, cacheWritePrice = 1.25)
+        assertEquals(1.0 + 2, model.cost(10, 2, cached = 50, written = 50)!!, 1e-9)
+        assertEquals(5 + 0.3 + 2.5 + 2, model.cost(10, 2, cached = 3, written = 2)!!, 1e-9)
+    }
+
+    @Test
+    fun importedChatsCanAlwaysBeSavedAndShown() {
+        val version = """{"id":"m1","role":"assistant","content":"v"}"""
+        val json = """{"format":"nodus-backup","sessions":[{"id":"s","messages":[
+            {"id":"m0","role":"user","attachments":[{"id":"f","tokens":2147483647,"size":-1}]},
+            {"id":"m1","role":"assistant","cost":"NaN","seconds":1e999,"versions":[$version,$version]},
+            {"id":"m2","role":"assistant","cost":-1,"outputTokens":-1,"versions":[$version]}]}]}"""
+        val session = Backup.importJson(json).sessions.single()
+        assertEquals(session, Backup.decodeSession(Backup.encodeSession(session)))
+        val ids = session.messages.flatMap { m -> m.pages.map { it.id } }
+        assertEquals(6, ids.toSet().size)
+        assertEquals(listOf("m0", "m1", "m2"), session.messages.map { it.id })
+        val file = session.messages.first().attachments.single()
+        assertTrue(file.size == 0L && file.tokens in 0..1_000_000)
+        assertTrue(session.messages.all { it.cost == null && it.outputTokens == null })
+    }
+
+    @Test
+    fun cutsTextWithoutSplittingEmoji() {
+        assertEquals("a".repeat(31) + "…", makeTitle("a".repeat(31) + "😀 뒤"))
+        assertEquals("a".repeat(30) + "😀…", makeTitle("a".repeat(30) + "😀 뒤"))
+        assertEquals("😀", takeWhole("😀", 5))
+        assertEquals("", takeWhole("😀", 1))
+    }
+
+    /** 줄바꿈 문자 \r만 있는 줄 뒤에 코드 블록이 오면 두 줄이 붙어 버렸다. */
+    @Test
+    fun tidyKeepsLoneCarriageReturns() {
+        val log = "진행 50%\r```c\nint a;\n```"
+        assertEquals(log, Compression.tidy(log))
+        assertEquals("a\n```c\r\nx  \r\n```\r\nb", Compression.tidy("a  \n```c\r\nx  \r\n```\r\nb  "))
     }
 }
