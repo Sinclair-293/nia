@@ -12,7 +12,7 @@ object Netcat {
     const val PREFIX = "> /nc"
     const val RUNNING = "[진행 중]"
     private const val USAGE = "사용법: /nc <IP> <PORT> [페이로드]\n" +
-        "페이로드에는 \\x90 \\n \\r \\t \\0 \\\\ 를 쓸 수 있고, 줄바꿈은 자동으로 붙지 않습니다. 끝의 공백은 \\x20으로 적으세요."
+        "이스케이프: \\x90 \\n \\r \\t \\0 \\\\ (줄바꿈 자동 추가 없음, 끝 공백은 \\x20)"
     private const val MAX_TEXT = 4000
     private const val MAX_HEX = 1024
     private const val COLUMNS = 8 // S24+ 세로 화면에서 스크롤 없이 한 줄에 들어간다.
@@ -23,13 +23,13 @@ object Netcat {
     /** /nc 명령이 아니면 null. */
     fun parse(input: String): NcCommand? {
         val rest = (command.matchEntire(input.trim()) ?: return null).groupValues[1]
-        val (host, portText, payload) = (arguments.matchEntire(rest) ?: return NcCommand.Invalid(USAGE)).destructured
+        val (host, portText, payload) = (arguments.matchEntire(rest) ?: return NcCommand.Invalid("오류: 주소와 포트를 입력하세요.\n$USAGE")).destructured
         val port = portText.toIntOrNull()?.takeIf { it in 1..65535 }
-            ?: return NcCommand.Invalid("포트는 1~65535 사이의 숫자여야 합니다.\n$USAGE")
+            ?: return NcCommand.Invalid("오류: 포트는 1~65535 사이의 숫자여야 합니다.\n$USAGE")
         val bytes = try {
             unescape(payload)
         } catch (e: IllegalArgumentException) {
-            return NcCommand.Invalid("${e.message}\n$USAGE")
+            return NcCommand.Invalid("오류: ${e.message}\n$USAGE")
         }
         return NcCommand.Request(host.removeSurrounding("[", "]"), port, bytes)
     }

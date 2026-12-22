@@ -309,7 +309,7 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
 
 /** 복사할 때 섞여 든 한글이나 보이지 않는 문자는 HTTP 헤더에 넣을 수 없어 OkHttp가 IllegalArgumentException을 던진다. */
 internal fun Request.Builder.bearer(token: String): Request.Builder {
-    if (token.any { it !in '!'..'~' }) throw ApiException(401, "키에 쓸 수 없는 문자가 섞여 있습니다. 다시 복사해 주세요.")
+    if (token.any { it !in '!'..'~' }) throw ApiException(401, "키에 쓸 수 없는 문자가 섞여 있습니다. 다시 복사하세요.")
     return header("Authorization", "Bearer $token")
 }
 

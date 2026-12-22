@@ -194,7 +194,7 @@ class GitHubState(
             draft.busy -> return
             !isRepoPath(path) -> "올바른 파일 경로를 입력하세요. 예: src/main.c"
             message.isEmpty() -> "커밋 메시지를 입력하세요."
-            link != null && !draft.artifact.modified -> "마지막으로 읽거나 푸시한 뒤 바뀐 내용이 없습니다."
+            link != null && !draft.artifact.modified -> "변경된 내용이 없습니다."
             else -> null
         }
         if (draft.error != null) return
@@ -232,11 +232,10 @@ class GitHubState(
                 if (latest != null && latest.isSuccess && latest.getOrNull()?.sha != sent) {
                     draft.conflict = true
                     remember(draft, latest.getOrNull())
-                    draft.question = "읽어 온 뒤 원격 파일이 바뀌었습니다. 덮어쓰면 그 변경이 이 커밋에서 사라집니다."
+                    draft.question = "불러온 이후 원격 파일이 변경되었습니다. 덮어쓰면 원격의 변경 내용이 사라집니다."
                 } else {
                     draft.error = describe(e)
                 }
-                toast("푸시 실패: ${path.substringAfterLast('/')}")
             } finally {
                 draft.busy = false
             }
@@ -259,8 +258,8 @@ class GitHubState(
         remember(draft, existing)
         val before = existing.bytes?.let(::decodeUtf8)?.let { "${lineCount(it)}줄" } ?: formatSize(existing.size)
         val stale = draft.based?.takeIf { it.repoPath == draft.path.trim() }?.let { it.repoSha != existing.sha } ?: false
-        draft.question = "이미 있는 파일입니다. 기존 $before 전체를 이 코드 ${lineCount(code)}줄로 바꿉니다." +
-            if (stale) " AI에게 보낸 뒤 원격 파일이 바뀌었습니다." else ""
+        draft.question = "이미 존재하는 파일입니다. 기존 $before 전체를 현재 코드 ${lineCount(code)}줄로 덮어씁니다." +
+            if (stale) " AI에 전송한 이후 원격 파일이 변경되었습니다." else ""
     }
 
     /** 충돌했을 때 내 수정본을 버리고 원격의 최신 파일을 연다. */
@@ -285,9 +284,9 @@ class GitHubState(
         if (e !is ApiException) return e.message ?: "네트워크 오류"
         val hint = when (e.code) {
             401 -> "토큰이 올바르지 않거나 만료되었습니다."
-            403 -> "토큰 권한(Contents: Read and write)이나 브랜치 보호, 요청 한도를 확인하세요."
-            404 -> "저장소, 브랜치, 경로가 맞는지, 토큰이 이 저장소에 접근할 수 있는지 확인하세요."
-            409 -> "브랜치 보호 규칙이나 동시 변경을 확인하세요."
+            403 -> "토큰 권한(Contents: Read and write), 브랜치 보호, 요청 한도를 확인하세요."
+            404 -> "저장소, 브랜치, 경로와 토큰의 접근 권한을 확인하세요."
+            409 -> "브랜치 보호 규칙이나 동시 변경 여부를 확인하세요."
             else -> ""
         }
         return "GitHub 오류 ${e.code}: ${e.message} $hint".trim()

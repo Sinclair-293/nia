@@ -47,7 +47,12 @@ data class ChatMessage(
     val attachments: List<Attachment> = emptyList(),
     val error: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
-)
+) {
+    companion object {
+        /** 사용자가 직접 멈춘 답변의 [error]. 문제가 아니므로 화면에서 구분한다. */
+        const val STOPPED = "중단됨"
+    }
+}
 
 data class ChatSession(
     val id: String = UUID.randomUUID().toString(),
@@ -90,7 +95,7 @@ data class AppSettings(
 /** slug가 비어 있으면 OpenRouter 기본 동작(모델 자체 지원, 없으면 유료 OCR)을 따른다. */
 enum class PdfEngine(val slug: String, val label: String) {
     AUTO("", "자동"),
-    TEXT("cloudflare-ai", "무료 텍스트 추출"),
+    TEXT("cloudflare-ai", "텍스트 추출 (무료)"),
     OCR("mistral-ocr", "OCR (유료)");
 
     companion object {

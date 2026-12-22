@@ -22,7 +22,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,8 +81,8 @@ fun CodeEditor(state: ArtifactState) {
                 val numbers = remember(state.code) { lineNumbers(state.code) }
                 Text(
                     numbers,
-                    Modifier.width(40.dp).padding(end = 6.dp, top = 4.dp),
-                    style = editorStyle.copy(color = Palette.Muted, textAlign = TextAlign.End),
+                    Modifier.width(48.dp).padding(end = 12.dp, top = 10.dp),
+                    style = editorStyle.copy(color = Palette.Faint, textAlign = TextAlign.End),
                     softWrap = false,
                 )
                 BoxWithConstraints(Modifier.weight(1f)) {
@@ -93,7 +92,7 @@ fun CodeEditor(state: ArtifactState) {
                             value = state.field,
                             onValueChange = state::onInput,
                             modifier = Modifier.widthIn(min = viewWidth).heightIn(min = viewHeight)
-                                .padding(top = 4.dp, bottom = 24.dp, end = 24.dp)
+                                .padding(top = 10.dp, bottom = 24.dp, end = 24.dp)
                                 .onPreviewKeyEvent { event ->
                                     val action: (() -> Unit)? = when {
                                         event.key == Key.Tab && !event.isShiftPressed -> ({ state.insert(EDITOR_TAB) })
@@ -118,10 +117,9 @@ fun CodeEditor(state: ArtifactState) {
                 }
             }
         }
-        HorizontalDivider()
         // 부모가 키보드 높이만큼 여백을 두므로 이 줄은 항상 키보드 바로 위에 온다.
         Row(
-            Modifier.fillMaxWidth().background(Palette.Background).horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().background(Palette.Raised).horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ToolIcon(Icons.AutoMirrored.Rounded.Undo, "실행 취소", state.canUndo, state::undo)
@@ -137,14 +135,14 @@ fun CodeEditor(state: ArtifactState) {
 // IconButton과 달리 최소 48dp를 차지하지 않아 한 줄에 많이 들어간다.
 @Composable
 private fun ToolIcon(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(32.dp, 38.dp).clickable(enabled = enabled, onClick = onClick), Alignment.Center) {
+    Box(Modifier.size(32.dp, 48.dp).clickable(enabled = enabled, onClick = onClick), Alignment.Center) {
         Icon(icon, description, Modifier.size(18.dp), tint = if (enabled) Palette.Text else Palette.Disabled)
     }
 }
 
 @Composable
 private fun ToolKey(label: String, width: Int, onClick: () -> Unit) {
-    Box(Modifier.width(width.dp).height(38.dp).clickable(onClick = onClick), Alignment.Center) {
+    Box(Modifier.width(width.dp).height(48.dp).clickable(onClick = onClick), Alignment.Center) {
         Text(label, fontFamily = JetBrainsMono, fontSize = 14.sp, color = Palette.Text)
     }
 }

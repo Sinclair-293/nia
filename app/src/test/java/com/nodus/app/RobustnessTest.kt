@@ -3,7 +3,6 @@ package com.nodus.app
 import androidx.compose.ui.unit.dp
 import com.nodus.app.data.ModelInfo
 import com.nodus.app.logic.SpendPlanner
-import com.nodus.app.logic.expiryLabel
 import com.nodus.app.logic.rouletteCandidates
 import com.nodus.app.net.ApiException
 import com.nodus.app.net.GitHubClient
@@ -75,8 +74,8 @@ class RobustnessTest {
     @Test
     fun marksRetiringModels() {
         val model = parseModels("""{"data":[{"id":"a/b","expiration_date":"2026-12-31"},{"id":"a/c","expiration_date":null}]}""")
-        assertEquals("26-12-31 종료 · ", expiryLabel(model[0]))
-        assertEquals("", expiryLabel(model[1]))
+        assertEquals("2026-12-31", model[0].expires)
+        assertEquals("", model[1].expires)
         assertEquals(listOf("a/c"), rouletteCandidates(model, "").map { it.id })
     }
 

@@ -49,7 +49,7 @@ class TextScanner(private val context: Context) {
         } catch (e: IOException) {
             throw IOException("이미지를 읽을 수 없습니다. ${e.message.orEmpty()}".trim(), e)
         } catch (e: SecurityException) {
-            throw IOException("이미지를 열 권한이 없습니다. 다시 선택해 주세요.", e)
+            throw IOException("이미지를 열 권한이 없습니다. 다시 선택하세요.", e)
         } catch (e: OutOfMemoryError) {
             throw IOException("이미지가 너무 커서 처리할 수 없습니다.", e)
         } catch (e: LinkageError) {

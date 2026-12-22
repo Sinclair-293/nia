@@ -1,10 +1,10 @@
 package com.nodus.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,12 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -33,10 +29,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,41 +46,33 @@ import com.nodus.app.logic.lineCount
 import com.nodus.app.logic.normalizeRepo
 import com.nodus.app.logic.searchPaths
 
-private val buttonShape = RoundedCornerShape(4.dp)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GitHubSheet(vm: ChatViewModel) {
     val github = vm.github
     val s = vm.settings
-    val sheetShape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)
+    val sheetShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
     ModalBottomSheet(
         onDismissRequest = github::closeSheet,
-        modifier = Modifier.border(1.dp, Palette.Border, sheetShape),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = sheetShape,
-        containerColor = Palette.Background,
+        containerColor = Palette.Surface,
         dragHandle = null,
     ) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding().padding(horizontal = 8.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding().padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
             if (!github.configured) {
-                Text("설정에서 GitHub 토큰과 저장소를 먼저 입력하세요.", Modifier.padding(vertical = 12.dp), fontSize = 13.sp)
-                Button({
+                ErrorText("GitHub 토큰과 저장소를 먼저 설정하세요.", Modifier.padding(vertical = 14.dp))
+                PrimaryButton({
                     github.closeSheet()
                     vm.screen = Screen.SETTINGS
-                }, shape = buttonShape, colors = filledColors()) { Text("설정 열기") }
+                }) { Text("설정 열기") }
                 return@ModalBottomSheet
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${s.githubRepo} @ ${s.githubBranch}",
-                    Modifier.weight(1f),
-                    fontFamily = JetBrainsMono,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (github.loading) Text("불러오는 중", fontSize = 11.sp, color = Palette.Muted)
+                Column(Modifier.weight(1f)) {
+                    ModelName(s.githubRepo, size = 15.sp)
+                    Meta(if (github.loading) "불러오는 중" else s.githubBranch)
+                }
                 SmallIcon(Icons.Rounded.Refresh, "파일 목록 새로고침", enabled = !github.loading, onClick = github::refresh)
             }
             var query by remember { mutableStateOf("") }
@@ -91,20 +81,19 @@ fun GitHubSheet(vm: ChatViewModel) {
                 query,
                 { query = it },
                 "파일 검색 (${results.size}/${github.paths.size})",
-                Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                Modifier.fillMaxWidth().padding(vertical = 10.dp),
                 singleLine = true,
             )
-            github.error?.let { Text(it, Modifier.padding(vertical = 4.dp), color = Palette.Error, fontSize = 12.sp) }
+            github.error?.let { ErrorText(it, Modifier.padding(vertical = 6.dp)) }
             if (github.truncated) {
                 Text(
-                    "저장소가 커서 일부 파일만 보입니다. 없는 파일은 전체 경로를 입력해 여세요.",
-                    Modifier.padding(vertical = 4.dp),
-                    fontSize = 11.sp,
+                    "저장소가 커서 일부 파일만 표시됩니다. 목록에 없으면 전체 경로를 입력하세요.",
+                    Modifier.padding(vertical = 6.dp),
+                    fontSize = 12.sp,
                     color = Palette.Muted,
                 )
             }
-            HorizontalDivider()
-            LazyColumn(Modifier.weight(1f)) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
                 val typed = query.trim()
                 if (github.truncated && typed.isNotEmpty() && typed !in github.paths) {
                     item(key = "typed:$typed") { RepoRow(vm, typed) }
@@ -112,9 +101,9 @@ fun GitHubSheet(vm: ChatViewModel) {
                 if (results.isEmpty() && !github.loading && github.error == null) {
                     item {
                         Text(
-                            if (github.paths.isEmpty()) "파일이 없습니다." else "검색 결과가 없습니다.",
-                            Modifier.padding(8.dp),
-                            fontSize = 12.sp,
+                            if (github.paths.isEmpty()) "파일 없음" else "검색 결과 없음",
+                            Modifier.padding(12.dp),
+                            fontSize = 13.sp,
                             color = Palette.Muted,
                         )
                     }
@@ -130,47 +119,40 @@ fun GitHubSheet(vm: ChatViewModel) {
 private fun RepoRow(vm: ChatViewModel, path: String) {
     val github = vm.github
     val selected = github.selected == path
-    Column(Modifier.fillMaxWidth().background(if (selected) Palette.Selected else Color.Transparent)) {
+    Column(Modifier.fillMaxWidth().clip(ControlShape).background(if (selected) Palette.Selected else Color.Transparent)) {
         Column(
-            Modifier.fillMaxWidth().clickable { github.select(if (selected) null else path) }.padding(horizontal = 6.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().clickable { github.select(if (selected) null else path) }.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(path.substringAfterLast('/'), fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(path.substringAfterLast('/'), fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if ('/' in path) {
                 Text(
                     path.substringBeforeLast('/'),
+                    fontFamily = JetBrainsMono,
                     fontSize = 11.sp,
-                    lineHeight = 14.sp,
+                    lineHeight = 16.sp,
                     maxLines = 1,
                     overflow = TextOverflow.StartEllipsis,
-                    color = Palette.Muted,
+                    color = if (selected) Palette.Muted else Palette.Faint,
                 )
             }
         }
         if (!selected) return@Column
         val file = github.file
         val error = github.fileError
-        Text(
-            when {
-                error != null -> error
-                file != null -> "${lineCount(file.text)}줄 · sha ${file.link.sha.take(7)}"
-                else -> "읽는 중"
-            },
-            Modifier.padding(horizontal = 6.dp),
-            fontFamily = JetBrainsMono,
-            fontSize = 11.sp,
-            color = if (error != null) Palette.Error else Palette.Muted,
-        )
+        val inset = Modifier.padding(horizontal = 12.dp)
+        if (error != null) ErrorText(error, inset.padding(bottom = 12.dp))
+        else Meta(file?.let { "${lineCount(it.text)}줄 · sha ${it.link.sha.take(7)}" } ?: "읽는 중", inset, strong = true)
         if (error == null) {
-            Row(Modifier.padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button({ file?.let(vm::openRepoFile) }, enabled = file != null, shape = buttonShape, colors = filledColors()) {
-                    Text("Artifacts에서 열기", fontSize = 12.sp, maxLines = 1)
+            Row(inset.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton({ file?.let(vm::openRepoFile) }, enabled = file != null) {
+                    Text("Artifacts에서 열기", fontSize = 13.sp, maxLines = 1)
                 }
-                OutlinedButton(
+                SoftButton(
                     { file?.let(vm::askAboutRepoFile) },
                     Modifier.weight(1f, fill = false),
                     enabled = file != null && !vm.attaching,
-                    shape = buttonShape,
-                ) { Text("이 파일 컨텍스트로 AI 질문", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ) { Text("이 파일로 AI 질문", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -185,20 +167,20 @@ fun PushDialog(vm: ChatViewModel, draft: PushDraft) {
         // 기본 너비는 폰에서 긴 경로를 보기에 좁다.
         modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 520.dp).fillMaxWidth().dialogBorder(),
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        shape = RoundedCornerShape(6.dp),
-        title = { Text("GitHub Push", fontSize = 16.sp) },
+        shape = DialogShape,
+        title = { Text("GitHub Push") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("${draft.repo} @ ${draft.branch}", fontFamily = JetBrainsMono, fontSize = 12.sp)
                 // 저장소에서 연 파일은 sha가 그 경로에 묶여 있어 바꿀 수 없다.
                 val fixed = draft.artifact.link != null
                 DialogField(if (fixed) "파일 경로 (고정)" else "파일 경로", draft.path, draft::changePath, draft.busy || fixed, singleLine = true)
                 DialogField("커밋 메시지", draft.message, { draft.message = it }, draft.busy, singleLine = false)
-                question?.let { Text(it, fontSize = 13.sp, color = Palette.Error) }
-                draft.error?.let { Text(it, fontSize = 13.sp, color = Palette.Error) }
+                question?.let { ErrorText(it) }
+                draft.error?.let { ErrorText(it) }
                 if (draft.conflict) {
                     TextButton({ github.discardForLatest(vm::replaceWithLatest) }, enabled = !draft.busy) {
-                        Text("내 수정본을 버리고 최신 파일 열기")
+                        Text("수정본을 버리고 최신 파일 열기")
                     }
                 }
             }
@@ -217,8 +199,8 @@ fun PushDialog(vm: ChatViewModel, draft: PushDraft) {
 
 @Composable
 private fun DialogField(label: String, value: String, onChange: (String) -> Unit, readOnly: Boolean, singleLine: Boolean) {
-    Column {
-        Text(label, fontSize = 11.sp, color = Palette.Muted)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, fontSize = 12.sp, color = Palette.Muted)
         CompactTextField(
             value,
             onChange,
@@ -226,6 +208,8 @@ private fun DialogField(label: String, value: String, onChange: (String) -> Unit
             Modifier.fillMaxWidth().semantics { contentDescription = label },
             singleLine = singleLine,
             readOnly = readOnly,
+            mono = true,
+            color = Palette.Control,
         )
     }
 }
@@ -240,24 +224,24 @@ fun GitHubForm(vm: ChatViewModel) {
     var invalid by remember { mutableStateOf<String?>(null) }
     val hasToken = s.githubToken.isNotBlank()
 
-    OutlinedTextField(
+    Field(
         token,
         { token = it },
         Modifier.fillMaxWidth(),
-        label = { Text(if (hasToken) "토큰 등록됨 (…${s.githubToken.takeLast(4)}) · 바꿀 때만 입력" else "Personal Access Token") },
+        label = { Text(if (hasToken) "토큰 등록됨 (…${s.githubToken.takeLast(4)}) · 변경 시에만 입력" else "Personal Access Token") },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(repo, { repo = it }, Modifier.weight(3f), label = { Text("저장소 (owner/repo)") }, singleLine = true)
-        OutlinedTextField(branch, { branch = it }, Modifier.weight(2f), label = { Text("브랜치") }, singleLine = true)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Field(repo, { repo = it }, Modifier.weight(3f), label = { Text("저장소 (owner/repo)") }, singleLine = true)
+        Field(branch, { branch = it }, Modifier.weight(2f), label = { Text("브랜치") }, singleLine = true)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton({
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SoftButton({
             val name = normalizeRepo(repo)
             invalid = when {
                 !hasToken && token.isBlank() -> "토큰을 입력하세요."
-                name == null -> "저장소를 owner/repo 형식으로 입력하세요."
+                name == null -> "저장소는 owner/repo 형식으로 입력하세요."
                 else -> null
             }
             if (invalid == null && name != null) {
@@ -267,18 +251,18 @@ fun GitHubForm(vm: ChatViewModel) {
                 token = ""
             }
         }, enabled = !github.loading) { Text("저장 및 연결 확인") }
-        if (hasToken) OutlinedButton({ vm.saveGitHub("", s.githubRepo, s.githubBranch) }) { Text("토큰 삭제") }
+        if (hasToken) SoftButton({ vm.saveGitHub("", s.githubRepo, s.githubBranch) }) { Text("토큰 삭제") }
     }
     val error = invalid ?: github.error
     when {
-        error != null -> Text(error, color = Palette.Error, fontSize = 12.sp)
+        error != null -> ErrorText(error)
         github.loading -> Text("확인 중", fontSize = 12.sp, color = Palette.Muted)
-        github.loadedFrom != null -> Text("연결됨 · 파일 ${github.paths.size}개", fontSize = 12.sp, color = Palette.Muted)
+        github.loadedFrom != null -> Meta("연결됨 · 파일 ${github.paths.size}개", strong = true)
     }
     Text(
-        "토큰은 이 저장소 하나만 선택한 fine-grained 토큰에 Contents: Read and write 권한만 주는 것이 안전합니다. 이 기기의 앱 저장소에만 저장됩니다.",
+        "fine-grained 토큰에 이 저장소 하나와 Contents: Read and write 권한만 부여하는 것을 권장합니다. 토큰은 이 기기에만 저장됩니다.",
         fontSize = 12.sp,
-        lineHeight = 17.sp,
-        color = Palette.Muted,
+        lineHeight = 18.sp,
+        color = Palette.Faint,
     )
 }

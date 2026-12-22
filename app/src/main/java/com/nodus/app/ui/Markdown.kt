@@ -1,7 +1,6 @@
 package com.nodus.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 private sealed interface Block {
@@ -105,9 +106,9 @@ private fun inlineText(text: String): AnnotatedString = buildAnnotatedString {
         val (code, bold, italic, label, url) = match.destructured
         when {
             code.isNotEmpty() -> withStyle(
-                SpanStyle(fontFamily = JetBrainsMono, color = Palette.StringLiteral),
+                SpanStyle(fontFamily = JetBrainsMono, fontSize = 0.93.em, color = Palette.StringLiteral, background = Palette.Control),
             ) { append(code) }
-            bold.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(inlineText(bold)) }
+            bold.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inlineText(bold)) }
             italic.isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(italic) }
             else -> withLink(LinkAnnotation.Url(url, linkStyle)) { append(label) }
         }
@@ -122,7 +123,7 @@ private val linkStyle =
 @Composable
 fun MarkdownText(text: String) {
     val blocks = remember(text) { parseBlocks(text) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         blocks.forEach { block ->
             when (block) {
                 is Block.Heading -> Body(
@@ -133,19 +134,19 @@ fun MarkdownText(text: String) {
                         3 -> 15
                         else -> 14
                     },
-                    weight = FontWeight.Bold,
+                    weight = FontWeight.SemiBold,
                 )
-                is Block.Item -> Row(Modifier.padding(start = (block.depth.coerceAtMost(6) * 14).dp)) {
-                    Text(block.marker, Modifier.padding(end = 6.dp), fontSize = 14.sp, color = Palette.Highlight)
+                is Block.Item -> Row(Modifier.padding(start = (block.depth.coerceAtMost(6) * 18).dp)) {
+                    Text(block.marker, Modifier.padding(end = 8.dp), fontSize = 14.sp, lineHeight = 22.sp, color = Palette.Highlight)
                     Body(block.text)
                 }
                 is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-                    Column(Modifier.width(3.dp).fillMaxHeight().background(Palette.Border)) {}
-                    Column(Modifier.padding(start = 8.dp)) { Body(block.text) }
+                    Column(Modifier.width(3.dp).fillMaxHeight().background(Palette.Disabled)) {}
+                    Column(Modifier.padding(start = 12.dp)) { Body(block.text) }
                 }
                 is Block.Paragraph -> Body(block.text)
                 is Block.Table -> MarkdownTable(block.rows)
-                Block.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Block.Rule -> HorizontalDivider(Modifier.padding(vertical = 6.dp))
             }
         }
     }
@@ -154,7 +155,7 @@ fun MarkdownText(text: String) {
 @Composable
 private fun Body(text: String, size: Int = 14, weight: FontWeight? = null) {
     val styled = remember(text) { inlineText(text) }
-    Text(styled, fontSize = size.sp, lineHeight = (size * 1.4).sp, fontWeight = weight)
+    Text(styled, fontSize = size.sp, lineHeight = (size * 1.55).sp, fontWeight = weight)
 }
 
 @Composable
@@ -163,20 +164,16 @@ private fun MarkdownTable(rows: List<List<String>>) {
     val widths = remember(rows) {
         List(columns) { c ->
             val longest = rows.maxOf { row -> row.getOrElse(c) { "" }.sumOf { ch -> if (ch.code < 128) 8 else 14 } }
-            (longest + 20).coerceIn(56, 240)
+            (longest + 32).coerceIn(64, 260)
         }
     }
-    Column(Modifier.horizontalScroll(rememberScrollState()).border(1.dp, Palette.Border)) {
+    Column(Modifier.horizontalScroll(rememberScrollState()).card()) {
         rows.forEachIndexed { index, row ->
-            Row(
-                Modifier.height(IntrinsicSize.Min),
-            ) {
+            if (index > 1) HorizontalDivider(Modifier.width(widths.sum().dp))
+            Row(Modifier.background(if (index == 0) Palette.Raised else Color.Transparent)) {
                 widths.forEachIndexed { c, width ->
-                    Column(
-                        Modifier.width(width.dp).fillMaxHeight().border(0.5.dp, Palette.Border)
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                    ) {
-                        Body(row.getOrElse(c) { "" }, size = 12, weight = if (index == 0) FontWeight.Bold else null)
+                    Column(Modifier.width(width.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Body(row.getOrElse(c) { "" }, size = 13, weight = if (index == 0) FontWeight.SemiBold else null)
                     }
                 }
             }

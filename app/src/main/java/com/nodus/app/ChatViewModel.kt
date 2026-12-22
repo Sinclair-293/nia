@@ -87,7 +87,7 @@ enum class Screen { CHAT, SETTINGS, MEMORY }
 
 enum class AlertAction { NONE, SETTINGS, TOP_UP }
 
-data class Alert(val message: String, val action: AlertAction = AlertAction.NONE)
+data class Alert(val message: String, val action: AlertAction = AlertAction.NONE, val isError: Boolean = true)
 
 private const val MAX_RECENT_MODELS = 5
 private const val MAX_DRAFTS = 30
@@ -292,9 +292,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         messages = session.messages.map {
             val cut = it.role == Role.ASSISTANT && it.error == null && it.outputTokens == null && it.cost == null
             when {
-                cut -> it.copy(error = "답변을 받는 도중 앱이 종료되어 중단되었습니다.")
+                cut -> it.copy(error = "앱이 종료되어 답변이 중단되었습니다.")
                 it.role == Role.NOTICE && it.content.startsWith(Netcat.PREFIX) && it.content.endsWith(Netcat.RUNNING) ->
-                    it.copy(content = it.content.removeSuffix(Netcat.RUNNING) + "앱이 종료되어 중단됨")
+                    it.copy(content = it.content.removeSuffix(Netcat.RUNNING) + "오류: 앱이 종료되어 연결 중단")
                 else -> it
             }
         },
@@ -415,7 +415,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
         deleteUnused(removed)
         saveDrafts()
-        if (stored && answered) toast("새 갈래를 열었습니다. 원래 대화는 목록에 남아 있습니다.")
+        if (stored && answered) toast("새 분기 생성됨 · 원래 대화는 목록에 유지")
     }
 
     private fun toast(message: String) {
@@ -436,10 +436,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val text = scanner.scan(uri)
                 if (text.isBlank()) {
-                    alert = Alert("사진에서 글자를 찾지 못했습니다. 더 가까이, 기울지 않게 찍어 보세요.")
+                    alert = Alert("사진에서 글자를 찾지 못했습니다. 가까이에서 수평을 맞춰 다시 촬영하세요.")
                 } else {
                     input = if (input.isBlank()) text else input.trimEnd() + "\n" + text
-                    toast("${text.lines().size}줄을 읽었습니다. 0과 O, 1과 l을 확인하세요.")
+                    toast("${text.lines().size}줄 인식 완료 · 0과 O, 1과 l은 확인하세요.")
                 }
             } catch (e: IOException) {
                 alert = Alert(e.message ?: "사진을 읽지 못했습니다.")
@@ -472,10 +472,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val memory = parseMemoryCommand(text)
         if (memory != null) {
             val notice = if (memory.isEmpty()) {
-                "사용법: /기억해 <내용> 또는 /memory <내용>"
+                "오류: 저장할 내용이 없습니다.\n사용법: /기억해 <내용> 또는 /memory <내용>"
             } else {
                 updatePersonalization { it.copy(memories = it.memories + MemoryItem(text = memory)) }
-                "메모리에 저장되었습니다: $memory"
+                "메모리에 저장됨: $memory"
             }
             input = ""
             append(currentId, ChatMessage(role = Role.NOTICE, content = notice))
@@ -518,9 +518,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     changed = event !is TcpEvent.End
                 }
-                if (status == Netcat.RUNNING) status = "연결을 닫음"
+                if (status == Netcat.RUNNING) status = "연결 종료"
             } catch (e: CancellationException) {
-                status = "사용자가 중단함"
+                status = ChatMessage.STOPPED
                 throw e
             } catch (e: IOException) {
                 status = "오류: ${TcpClient.describe(e)}"
@@ -575,7 +575,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             ensureActive() // 중단했다면 여기서 끝나고 보내지 않는다.
             if (currentId != sessionId) {
-                alert = Alert("압축하는 동안 다른 대화로 이동해 보내지 않았습니다. 입력한 글은 그대로 있습니다.")
+                alert = Alert("압축 중 다른 대화로 이동해 전송을 취소했습니다. 입력한 내용은 그대로 유지됩니다.")
                 return@launch
             }
             val original = if (result.text == text) "" else text
@@ -601,7 +601,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val masked = Compression.mask(tidy) ?: return result(tidy, "공백과 중복만 정리")
         val available = listOfNotNull(balance?.remaining, Budget.remaining(settings, usage, today())).minOrNull()
         val model = Compression.chooseModel(catalog, primaryInfo, masked.tokens, available)
-            ?: return result(tidy, "공백과 중복만 정리 (AI 압축은 이득이 없음)")
+            ?: return result(tidy, "공백과 중복만 정리 (AI 압축 효과 없음)")
         val apiKey = settings.apiKey.trim()
         val answer = StringBuilder()
         var finish: String? = null
@@ -629,7 +629,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val price = cost?.let { " ${formatUsd(it)}" }.orEmpty()
         return when {
             output != null -> result(output, "${model.id.substringAfter('/')}$price")
-            completed -> result(tidy, "공백과 중복만 정리 (AI 결과에 빠진 내용이 있어 버림$price)")
+            completed -> result(tidy, "공백과 중복만 정리 (AI 결과에 누락이 있어 제외$price)")
             else -> result(tidy, "공백과 중복만 정리 (AI 압축 실패)")
         }
     }
@@ -705,7 +705,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun pushArtifact() {
         val state = artifact ?: return
         if (!github.configured) {
-            alert = Alert("설정에서 GitHub 토큰과 저장소를 먼저 입력해 주세요.", AlertAction.SETTINGS)
+            alert = Alert("GitHub 토큰과 저장소를 먼저 설정하세요.", AlertAction.SETTINGS)
             return
         }
         // AI가 고친 코드라면 이 대화에 마지막으로 첨부한 같은 종류의 저장소 파일이 대상일 가능성이 높다.
@@ -731,7 +731,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun analyzeArtifactError(log: String) {
         val state = artifact ?: return
         if (busy) {
-            alert = Alert("다른 답변을 생성하는 중입니다. 끝난 뒤 다시 눌러 주세요.")
+            alert = Alert("다른 답변을 생성 중입니다. 완료 후 다시 시도하세요.")
             return
         }
         if (submit(ErrorAnalysis.fromCode(state.language, state.code, log), emptyList())) closeArtifact()
@@ -758,22 +758,22 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 보낼 수 있으면 요청 계획을, 막아야 하면 경고를 띄우고 null을 돌려준다. */
     private fun preflight(history: List<ChatMessage>, models: List<String>): SpendPlanner.Plan.Send? {
         if (settings.apiKey.isBlank()) {
-            alert = Alert("OpenRouter API 키를 먼저 입력해 주세요.", AlertAction.SETTINGS)
+            alert = Alert("OpenRouter API 키를 먼저 등록하세요.", AlertAction.SETTINGS)
             return null
         }
         if (models.first().isBlank()) {
-            alert = Alert("모델을 먼저 선택해 주세요.", AlertAction.SETTINGS)
+            alert = Alert("모델을 먼저 선택하세요.", AlertAction.SETTINGS)
             return null
         }
         Budget.reachedLimit(settings, usage, today())?.let {
             alert = Alert(
-                "설정한 사용 한도(${formatUsd(it)})에 도달했습니다. 설정에서 한도를 늘리거나 초기화해 주세요.",
+                "설정한 사용 한도(${formatUsd(it)})에 도달했습니다. 설정에서 한도를 늘리거나 사용량을 초기화하세요.",
                 AlertAction.SETTINGS,
             )
             return null
         }
         if (history.sumOf { m -> m.attachments.sumOf { it.size } } > MAX_REQUEST_ATTACHMENT_BYTES) {
-            alert = Alert("이 대화의 첨부 파일이 합계 ${formatSize(MAX_REQUEST_ATTACHMENT_BYTES)}를 넘어 보낼 수 없습니다. 새 대화를 시작해 주세요.")
+            alert = Alert("대화의 첨부 파일 합계가 ${formatSize(MAX_REQUEST_ATTACHMENT_BYTES)}를 초과했습니다. 새 대화를 시작하세요.")
             return null
         }
         val left = balance?.remaining
@@ -784,14 +784,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         )
         if (plan is SpendPlanner.Plan.Send) return plan
         alert = if (limitLeft != null && (left == null || limitLeft < left)) {
-            Alert("남은 사용 한도(${formatUsd(limitLeft)})로는 이 요청을 보낼 수 없습니다.", AlertAction.SETTINGS)
+            Alert("남은 사용 한도(${formatUsd(limitLeft)})로는 전송할 수 없습니다.", AlertAction.SETTINGS)
         } else if (balance?.isKeyLimit == true) {
             refreshBalance()
-            Alert("이 API 키에 걸린 한도가 부족합니다 (잔여 ${formatUsd(left ?: 0.0)}). OpenRouter의 키 설정에서 한도를 늘려 주세요.")
+            Alert("API 키 한도가 부족합니다 (잔여 ${formatUsd(left ?: 0.0)}). OpenRouter 키 설정에서 한도를 늘리세요.")
         } else {
             refreshBalance()
             Alert(
-                "선불 크레딧이 부족합니다 (잔액 ${formatUsd(left ?: 0.0)}). 충전하거나 더 저렴한 모델을 선택해 주세요.",
+                "선불 크레딧이 부족합니다 (잔액 ${formatUsd(left ?: 0.0)}). 충전하거나 더 저렴한 모델을 선택하세요.",
                 AlertAction.TOP_UP,
             )
         }
@@ -850,7 +850,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 catalogStore.save(loaded)
             } catch (e: IOException) {
                 modelsError = describe(e)
-                if (manual) toast("모델 목록을 받지 못했습니다. $modelsError")
             } finally {
                 loadingModels = false
             }
@@ -899,7 +898,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         ChatMessage(
                             id = it.id,
                             role = Role.NOTICE,
-                            content = "과잉 거부 감지됨 — 예비 모델($fallback)로 자동 전환하여 분석을 이어갑니다...",
+                            content = "응답 거절 감지 · 예비 모델($fallback)로 자동 전환",
                         )
                     }
                     // 첫 응답의 비용이 반영된 잔액과 한도로 다시 검사한다.
@@ -1030,16 +1029,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             when {
                 finish == "length" && text.isBlank() ->
-                    error = "추론에 응답 토큰을 모두 써서 답변이 나오지 않았습니다. " +
-                        if (plan.limited) "남은 크레딧이나 사용 한도가 적으니 설정에서 추론 강도를 낮춰 주세요."
-                        else "설정에서 추론 강도를 낮추거나 최대 응답 토큰을 늘려 주세요."
+                    error = "추론에 응답 토큰을 모두 써서 답변이 없습니다. " +
+                        if (plan.limited) "잔액이나 사용 한도가 부족하므로 설정에서 추론 강도를 낮추세요."
+                        else "설정에서 추론 강도를 낮추거나 최대 응답 토큰을 늘리세요."
                 finish == "length" && plan.limited ->
-                    error = "남은 크레딧 또는 사용 한도에 맞춰 답변 길이를 ${plan.maxTokens}토큰으로 줄여 잘렸습니다."
-                finish == "length" -> error = "최대 응답 토큰에 도달해 답변이 잘렸습니다. 설정에서 늘릴 수 있습니다."
+                    error = "잔액 또는 사용 한도에 맞춘 ${plan.maxTokens}토큰 제한에 도달해 답변이 잘렸습니다."
+                finish == "length" -> error = "최대 응답 토큰에 도달해 답변이 잘렸습니다. 설정에서 늘리세요."
                 text.isBlank() && finish != "content_filter" && finish != "refusal" -> error = "모델이 빈 응답을 보냈습니다."
             }
         } catch (e: CancellationException) {
-            error = "사용자가 중단함"
+            error = ChatMessage.STOPPED
             throw e
         } catch (e: IOException) {
             error = describe(e)
@@ -1107,26 +1106,25 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val snapshot = sessions
         val personal = personalization
         viewModelScope.launch {
-            val result = try {
+            alert = try {
                 withContext(Dispatchers.IO) {
                     val text = if (markdown) Backup.exportMarkdown(snapshot) else Backup.exportJson(snapshot, personal)
                     val out = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
                         ?: throw IOException("파일을 열 수 없습니다.")
                     out.use { it.write(text.toByteArray()) }
                 }
-                "대화 ${snapshot.size}개를 내보냈습니다."
+                Alert("대화 ${snapshot.size}개를 내보냈습니다.", isError = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                "내보내기 실패: ${e.message}"
+                Alert("내보내기 실패: ${e.message}")
             }
-            alert = Alert(result)
         }
     }
 
     fun importBackup(uri: Uri) {
         viewModelScope.launch {
-            val result = try {
+            alert = try {
                 val data = withContext(Dispatchers.IO) {
                     val stream = getApplication<Application>().contentResolver.openInputStream(uri)
                         ?: throw IOException("파일을 열 수 없습니다.")
@@ -1140,13 +1138,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 sessions = (incoming + sessions).distinctBy { it.id }.sortedByDescending { it.updatedAt }
                 incoming.forEach(store::save)
                 data.personalization?.let(::mergePersonalization)
-                "대화 ${incoming.size}개를 불러왔습니다. (이미 최신인 대화 ${data.sessions.size - incoming.size}개 제외)"
+                Alert("대화 ${incoming.size}개를 불러왔습니다. (이미 최신인 ${data.sessions.size - incoming.size}개 제외)", isError = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                "불러오기 실패: ${e.message}"
+                Alert("불러오기 실패: ${e.message}")
             }
-            alert = Alert(result)
         }
     }
 
@@ -1204,13 +1201,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun describe(e: IOException): String {
         if (e !is ApiException) return "네트워크 오류: ${e.message ?: e.javaClass.simpleName}"
         val tooLong = e.code in setOf(400, 413) && Regex("context|too long|too large", RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())
-        if (tooLong) return "대화가 이 모델의 컨텍스트 한도를 넘었습니다. 새 대화를 시작하거나 컨텍스트가 더 큰 모델을 선택해 주세요. (${e.message})"
+        if (tooLong) return "모델의 컨텍스트 한도를 초과했습니다. 새 대화를 시작하거나 컨텍스트가 더 큰 모델을 선택하세요. (${e.message})"
         val hint = when (e.code) {
-            401 -> "API 키가 올바른지 확인해 주세요."
-            402 -> "선불 크레딧이 부족합니다. 충전하거나 최대 응답 토큰을 줄이거나 더 저렴한 모델을 선택해 주세요."
-            403 -> "키의 권한 또는 키에 걸린 한도를 확인해 주세요."
-            404 -> "모델 이름을 확인해 주세요."
-            429 -> "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."
+            401 -> "API 키를 확인하세요."
+            402 -> "크레딧이 부족합니다. 충전하거나 최대 응답 토큰을 줄이거나 더 저렴한 모델을 선택하세요."
+            403 -> "API 키의 권한과 한도를 확인하세요."
+            404 -> "모델 이름을 확인하세요."
+            429 -> "요청 한도를 초과했습니다. 잠시 후 다시 시도하세요."
             else -> ""
         }
         return "오류 ${e.code}: ${e.message} $hint".trim()

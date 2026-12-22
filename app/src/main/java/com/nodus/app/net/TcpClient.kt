@@ -34,7 +34,7 @@ class TcpClient(private val timeout: Int = 3000, private val total: Long = 30_00
             delay(timeout.toLong())
             if (!connected.get()) close(SocketTimeoutException("${timeout / 1000}초 안에 연결하지 못했습니다."))
             delay(total - timeout)
-            trySend(TcpEvent.End("최대 시간 ${total / 1000}초가 지나 연결을 닫음"))
+            trySend(TcpEvent.End("최대 시간 ${total / 1000}초가 지나 연결 종료"))
             close()
         }
         // 이름 조회는 중간에 멈출 수 없어, 취소가 그것을 기다리지 않도록 별도 범위에서 실행한다.
@@ -75,13 +75,13 @@ class TcpClient(private val timeout: Int = 3000, private val total: Long = 30_00
             val count = try {
                 input.read(buffer, 0, minOf(buffer.size, MAX_BYTES - received))
             } catch (_: SocketTimeoutException) {
-                return "${timeout / 1000}초 동안 새 데이터가 없어 연결을 닫음"
+                return "${timeout / 1000}초 동안 수신 데이터가 없어 연결 종료"
             }
-            if (count < 0) return "서버가 연결을 닫음"
+            if (count < 0) return "서버가 연결을 종료함"
             received += count
             emit(buffer.copyOf(count))
         }
-        return "${MAX_BYTES / 1024}KB를 받아 연결을 닫음"
+        return "${MAX_BYTES / 1024}KB를 수신해 연결 종료"
     }
 
     companion object {

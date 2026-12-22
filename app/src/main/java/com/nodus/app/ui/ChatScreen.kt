@@ -5,13 +5,10 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.DragInteraction
@@ -21,6 +18,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -55,14 +53,10 @@ import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TravelExplore
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -75,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -84,14 +79,18 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
@@ -125,7 +124,7 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
     val session = vm.current
     val messages = session.messages
     if (messages.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding(padding).padding(8.dp)) {
+        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
             if (vm.settings.apiKey.isBlank()) ApiKeyForm(vm)
         }
         return
@@ -153,8 +152,8 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
         state = list,
-        contentPadding = PaddingValues(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        contentPadding = PaddingValues(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(messages, key = { it.id }) { message ->
             val isLast = message.id == last.id
@@ -176,16 +175,16 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
 
 @Composable
 private fun UserBubble(message: ChatMessage, onBranch: (() -> Unit)?) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             Surface(
                 Modifier.widthIn(max = minOf(this@BoxWithConstraints.maxWidth * 0.9f, 640.dp)),
                 color = Palette.Accent,
                 contentColor = Palette.OnAccent,
-                shape = RoundedCornerShape(6.dp),
+                shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 4.dp),
             ) {
-                Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
-                    message.attachments.forEach { Text("첨부: ${it.name} (${formatSize(it.size)})", fontSize = 11.sp) }
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    message.attachments.forEach { Text("${it.name} · ${formatSize(it.size)}", Modifier.padding(bottom = 4.dp), fontFamily = JetBrainsMono, fontSize = 11.sp) }
                     var showOriginal by remember { mutableStateOf(false) }
                     if (message.original.isNotEmpty()) {
                         Text(
@@ -196,12 +195,12 @@ private fun UserBubble(message: ChatMessage, onBranch: (() -> Unit)?) {
                     }
                     val shown = if (showOriginal) message.original else message.content
                     if (shown.isNotEmpty()) {
-                        SelectionContainer { Text(shown, fontSize = 14.sp, lineHeight = 19.sp) }
+                        SelectionContainer { Text(shown, fontSize = 14.sp, lineHeight = 21.sp) }
                     }
                 }
             }
             Box(
-                Modifier.size(LocalLayout.current.touch + 8.dp, 24.dp)
+                Modifier.size(LocalLayout.current.touch + 8.dp, 32.dp)
                     .clickable(enabled = onBranch != null, onClickLabel = "수정/분기") { onBranch?.invoke() },
                 Alignment.CenterEnd,
             ) {
@@ -209,7 +208,7 @@ private fun UserBubble(message: ChatMessage, onBranch: (() -> Unit)?) {
                     Icons.AutoMirrored.Rounded.CallSplit,
                     "수정/분기",
                     Modifier.padding(end = 4.dp).size(16.dp),
-                    tint = if (onBranch != null) Palette.Muted else Palette.Disabled,
+                    tint = if (onBranch != null) Palette.Faint else Palette.Disabled,
                 )
             }
         }
@@ -220,16 +219,14 @@ private fun UserBubble(message: ChatMessage, onBranch: (() -> Unit)?) {
 @Composable
 private fun TerminalBox(text: String) {
     val copy = rememberCopy()
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).background(Palette.Background).border(1.dp, Palette.Border)) {
-        Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("TCP", Modifier.weight(1f), fontSize = 11.sp, color = Palette.Muted)
-            TextAction("복사") { copy(text) }
-        }
-        HorizontalDivider()
+    val shown = remember(text) { markProblems(text, lastLineOnly = true) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).card()) {
+        CardHeader("TCP") { TextAction("복사") { copy(text) } }
         SelectionContainer {
             Text(
-                text,
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
+                shown,
+                Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                fontFamily = JetBrainsMono,
                 fontSize = LocalLayout.current.codeSize,
                 lineHeight = LocalLayout.current.codeLine,
                 softWrap = false,
@@ -238,16 +235,36 @@ private fun TerminalBox(text: String) {
     }
 }
 
+/** 이름은 왼쪽에, 동작은 오른쪽에 두는 카드의 머리 */
+@Composable
+private fun CardHeader(title: String, note: String = "", actions: @Composable RowScope.() -> Unit) =
+    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontFamily = JetBrainsMono, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Palette.Muted, maxLines = 1)
+        Meta(note, Modifier.weight(1f).padding(start = 8.dp))
+        actions()
+    }
+
+/** "오류:"로 시작하는 줄을 빨간색으로 바꾼다. TCP 결과에서는 서버가 보낸 글이 섞이지 않게 상태를 적은 마지막 줄만 본다. */
+private fun markProblems(text: String, lastLineOnly: Boolean): AnnotatedString = buildAnnotatedString {
+    val lines = text.split("\n")
+    lines.forEachIndexed { index, line ->
+        val problem = line.startsWith("오류:") && (!lastLineOnly || index == lines.lastIndex)
+        if (problem) withStyle(SpanStyle(color = Palette.Error, fontWeight = FontWeight.Medium)) { append(line) } else append(line)
+        if (index < lines.lastIndex) append("\n")
+    }
+}
+
 /** 앱이 만든 시스템 메시지. 주소와 바이트 열이 맞춰 보이도록 고정폭으로 쓴다. */
 @Composable
 private fun Notice(message: ChatMessage) {
+    val shown = remember(message.content) { markProblems(message.content, lastLineOnly = false) }
     SelectionContainer {
         Text(
-            message.content,
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+            shown,
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             fontFamily = JetBrainsMono,
             fontSize = 12.sp,
-            lineHeight = 16.sp,
+            lineHeight = 18.sp,
             color = Palette.Muted,
         )
     }
@@ -263,9 +280,9 @@ private fun AssistantMessage(
     val segments = remember(message.content) { parseSegments(message.content) }
     val copy = rememberCopy()
     Surface(Modifier.fillMaxWidth(), color = Palette.Background, contentColor = Palette.Text) {
-        Column(Modifier.padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val inset = Modifier.padding(horizontal = 6.dp)
-            Text(message.model, inset, fontSize = 11.sp, lineHeight = 13.sp, color = Palette.Muted)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val inset = Modifier.padding(horizontal = 16.dp)
+            ModelName(message.model, inset, 12.sp)
             if (message.reasoning.isNotEmpty()) Reasoning(message.reasoning)
             segments.forEach { segment ->
                 when (segment) {
@@ -282,11 +299,14 @@ private fun AssistantMessage(
                     )
                 }
             }
-            message.error?.let { Text(it, inset, color = Palette.Error, fontSize = 12.sp) }
+            message.error?.let {
+                // 직접 멈춘 것은 문제가 아니므로 빨간색으로 알리지 않는다.
+                if (it == ChatMessage.STOPPED) Text(it, inset, color = Palette.Faint, fontSize = 13.sp) else ErrorText(it, inset)
+            }
             if (streaming) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().height(1.dp))
+                LinearProgressIndicator(Modifier.fillMaxWidth().height(1.dp), trackColor = Palette.Border)
             } else {
-                Row(Modifier.fillMaxWidth().padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     SmallIcon(Icons.Rounded.ContentCopy, "답변 복사") { copy(message.content) }
                     if (onRetry != null) SmallIcon(Icons.Rounded.Refresh, "다시 생성", onClick = onRetry)
                     telemetry(message)?.let {
@@ -296,8 +316,9 @@ private fun AssistantMessage(
                             fontFamily = JetBrainsMono,
                             fontSize = 11.sp,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.End,
-                            color = Palette.Muted,
+                            color = Palette.Faint,
                         )
                     }
                 }
@@ -323,9 +344,12 @@ fun SmallIcon(
 @Composable
 private fun Reasoning(text: String) {
     var open by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 6.dp, vertical = 3.dp)) {
-        Text("추론 과정 (${text.length}자) ${if (open) "접기" else "펼치기"}", fontSize = 11.sp, color = Palette.Muted)
-        if (open) Text(text, fontSize = 12.sp, lineHeight = 16.sp, color = Palette.Muted)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).card().clickable { open = !open }.padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Meta("추론 과정 · ${text.length}자 · ${if (open) "접기" else "펼치기"}")
+        if (open) Text(text, fontSize = 13.sp, lineHeight = 20.sp, color = Palette.Muted)
     }
 }
 
@@ -340,25 +364,14 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
         val shown = if (code.closed) lines.take(CARD_LINES) else lines.takeLast(CARD_LINES)
         highlight(shown.joinToString("\n"), code.language) to lines.size
     }
-    Column(Modifier.fillMaxWidth().background(Palette.Background).border(1.dp, Palette.Border)) {
-        Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            val note = if (total > CARD_LINES) " · 전체 ${total}줄 중 ${CARD_LINES}줄" else ""
-            Text(
-                code.language.ifEmpty { "code" } + note,
-                Modifier.weight(1f),
-                fontFamily = JetBrainsMono,
-                fontSize = 11.sp,
-                color = Palette.Muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).card()) {
+        CardHeader(code.language.ifEmpty { "code" }, if (total > CARD_LINES) "${total}줄 중 ${CARD_LINES}줄" else "") {
             TextAction("복사") { copy(code.code) }
             TextAction("Artifacts 열기", enabled = code.closed) { onOpen(code) }
         }
-        HorizontalDivider()
         Text(
             preview,
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
+            Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
             fontFamily = JetBrainsMono,
             fontSize = LocalLayout.current.codeSize,
             lineHeight = LocalLayout.current.codeLine,
@@ -370,11 +383,12 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
 @Composable
 fun TextAction(text: String, enabled: Boolean = true, color: Color = Palette.Highlight, onClick: () -> Unit) = Text(
     text,
-    Modifier.clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
+    Modifier.clip(ControlShape).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 11.dp),
+    fontWeight = FontWeight.Medium,
     fontSize = LocalLayout.current.actionSize,
     lineHeight = LocalLayout.current.actionSize * 1.2f,
     maxLines = 1,
-    color = if (enabled) color else Palette.Muted,
+    color = if (enabled) color else Palette.Disabled,
 )
 
 /** 다음 요청의 입력 토큰과 입력 비용. 답변 비용은 길이를 미리 알 수 없어 넣지 않는다. */
@@ -383,19 +397,14 @@ private fun Estimate(vm: ChatViewModel, modifier: Modifier) {
     val tokens = vm.requestTokens
     val price = vm.primaryInfo?.rate(tokens)?.let { " · ${formatUsd(it.first * tokens)}" }.orEmpty()
     val missing = listOfNotNull("PDF".takeIf { vm.hasPdf }, "검색".takeIf { vm.settings.webSearch })
-    Text(
+    Meta(
         when {
             vm.compressing -> "압축 중"
             vm.ncSessionId != null -> "TCP 연결 중"
-            vm.busy -> "답변 받는 중"
+            vm.busy -> "답변 수신 중"
             else -> "${vm.input.length}자 · 입력 약 ${tokens}토큰$price" + if (missing.isEmpty()) "" else " (${missing.joinToString()} 제외)"
         },
-        modifier.padding(horizontal = 8.dp),
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        color = Palette.Muted,
+        modifier,
     )
 }
 
@@ -410,7 +419,7 @@ private object CapturePhoto : ActivityResultContracts.TakePicture() {
 /** 사진 속 글자를 기기 안에서 읽어 입력창에 넣는다. 카메라 앱에 맡기므로 카메라 권한이 필요 없다. */
 @Composable
 private fun ScanButton(vm: ChatViewModel) {
-    val context = LocalContext.current
+    val fail = LocalFail.current
     var open by remember { mutableStateOf(false) }
     val camera = rememberLauncherForActivityResult(CapturePhoto) { taken ->
         if (taken) vm.scanText(vm.cameraTarget(), captured = true) else vm.cancelPhoto()
@@ -423,17 +432,17 @@ private fun ScanButton(vm: ChatViewModel) {
         try {
             launch()
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, "사용할 수 있는 앱이 없습니다", Toast.LENGTH_SHORT).show()
+            fail("실행할 수 있는 앱이 없습니다.")
         }
     }
     Box {
         SmallIcon(Icons.Rounded.DocumentScanner, "OCR 스캔", enabled = !vm.preparing && !vm.compressing) { open = true }
-        DropdownMenu(open, { open = false }, border = BorderStroke(1.dp, Palette.Border)) {
-            DropdownMenuItem({ Text("카메라로 촬영", fontSize = 13.sp) }, { start { camera.launch(vm.cameraTarget()) } }, Modifier.height(40.dp))
+        Menu(open, { open = false }) {
+            DropdownMenuItem({ Text("카메라로 촬영", fontSize = 14.sp) }, { start { camera.launch(vm.cameraTarget()) } }, Modifier.height(48.dp))
             DropdownMenuItem(
-                { Text("갤러리에서 선택", fontSize = 13.sp) },
+                { Text("갤러리에서 선택", fontSize = 14.sp) },
                 { start { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
-                Modifier.height(40.dp),
+                Modifier.height(48.dp),
             )
         }
     }
@@ -450,29 +459,29 @@ private fun Composer(vm: ChatViewModel) {
         Modifier.background(Palette.Background)
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
     ) {
-        HorizontalDivider()
         if (vm.pending.isNotEmpty() || vm.preparing) {
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(start = 6.dp, top = 4.dp, end = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, top = 8.dp, end = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 vm.pending.forEach { file ->
-                    Surface(color = Palette.Background, border = BorderStroke(1.dp, Palette.Border), shape = RoundedCornerShape(4.dp)) {
-                        Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${file.name} (${formatSize(file.size)})", fontSize = 11.sp, maxLines = 1)
+                    Surface(color = Palette.Raised, shape = ControlShape) {
+                        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(file.name, fontSize = 13.sp, maxLines = 1)
+                            Meta(formatSize(file.size), Modifier.padding(start = 8.dp))
                             SmallIcon(Icons.Rounded.Close, "${file.name} 첨부 삭제") { vm.detach(file) }
                         }
                     }
                 }
-                if (vm.attaching) Text("파일 읽는 중", fontSize = 11.sp, color = Palette.Muted)
-                if (vm.scanning) Text("사진에서 글자 읽는 중", fontSize = 11.sp, color = Palette.Muted)
+                if (vm.attaching) Text("파일 읽는 중", fontSize = 12.sp, color = Palette.Muted)
+                if (vm.scanning) Text("사진에서 글자 읽는 중", fontSize = 12.sp, color = Palette.Muted)
             }
         }
-        if (LocalLayout.current == Layout.PHONE) Estimate(vm, Modifier.fillMaxWidth().padding(top = 3.dp))
+        if (LocalLayout.current == Layout.PHONE) Estimate(vm, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp))
         Row(
-            Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             CompactTextField(
@@ -488,13 +497,13 @@ private fun Composer(vm: ChatViewModel) {
                 },
             )
             if (streaming) {
-                MainButton(Icons.Rounded.Stop, "중단", Palette.Error, onClick = vm::stop)
+                MainButton(Icons.Rounded.Stop, "중단", Palette.Danger, onClick = vm::stop)
             } else {
                 val ready = !vm.preparing && (vm.input.isNotBlank() || vm.pending.isNotEmpty())
                 MainButton(Icons.AutoMirrored.Rounded.Send, "전송", Palette.Accent, ready, vm::send)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             SmallIcon(Icons.Rounded.AttachFile, "파일 첨부", enabled = !vm.preparing) { picker.launch("*/*") }
             ScanButton(vm)
             val web = vm.settings.webSearch
@@ -502,7 +511,7 @@ private fun Composer(vm: ChatViewModel) {
                 vm.updateSettings { it.copy(webSearch = !it.webSearch) }
             }
             // 폰에서는 버튼 옆에 다 들어가지 않아 입력창 위에 따로 보여 준다.
-            if (LocalLayout.current == Layout.PHONE) Spacer(Modifier.weight(1f)) else Estimate(vm, Modifier.weight(1f))
+            if (LocalLayout.current == Layout.PHONE) Spacer(Modifier.weight(1f)) else Estimate(vm, Modifier.weight(1f).padding(horizontal = 12.dp))
             if (!streaming) {
                 val typed = vm.input.isNotBlank() && !vm.preparing
                 TextAction("에러 분석", typed, onClick = vm::analyzeInput)
@@ -519,9 +528,8 @@ private fun MainButton(icon: ImageVector, description: String, color: Color, ena
         onClick = onClick,
         modifier = Modifier.size(56.dp, 48.dp),
         enabled = enabled,
-        color = if (enabled) color else Palette.Background,
-        shape = RoundedCornerShape(4.dp),
-        border = if (enabled) null else BorderStroke(1.dp, Palette.Border),
+        color = if (enabled) color else Palette.Raised,
+        shape = CardShape,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, description, Modifier.size(26.dp), tint = if (enabled) Palette.OnAccent else Palette.Disabled)
@@ -538,6 +546,8 @@ fun CompactTextField(
     modifier: Modifier = Modifier,
     singleLine: Boolean = false,
     readOnly: Boolean = false,
+    mono: Boolean = false,
+    color: Color = Palette.Raised,
 ) {
     // 앱이 글을 넣었을 때(분기, OCR, 코드 첨부) 이어서 쓸 수 있게 커서를 끝에 둔다.
     var state by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
@@ -549,18 +559,23 @@ fun CompactTextField(
             if (it.text != value) onChange(it.text)
         },
         modifier = modifier,
-        textStyle = TextStyle(color = Palette.Text, fontFamily = JetBrainsMono, fontSize = 14.sp, lineHeight = 19.sp),
+        textStyle = TextStyle(
+            color = Palette.Text,
+            fontFamily = if (mono) JetBrainsMono else Pretendard,
+            fontSize = if (mono) 13.sp else 15.sp,
+            lineHeight = 21.sp,
+            fontFeatureSettings = "tnum",
+        ),
         cursorBrush = SolidColor(Palette.Highlight),
         singleLine = singleLine,
         readOnly = readOnly,
         maxLines = if (singleLine) 1 else 6,
         decorationBox = { content ->
             Box(
-                Modifier.background(Palette.Background, RoundedCornerShape(4.dp))
-                    .border(1.dp, Palette.Border, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 8.dp),
+                Modifier.background(color, CardShape).padding(horizontal = 14.dp, vertical = 12.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (value.isEmpty()) Text(placeholder, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 1, color = Palette.Muted)
+                if (value.isEmpty()) Text(placeholder, fontSize = 14.sp, lineHeight = 21.sp, maxLines = 1, color = Palette.Faint)
                 content()
             }
         },
@@ -573,8 +588,8 @@ fun ApiKeyForm(vm: ChatViewModel, onSaved: () -> Unit = {}) {
     var key by remember { mutableStateOf("") }
     val before = remember { vm.settings.apiKey }
     LaunchedEffect(vm.settings.apiKey) { if (vm.settings.apiKey != before) onSaved() }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Field(
             value = key,
             onValueChange = { key = it },
             modifier = Modifier.fillMaxWidth(),
@@ -586,13 +601,8 @@ fun ApiKeyForm(vm: ChatViewModel, onSaved: () -> Unit = {}) {
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
-        Button(
-            { vm.saveApiKey(key) },
-            enabled = key.isNotBlank() && !vm.checkingKey,
-            shape = RoundedCornerShape(4.dp),
-            colors = filledColors(),
-        ) {
-            Text(if (vm.checkingKey) "확인 중" else "확인 후 저장")
+        PrimaryButton({ vm.saveApiKey(key) }, enabled = key.isNotBlank() && !vm.checkingKey) {
+            Text(if (vm.checkingKey) "확인 중" else "키 확인 후 저장")
         }
     }
 }

@@ -19,9 +19,9 @@ fun runLocalCommand(input: String): String? {
 }
 
 private fun hex(args: List<String>): String {
-    val text = args.singleOrNull()?.takeIf { decimal.matches(it) } ?: return "사용법: /hex <10진수>"
+    val text = args.singleOrNull()?.takeIf { decimal.matches(it) } ?: return "오류: 10진수 정수 하나를 입력하세요.\n사용법: /hex <10진수>"
     val value = BigInteger(text)
-    if (value < minSigned || value > maxUnsigned) return "64비트 범위를 벗어났습니다 (-2^63 ~ 2^64-1)."
+    if (value < minSigned || value > maxUnsigned) return "오류: 64비트 범위 초과 (-2^63 ~ 2^64-1)"
     // 음수는 2의 보수 비트열로 바꾼다.
     val digits = value.and(maxUnsigned).toString(16).padStart(16, '0')
     val bytes = digits.chunked(2).reversed()
@@ -35,7 +35,7 @@ private fun hex(args: List<String>): String {
 
 private fun offset(args: List<String>): String {
     if (args.size != 2 || args.any { !hexadecimal.matches(it) }) {
-        return "사용법: /offset <주소1> <주소2>  (16진수, 최대 64비트, 0x 생략 가능)"
+        return "오류: 16진수 주소 두 개를 입력하세요.\n사용법: /offset <주소1> <주소2>  (16진수, 최대 64비트, 0x 생략 가능)"
     }
     val (from, to) = args.map { BigInteger(it.lowercase(Locale.ROOT).removePrefix("0x"), 16) }
     val diff = to - from

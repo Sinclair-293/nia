@@ -7,7 +7,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,36 +84,48 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
-            Row(Modifier.height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-                SmallIcon(Icons.Rounded.Close, "닫기", onClick = vm::closeArtifact)
-                Text(
-                    state.title + if (state.modified) " (수정됨)" else "",
-                    Modifier.weight(1f).padding(start = 4.dp),
-                    fontFamily = JetBrainsMono,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                TextAction("채팅에 첨부", onClick = vm::attachArtifactToChat)
-                TextAction("GitHub Push", onClick = vm::pushArtifact)
-                if (tab == ArtifactTab.PREVIEW && document != null) {
-                    SmallIcon(Icons.Rounded.Refresh, "미리보기 새로고침") { reload++ }
+            BoxWithConstraints {
+                // S24+ 세로 폭에서는 글자 버튼까지 넣으면 제목이 보이지 않아 아래 줄로 내린다.
+                val narrow = maxWidth < 480.dp
+                val actions: @Composable () -> Unit = {
+                    TextAction("채팅에 첨부", onClick = vm::attachArtifactToChat)
+                    TextAction("GitHub Push", onClick = vm::pushArtifact)
                 }
-                SmallIcon(Icons.Rounded.Download, "Download 폴더에 저장") {
-                    save(state.link?.name ?: artifactFileName(state.language, LocalDateTime.now()), state.code)
+                Column {
+                    Row(Modifier.height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SmallIcon(Icons.Rounded.Close, "닫기", onClick = vm::closeArtifact)
+                        Text(
+                            state.title + if (state.modified) " (수정됨)" else "",
+                            Modifier.weight(1f).padding(horizontal = 8.dp),
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!narrow) actions()
+                        if (tab == ArtifactTab.PREVIEW && document != null) {
+                            SmallIcon(Icons.Rounded.Refresh, "미리보기 새로고침") { reload++ }
+                        }
+                        SmallIcon(Icons.Rounded.Download, "Download 폴더에 저장") {
+                            save(state.link?.name ?: artifactFileName(state.language, LocalDateTime.now()), state.code)
+                        }
+                        SmallIcon(Icons.Rounded.ContentCopy, "코드 복사") { copy(state.code) }
+                    }
+                    if (narrow) Row(Modifier.padding(start = 8.dp)) { actions() }
                 }
-                SmallIcon(Icons.Rounded.ContentCopy, "코드 복사") { copy(state.code) }
             }
             Row(Modifier.fillMaxWidth()) {
                 ArtifactTab.entries.forEach { item ->
                     Column(Modifier.weight(1f).clickable { tab = item }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             item.label,
-                            Modifier.padding(vertical = 9.dp),
+                            Modifier.padding(vertical = 12.dp),
                             fontSize = LocalLayout.current.actionSize,
                             lineHeight = 16.sp,
+                            fontWeight = if (item == tab) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
-                            color = if (item == tab) Palette.Text else Palette.Muted,
+                            color = if (item == tab) Palette.Text else Palette.Faint,
                         )
                         Box(Modifier.fillMaxWidth().height(2.dp).background(if (item == tab) Palette.Highlight else Palette.Background))
                     }
@@ -127,7 +142,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                     } else {
                         Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                             Text(
-                                "HTML, SVG, JavaScript(Three.js) 코드만 미리 볼 수 있습니다.",
+                                "미리보기 지원 형식: HTML, SVG, JavaScript(Three.js)",
                                 textAlign = TextAlign.Center,
                                 fontSize = 13.sp,
                                 color = Palette.Muted,
@@ -145,17 +160,17 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
 private fun rememberSave(): (String, String) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val fail = LocalFail.current
     return { name, text ->
         scope.launch(Dispatchers.Main.immediate) {
-            val message = try {
+            try {
                 saveToDownloads(context, name, text)
-                "Download/$name 저장 완료"
+                Toast.makeText(context, "Download/$name 저장 완료", Toast.LENGTH_SHORT).show()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                "저장 실패: ${e.message}"
+                fail("저장 실패: ${e.message}")
             }
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
 }
@@ -165,14 +180,14 @@ private fun CodeView(state: ArtifactState) {
     val lines = remember(state.code) { highlightLines(state.code, state.language) }
     SelectionContainer {
         LazyColumn(
-            Modifier.fillMaxSize().background(Palette.Background).horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+            Modifier.fillMaxSize().background(Palette.Background).horizontalScroll(rememberScrollState()).padding(vertical = 10.dp),
         ) {
             itemsIndexed(lines) { index, line ->
                 Row {
                     Text(
                         "${index + 1}",
-                        Modifier.width(40.dp).padding(end = 6.dp),
-                        color = Palette.Muted,
+                        Modifier.width(48.dp).padding(end = 12.dp),
+                        color = Palette.Faint,
                         fontFamily = JetBrainsMono,
                         fontSize = LocalLayout.current.codeSize,
                         lineHeight = LocalLayout.current.codeLine,
@@ -200,7 +215,7 @@ private fun WebPreview(document: String) {
     Column(Modifier.fillMaxSize()) {
         if (crashed) {
             Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-                Text("미리보기를 실행할 수 없거나 응답이 없어 종료했습니다. 새로고침으로 다시 실행하세요.", color = Palette.Error, fontSize = 13.sp)
+                ErrorText("미리보기가 응답하지 않아 종료되었습니다. 새로고침하면 다시 실행됩니다.", Modifier.padding(24.dp))
             }
         } else {
             AndroidView(
@@ -225,11 +240,12 @@ private fun WebPreview(document: String) {
         if (errors.isNotEmpty()) {
             HorizontalDivider()
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 120.dp).background(Palette.Background)
-                    .verticalScroll(rememberScrollState()).padding(6.dp),
+                Modifier.fillMaxWidth().heightIn(max = 120.dp).background(Palette.Surface)
+                    .verticalScroll(rememberScrollState()).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 errors.forEach {
-                    Text(it, color = Palette.Error, fontFamily = JetBrainsMono, fontSize = 11.sp, lineHeight = 14.sp)
+                    Text(it, color = Palette.Error, fontFamily = JetBrainsMono, fontSize = 11.sp, lineHeight = 16.sp)
                 }
             }
         }

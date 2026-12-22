@@ -5,13 +5,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,17 +19,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.DrawerDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,9 +52,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nodus.app.Alert
 import com.nodus.app.AlertAction
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
@@ -69,14 +69,15 @@ import kotlinx.coroutines.launch
 @Composable
 fun rememberCopy(): (String) -> Unit {
     val context = LocalContext.current
-    return remember(context) {
+    val fail = LocalFail.current
+    return remember(context, fail) {
         { text ->
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             // 복사 완료 알림은 시스템이 직접 띄운다. 약 50만 자가 넘으면 프로세스 간 전송 한도(1MB)에 걸려 예외가 난다.
             try {
                 clipboard.setPrimaryClip(ClipData.newPlainText("Nodus", text))
             } catch (_: RuntimeException) {
-                Toast.makeText(context, "너무 길어 복사할 수 없습니다. 파일로 저장하세요.", Toast.LENGTH_SHORT).show()
+                fail("내용이 너무 길어 복사할 수 없습니다. 파일로 저장하세요.")
             }
         }
     }
@@ -86,17 +87,24 @@ fun rememberCopy(): (String) -> Unit {
 @Composable
 fun rememberTopUp(): () -> Unit {
     val context = LocalContext.current
-    return remember(context) {
+    val fail = LocalFail.current
+    return remember(context, fail) {
         {
             runCatching {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/settings/credits")))
-            }.onFailure { Toast.makeText(context, "브라우저를 열 수 없습니다", Toast.LENGTH_SHORT).show() }
+            }.onFailure { fail("브라우저를 열 수 없습니다.") }
         }
     }
 }
 
 @Composable
 fun NodusApp(vm: ChatViewModel) {
+    val fail = remember(vm) { { message: String -> vm.alert = Alert(message) } }
+    CompositionLocalProvider(LocalFail provides fail) { NodusScreens(vm) }
+}
+
+@Composable
+private fun NodusScreens(vm: ChatViewModel) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val closeDrawer: () -> Unit = { scope.launch { drawer.close() } }
@@ -114,15 +122,14 @@ fun NodusApp(vm: ChatViewModel) {
             drawerState = drawer,
             gesturesEnabled = !wide,
             drawerContent = {
-                ModalDrawerSheet(Modifier.border(1.dp, Palette.Border, DrawerDefaults.shape)) { if (!wide) HistoryDrawer(vm, closeDrawer) }
+                ModalDrawerSheet { if (!wide) HistoryDrawer(vm, closeDrawer) }
             },
         ) {
             Row(Modifier.fillMaxSize().padding(end = if (wide && artifact != null) pane else 0.dp)) {
                 if (wide && sidebar && artifact == null) {
-                    Surface(Modifier.width(280.dp).fillMaxHeight(), color = Palette.Background) {
+                    Surface(Modifier.width(300.dp).fillMaxHeight(), color = Palette.Surface) {
                         Box(Modifier.systemBarsPadding()) { HistoryDrawer(vm, close = {}) }
                     }
-                    VerticalDivider()
                 }
                 Box(Modifier.weight(1f)) {
                     ChatScreen(vm, onMenu = {
@@ -163,6 +170,7 @@ fun NodusApp(vm: ChatViewModel) {
         AlertDialog(
             onDismissRequest = { vm.alert = null },
             modifier = Modifier.dialogBorder(),
+            shape = DialogShape,
             confirmButton = { TextButton({ vm.alert = null }) { Text("확인") } },
             dismissButton = {
                 when (alert.action) {
@@ -180,7 +188,7 @@ fun NodusApp(vm: ChatViewModel) {
                     }) { Text("충전 페이지 열기") }
                 }
             },
-            text = { Text(alert.message) },
+            text = { if (alert.isError) ErrorText(alert.message) else Text(alert.message) },
         )
     }
 }
@@ -199,67 +207,64 @@ private fun HistoryDrawer(vm: ChatViewModel, close: () -> Unit) {
     }
     val time = remember { SimpleDateFormat("M/d HH:mm", Locale.KOREA) }
 
-    Column(Modifier.padding(8.dp)) {
-        Button(
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 16.dp)) {
+        PrimaryButton(
             onClick = {
                 vm.newChat()
                 close()
             },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(4.dp),
-            colors = filledColors(),
         ) {
-            Icon(Icons.Rounded.Add, null)
-            Text("새 대화 시작", Modifier.padding(start = 6.dp))
+            Icon(Icons.Rounded.Add, null, Modifier.size(20.dp))
+            Text("새 대화", Modifier.padding(start = 8.dp))
         }
-        LazyColumn(Modifier.weight(1f).padding(vertical = 4.dp)) {
+        LazyColumn(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (vm.sessions.isEmpty()) {
-                item { Text("저장된 대화가 없습니다.", Modifier.padding(12.dp), color = Palette.Muted) }
+                item { Text("저장된 대화 없음", Modifier.padding(12.dp), color = Palette.Muted) }
             }
             items(vm.sessions, key = { it.id }) { session ->
                 Surface(
                     color = if (session.id == vm.current.id) Palette.Selected else Color.Transparent,
+                    shape = ControlShape,
                 ) {
                     Row(
                         Modifier.fillMaxWidth().clickable {
                             vm.openSession(session.id)
                             close()
-                        }.padding(start = 8.dp),
+                        }.padding(start = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                            Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
-                            Text(
+                        Column(Modifier.weight(1f).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Meta(
                                 "${time.format(Date(session.updatedAt))} · ${session.model.substringAfter('/')}",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 11.sp,
-                                color = Palette.Muted,
+                                strong = session.id == vm.current.id,
                             )
                         }
                         IconButton({ deleting = session }) {
-                            Icon(Icons.Rounded.Delete, "대화 삭제", tint = Palette.Muted)
+                            Icon(Icons.Rounded.Delete, "대화 삭제", Modifier.size(20.dp), tint = Palette.Faint)
                         }
                     }
                 }
             }
         }
         HorizontalDivider()
-        Text("전체 백업 내보내기", Modifier.padding(top = 8.dp, start = 12.dp), fontSize = 12.sp, color = Palette.Muted)
+        Text("전체 백업", Modifier.padding(top = 14.dp, start = 12.dp), fontSize = 12.sp, color = Palette.Faint)
         Row {
-            TextButton({ exportJson.launch("nodus-backup.json") }) { Text("JSON") }
-            TextButton({ exportMarkdown.launch("nodus-backup.md") }) { Text("Markdown") }
+            TextButton({ exportJson.launch("nodus-backup.json") }) { Text("JSON 저장") }
+            TextButton({ exportMarkdown.launch("nodus-backup.md") }) { Text("Markdown 저장") }
         }
         // 파일 관리자마다 JSON의 MIME 타입을 다르게 보고하므로 모든 파일을 허용하고 내용으로 검증한다.
-        TextButton({ import.launch(arrayOf("*/*")) }) { Text("백업 불러오기 (JSON)") }
+        TextButton({ import.launch(arrayOf("*/*")) }) { Text("JSON 백업 불러오기") }
     }
 
     deleting?.let { session ->
         AlertDialog(
             onDismissRequest = { deleting = null },
             modifier = Modifier.dialogBorder(),
+            shape = DialogShape,
             title = { Text("대화를 삭제할까요?") },
-            text = { Text("\"${session.title}\" 대화가 영구 삭제됩니다.") },
+            text = { Text("\"${session.title}\" 대화는 삭제 후 복구할 수 없습니다.") },
             confirmButton = {
                 TextButton({
                     vm.deleteSession(session.id)

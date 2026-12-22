@@ -200,7 +200,7 @@ class OpenRouterClientTest {
             ReasoningEffort.entries.forEach { assertTrue(appliedOption(models[id], it) in options) }
         }
         assertEquals("모델 기본값 (보통)", reasoningLabel(models["wide"], ReasoningEffort.AUTO))
-        assertEquals("낮음 (이 모델은 끌 수 없음)", reasoningLabel(models["must"], ReasoningEffort.NONE))
+        assertEquals("낮음 (끄기 미지원 모델)", reasoningLabel(models["must"], ReasoningEffort.NONE))
     }
 
     @Test

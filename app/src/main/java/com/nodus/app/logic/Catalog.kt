@@ -34,7 +34,7 @@ fun priceRuleLabel(model: ModelInfo): String? {
     val tiers = model.priceRules.filter { it.minTokens > 0 }.sortedBy { it.minTokens }.map {
         "입력 ${contextLabel(it.minTokens)} 토큰부터 ${perMillion(it.prompt)} / ${perMillion(it.completion)}"
     }
-    val timed = if (model.priceRules.any { it.start != null || it.days.isNotEmpty() }) listOf("시간대나 요일에 따라 가격이 다름") else emptyList()
+    val timed = if (model.priceRules.any { it.start != null || it.days.isNotEmpty() }) listOf("시간대·요일별 요금 상이") else emptyList()
     return (tiers + timed).joinToString(" · ").ifEmpty { null }
 }
 
@@ -50,13 +50,9 @@ fun priceLabel(model: ModelInfo): String {
     val (input, output) = model.rate(0) ?: return "가격 변동"
     return when {
         input == 0.0 && output == 0.0 -> if (model.chat) "무료" else "토큰 외 단위 과금 또는 무료"
-        else -> "입력 ${perMillion(input)} / 출력 ${perMillion(output)} (100만 토큰)"
+        else -> "입력 ${perMillion(input)} · 출력 ${perMillion(output)} (1M 토큰당)"
     }
 }
-
-/** 종료 예정일이 있으면 "26-12-31 종료 · " */
-fun expiryLabel(model: ModelInfo): String =
-    if (model.expires.isEmpty()) "" else "${model.expires.removePrefix("20")} 종료 · "
 
 /** 소수 둘째 자리까지는 항상, 그 아래는 0이 아닐 때만 넷째 자리까지 쓴다. */
 private fun perMillion(price: Double): String {

@@ -102,7 +102,7 @@ class ToolsTest {
         assertEquals(1e-6 to 2e-6, model.rate(10, ZonedDateTime.parse("2026-12-21T01:00:00Z")))
         assertEquals(4e-7 to 9e-7, model.rate(10, ZonedDateTime.parse("2026-12-21T15:00:00Z")))
         assertNull(ModelInfo(id = "x").rate(1, tuesday))
-        assertEquals("입력 200K 토큰부터 $2.00 / $3.00 · 시간대나 요일에 따라 가격이 다름", priceRuleLabel(model))
+        assertEquals("입력 200K 토큰부터 $2.00 / $3.00 · 시간대·요일별 요금 상이", priceRuleLabel(model))
         assertNull(priceRuleLabel(ModelInfo()))
     }
 
@@ -187,20 +187,20 @@ class ToolsTest {
         )
         assertTrue(events[0] is TcpEvent.Connected)
         assertArrayEquals("banner\n".toByteArray() + payload, received(events))
-        assertEquals(TcpEvent.End("서버가 연결을 닫음"), events.last())
+        assertEquals(TcpEvent.End("서버가 연결을 종료함"), events.last())
     }
 
     @Test
     fun stopsWhenServerIsSilentOrEndless() {
         val silent = run(serve { it.getOutputStream().write(65); Thread.sleep(5000) }, ByteArray(0))
         assertEquals(1, received(silent).size)
-        assertEquals(TcpEvent.End("1초 동안 새 데이터가 없어 연결을 닫음"), silent.last())
+        assertEquals(TcpEvent.End("1초 동안 수신 데이터가 없어 연결 종료"), silent.last())
 
         val flood = run(serve { while (true) it.getOutputStream().write(ByteArray(4096)) }, ByteArray(0))
         assertEquals(TcpClient.MAX_BYTES, received(flood).size)
 
         val drip = run(serve { while (true) { it.getOutputStream().write(65); Thread.sleep(50) } }, ByteArray(0), TcpClient(1000, total = 2000))
-        assertEquals(TcpEvent.End("최대 시간 2초가 지나 연결을 닫음"), drip.last())
+        assertEquals(TcpEvent.End("최대 시간 2초가 지나 연결 종료"), drip.last())
     }
 
     @Test

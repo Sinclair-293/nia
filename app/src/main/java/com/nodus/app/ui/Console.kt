@@ -6,6 +6,7 @@ import android.webkit.WebView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,10 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -103,7 +101,7 @@ class ConsoleRunner(context: Context) {
             onGone = {
                 webView = null
                 loaded = false
-                if (running) finish("실행 프로세스가 종료되었습니다. 응답이 없거나 메모리를 너무 많이 썼을 수 있습니다.")
+                if (running) finish("실행이 강제 종료되었습니다. 무한 루프나 메모리 초과가 원인일 수 있습니다.")
                 generation++
             },
         ).also { webView = it }
@@ -111,7 +109,7 @@ class ConsoleRunner(context: Context) {
 
     private fun fail() {
         unavailable = true
-        finish("Android System WebView를 사용할 수 없습니다. Play 스토어에서 업데이트하거나 사용 설정한 뒤 다시 실행하세요.")
+        finish("Android System WebView를 사용할 수 없습니다. Play 스토어에서 업데이트하거나 사용 설정 후 다시 실행하세요.")
     }
 
     fun release(view: View) {
@@ -129,7 +127,7 @@ class ConsoleRunner(context: Context) {
         when (data.str("type")) {
             "out" -> lines += ConsoleLine(text, false)
             "err" -> lines += ConsoleLine(text, true)
-            "status" -> status = if (text == "loading") "파이썬 불러오는 중 (처음에는 수 초 이상 걸림)" else "실행 중"
+            "status" -> status = if (text == "loading") "Python 로딩 중 (첫 실행은 수 초 소요)" else "실행 중"
             "done" -> finish(null)
         }
     }
@@ -137,7 +135,7 @@ class ConsoleRunner(context: Context) {
     private fun finish(error: String?) {
         if (error != null) lines += ConsoleLine(error, true)
         running = false
-        status = if (lines.any { it.isError }) "오류 출력 있음" else "완료"
+        status = if (lines.any { it.isError }) "오류 발생" else "완료"
     }
 
     private companion object {
@@ -160,7 +158,7 @@ fun ConsoleTab(state: ArtifactState, runner: ConsoleRunner, onAnalyze: (String) 
     if (runtime == null) {
         Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
             Text(
-                "콘솔에서는 Python과 JavaScript만 실행할 수 있습니다.\nC, 어셈블리 등은 저장한 뒤 Termux나 PC에서 컴파일하세요.",
+                "콘솔 지원 언어: Python, JavaScript\nC, 어셈블리는 저장 후 Termux나 PC에서 컴파일하세요.",
                 textAlign = TextAlign.Center,
                 fontSize = 13.sp,
                 color = Palette.Muted,
@@ -175,8 +173,13 @@ fun ConsoleTab(state: ArtifactState, runner: ConsoleRunner, onAnalyze: (String) 
     LaunchedEffect(runner.lines.size) { if (runner.lines.isNotEmpty()) list.scrollToItem(runner.lines.lastIndex) }
 
     Column(Modifier.fillMaxSize().background(Palette.Background)) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(runner.status, Modifier.weight(1f), fontSize = 11.sp, color = Palette.Muted)
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                runner.status,
+                Modifier.weight(1f),
+                fontSize = 12.sp,
+                color = if (!runner.running && runner.lines.any { it.isError }) Palette.Error else Palette.Muted,
+            )
             if (runner.running) {
                 TextAction("중단", color = Palette.Error, onClick = runner::stop)
             } else {
@@ -184,16 +187,16 @@ fun ConsoleTab(state: ArtifactState, runner: ConsoleRunner, onAnalyze: (String) 
             }
         }
         if (runner.lines.any { it.isError }) {
-            Button(
-                onClick = { onAnalyze(runner.errorLog) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                shape = RoundedCornerShape(4.dp),
-                colors = filledColors(),
-            ) { Text("이 에러 AI로 즉시 분석", fontSize = 13.sp) }
+            PrimaryButton({ onAnalyze(runner.errorLog) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 10.dp)) {
+                Text("AI로 에러 분석")
+            }
         }
-        HorizontalDivider()
         SelectionContainer {
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 6.dp), state = list) {
+            LazyColumn(
+                Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, bottom = 12.dp).card(),
+                state = list,
+                contentPadding = PaddingValues(14.dp),
+            ) {
                 itemsIndexed(runner.lines) { _, line ->
                     Text(
                         line.text,

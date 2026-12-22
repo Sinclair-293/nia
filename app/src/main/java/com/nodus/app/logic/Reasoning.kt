@@ -69,16 +69,16 @@ fun appliedOption(model: ModelInfo?, wanted: ReasoningEffort): ReasoningEffort =
 
 /** 설정 화면에 보여 줄, 이 모델에 실제로 적용되는 값 */
 fun reasoningLabel(model: ModelInfo?, wanted: ReasoningEffort): String {
-    val support = model?.reasoning ?: return if (model == null) "모델 정보 없음, 기본값 사용" else "추론을 지원하지 않아 조절할 수 없음"
+    val support = model?.reasoning ?: return if (model == null) "모델 정보 없음 (기본값 사용)" else "추론 미지원"
     return when (val choice = reasoningFor(model, wanted)) {
-        ReasoningChoice.On -> "켜짐 (이 모델은 강도 구분 없음)"
+        ReasoningChoice.On -> "켜짐 (강도 구분 없음)"
         is ReasoningChoice.Effort -> choice.effort.label + when {
             choice.effort == wanted -> ""
-            wanted == ReasoningEffort.NONE -> " (이 모델은 끌 수 없음)"
-            else -> " (가장 가까운 지원 강도)"
+            wanted == ReasoningEffort.NONE -> " (끄기 미지원 모델)"
+            else -> " (가장 가까운 강도 적용)"
         }
         ReasoningChoice.Default -> when {
-            wanted != ReasoningEffort.AUTO -> "항상 켜짐 (이 모델은 조절 불가)"
+            wanted != ReasoningEffort.AUTO -> "항상 켜짐 (조절 미지원)"
             else -> "모델 기본값" + (ReasoningEffort.ofSlug(support.defaultEffort)?.let { " (${it.label})" } ?: "")
         }
     }
