@@ -300,7 +300,7 @@ private fun ModelRow(vm: ChatViewModel, model: ModelInfo, selected: Boolean, sho
             !usable -> listOf("승인된 조직의 자체 키 필요" + if (Provider.of(model.id, true) != null) " · 설정에서 등록" else "")
             else -> listOfNotNull(
                 priceLabel(model),
-                "전용 키 사용".takeIf { model.restricted },
+                vm.directProvider(model.id)?.let { "${it.label} 키" },
                 "변동 요금".takeIf { model.priceRules.isNotEmpty() },
             )
         }

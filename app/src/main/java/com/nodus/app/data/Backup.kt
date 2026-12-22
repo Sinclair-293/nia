@@ -102,6 +102,7 @@ object Backup {
         outputTokens = o.dbl("outputTokens")?.toInt(),
         outputEstimated = o.str("outputEstimated") == "true",
         promptTokens = o.dbl("promptTokens")?.toInt(),
+        cachedTokens = o.dbl("cachedTokens")?.toInt() ?: 0,
         hiddenTokens = o.dbl("hiddenTokens")?.toInt() ?: 0,
         seconds = o.dbl("seconds"),
         citations = o.items("citations").filter { it.isJsonObject }.mapNotNull {

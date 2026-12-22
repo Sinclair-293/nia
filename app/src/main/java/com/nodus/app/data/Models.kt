@@ -43,6 +43,8 @@ data class ChatMessage(
     val outputEstimated: Boolean = false,
     /** 서버가 센 입력 토큰 수. 시스템 프롬프트와 이전 대화를 모두 포함한다. */
     val promptTokens: Int? = null,
+    /** 입력 토큰 중 캐시에서 할인된 가격으로 읽은 수 */
+    val cachedTokens: Int = 0,
     /** 출력 토큰 중 추론에 쓰인 수. 본문을 받는 속도를 계산할 때 뺀다. */
     val hiddenTokens: Int = 0,
     /** 첫 토큰부터 마지막 토큰까지 걸린 시간(초). */
@@ -115,6 +117,8 @@ data class AppSettings(
     val strictMode: Boolean = false,
     val researchFraming: Boolean = false,
     val pdfEngine: String = PdfEngine.AUTO.name,
+    /** CachePolicy 이름 */
+    val promptCache: String = "AUTO",
     val budgetLock: Boolean = false,
     /** 한도가 0이면 해당 한도는 검사하지 않는다. */
     val dailyLimit: Double = 1.0,
@@ -176,6 +180,9 @@ data class ModelInfo(
     val reasoning: ReasoningSupport? = null,
     /** 이미지를 입력으로 받는지. 모르면 막지 않는다. */
     val vision: Boolean = true,
+    /** 캐시에서 읽을 때와 캐시에 저장할 때의 입력 가격. 모르면 null이다. */
+    val cacheReadPrice: Double? = null,
+    val cacheWritePrice: Double? = null,
 )
 
 /** efforts가 비어 있으면 강도를 고를 수 없는 모델이다. mandatory면 추론을 끌 수 없다. */

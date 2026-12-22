@@ -129,7 +129,7 @@ class DirectClientTest {
         assertEquals(
             listOf(
                 StreamEvent.Meta("msg_1", "anthropic/claude-mythos-5.2"),
-                StreamEvent.Usage(null, null, 15, 0),
+                StreamEvent.Usage(null, null, 15, 0, 5, null),
                 StreamEvent.Reasoning("생각"),
                 StreamEvent.Text("답"),
                 StreamEvent.Usage(null, 20, null, 7),

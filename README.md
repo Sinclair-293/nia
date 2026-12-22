@@ -38,7 +38,7 @@ keyPassword=...
 | `logic/Tokens.kt`, `logic/Netcat.kt`, `logic/OcrLayout.kt` | 토크나이저, `/nc` 해석과 출력, OCR 줄 배치 |
 | `net/TcpClient.kt`, `data/TextScanner.kt` | 원시 TCP 통신, 오프라인 OCR |
 | `net/OpenRouterClient.kt` | SSE 스트리밍, 모델 목록, 잔액·비용 조회, 요청 본문 |
-| `net/DirectClient.kt` | 전용 키로 Anthropic Messages API와 OpenAI Responses API에 직접 연결 |
+| `net/DirectClient.kt` | 승인 모델용 키로 Anthropic Messages API와 OpenAI Responses API에 직접 연결 |
 | `GitHubState.kt`, `net/GitHubClient.kt` | 저장소 탐색, 파일 읽기, 커밋과 푸시 |
 | `logic/` | 시스템 프롬프트 병합, 거절 감지, 모델 검색, 비용 계산, 파일 판별, 코드 블록 파싱, 미리보기 문서 |
 | `logic/FollowUp.kt`, `logic/Latex.kt` | 다른 모델의 검토와 이어쓰기 지시, 대화 검색, 수식 표시 |
@@ -82,7 +82,8 @@ keyPassword=...
 - **콘솔 실행**은 Python(Pyodide)과 JavaScript만 지원합니다. Pyodide는 CDN에서 받으며, `input()`, 소켓, pwntools, 네이티브 바이너리 실행은 되지 않습니다.
 - **저장**은 Download 폴더에 바로 씁니다.
 - **자물쇠 모델**은 채팅용이 아니거나, 제공사가 승인한 조직의 자체 키가 있어야 하는 모델입니다. 승인 여부는 OpenRouter 설명문으로 판별합니다.
-- **전용 API 키**: Mythos·Cyber처럼 승인된 조직만 쓰는 모델은 설정에 Anthropic이나 OpenAI 키를 등록하면 잠금이 풀리고 제공사에 직접 연결합니다. 승인을 대신하지 않으며, 승인되지 않은 키의 요청은 제공사가 거절합니다. 키는 다른 키와 함께 암호화합니다. 사용액은 토큰 수에 OpenRouter 목록의 가격을 곱한 추정치이고, 목록에 없는 모델은 집계되지 않습니다. 웹 검색과 오류 시 자동 모델 전환은 지원하지 않습니다(답변을 거절했을 때는 전환). OpenRouter 계정에 자체 키를 연결했다면(BYOK) 앱에 전용 키를 등록하지 않고 모델 ID를 검색창에 직접 입력해 쓸 수 있습니다.
+- **프롬프트 캐싱**: 이전 대화는 질문할 때마다 다시 전송되어 과금됩니다. Claude 모델은 이를 캐시에 저장해 두고 할인된 가격으로 읽을 수 있습니다. 저장에는 입력 가격의 1.25배, 읽기에는 0.1배 이하가 들고 5분 동안 쓰지 않으면 사라집니다. `자동`은 같은 모델에 5분 안에 이어서 물을 때만 저장합니다. 응답 하단의 `(캐시 N)`이 할인받은 입력 토큰입니다. 짧은 대화는 모델별 최소 길이(512~4096토큰)에 못 미쳐 저장되지 않습니다. 캐시를 쓰는 요청에는 같은 제공사로 연결되도록 대화의 임의 ID를 함께 보냅니다.
+- **승인 모델용 API 키**: Mythos·Cyber처럼 승인된 조직만 쓰는 모델은 설정에 Anthropic이나 OpenAI 키를 등록하면 잠금이 풀리고 제공사에 직접 연결합니다. 승인을 대신하지 않으며, 승인되지 않은 키의 요청은 제공사가 거절합니다. 키는 다른 키와 함께 암호화합니다. 사용액은 토큰 수에 OpenRouter 목록의 가격을 곱한 추정치이고, 목록에 없는 모델은 집계되지 않습니다. 웹 검색과 오류 시 자동 모델 전환은 지원하지 않습니다(답변을 거절했을 때는 전환). OpenRouter 계정에 자체 키를 연결했다면(BYOK) 앱에 따로 등록하지 않고 모델 ID를 검색창에 직접 입력해 쓸 수 있습니다.
 - **미리보기의 저장 공간**(localStorage 등)은 코드마다 나뉘어 있어 서로 읽을 수 없습니다. 미리보기 코드는 인터넷에 연결할 수 있으므로 비밀번호나 키를 입력하지 마세요.
 - **화면 배치**는 창 너비로 정합니다. 600dp 이상은 태블릿 글자 크기, 840dp 이상은 대화 목록과 Artifacts를 채팅 옆에 표시합니다.
 - **키보드 단축키**: Ctrl+Enter 전송, 편집기에서 Tab, Ctrl+Z, Ctrl+Y.

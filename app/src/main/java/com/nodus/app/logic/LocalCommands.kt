@@ -43,7 +43,7 @@ private fun offset(args: List<String>): String {
     return "주소2 - 주소1 = ${sign}0x${diff.abs().toString(16)} ($diff)"
 }
 
-/** 예: [↑1234 ↓512 tok | 43.2 t/s | $0.0031]. ↑는 입력, ↓는 출력이고 추정값에는 ~를 붙인다. 표시할 값이 없으면 null이다. */
+/** 예: [↑1234 ↓512 tok | 43.2 t/s | $0.0031]. ↑는 입력, ↓는 출력, 캐시는 입력 중 할인받은 토큰이고 추정값에는 ~를 붙인다. 표시할 값이 없으면 null이다. */
 fun telemetry(message: ChatMessage): String? {
     val tokens = message.outputTokens
     if (tokens == null && message.cost == null) return null
@@ -52,6 +52,6 @@ fun telemetry(message: ChatMessage): String? {
     val seconds = message.seconds?.takeIf { it >= 0.05 }
     val visible = tokens?.minus(message.hiddenTokens)?.takeIf { it > 0 }
     val speed = if (visible != null && seconds != null) mark + String.format(Locale.US, "%.1f t/s", visible / seconds) else "- t/s"
-    val input = message.promptTokens?.let { "↑$it " }.orEmpty()
+    val input = message.promptTokens?.let { "↑$it " + if (message.cachedTokens > 0) "(캐시 ${message.cachedTokens}) " else "" }.orEmpty()
     return "[$input↓${tokens?.let { "$mark$it" } ?: "-"} tok | $speed | ${message.cost?.let(::formatUsd) ?: "$ -"}]"
 }

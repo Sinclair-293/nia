@@ -29,6 +29,19 @@ fun ModelInfo.rate(inputTokens: Int, now: ZonedDateTime = ZonedDateTime.now()): 
     return if (rule != null) rule.prompt to rule.completion else (promptPrice ?: return null) to (completionPrice ?: return null)
 }
 
+/**
+ * 요청 하나의 요금. 가격을 모르면 null이다.
+ * @param cached 입력 중 캐시에서 읽은 토큰
+ * @param written 입력 중 캐시에 저장한 토큰
+ */
+fun ModelInfo.cost(input: Int, output: Int, cached: Int = 0, written: Int = 0): Double? {
+    val (prompt, completion) = rate(input) ?: return null
+    // 입력 길이나 시간대에 따라 가격이 달라져도 캐시 가격의 비율은 같다.
+    fun factor(price: Double?) = if (price != null && promptPrice != null && promptPrice > 0) price / promptPrice else 1.0
+    val units = (input - cached - written) + cached * factor(cacheReadPrice) + written * factor(cacheWritePrice)
+    return units * prompt + output * completion
+}
+
 /** 가격이 바뀌는 조건을 알려 준다. 가격이 하나뿐이면 null이다. */
 fun priceRuleLabel(model: ModelInfo): String? {
     val tiers = model.priceRules.filter { it.minTokens > 0 }.sortedBy { it.minTokens }.map {
@@ -85,8 +98,9 @@ object SpendPlanner {
     /**
      * @param requested 사용자가 정한 상한(0이면 없음)
      * @param available 쓸 수 있는 금액. 모르면 null
+     * @param inputFactor 캐시에 저장할 때처럼 입력이 더 비쌀 수 있으면 곱할 값
      */
-    fun plan(requested: Int, models: List<ModelInfo?>, inputTokens: Int, available: Double?): Plan {
+    fun plan(requested: Int, models: List<ModelInfo?>, inputTokens: Int, available: Double?, inputFactor: Double = 1.0): Plan {
         val known = models.filterNotNull()
         // 입력과 답변의 합이 컨텍스트를 넘으면 요청이 거부된다. 입력만으로 넘칠 것 같으면 어림값이므로 서버의 판단에 맡긴다.
         val room = known.mapNotNull { it.contextLength.takeIf { size -> size > 0 } }.minOrNull()
@@ -99,7 +113,7 @@ object SpendPlanner {
         val inputPrice = rates.maxOfOrNull { it.first } ?: return asIs
         val price = rates.maxOf { it.second }
         if (available == null) return asIs
-        val left = available - inputTokens * INPUT_MARGIN * inputPrice
+        val left = available - inputTokens * INPUT_MARGIN * inputFactor * inputPrice
         if (left < 0) return Plan.Insufficient
         if (price == 0.0) return asIs
         val affordable = (left / price).coerceAtMost(Int.MAX_VALUE.toDouble()).toInt()

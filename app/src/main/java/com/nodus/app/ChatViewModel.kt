@@ -42,6 +42,7 @@ import com.nodus.app.logic.MESSAGE_OVERHEAD
 import com.nodus.app.logic.NcCommand
 import com.nodus.app.logic.Netcat
 import com.nodus.app.logic.PromptBuilder
+import com.nodus.app.logic.PromptCache
 import com.nodus.app.logic.ReasoningChoice
 import com.nodus.app.logic.ReasoningEffort
 import com.nodus.app.logic.RefusalDetector
@@ -52,6 +53,7 @@ import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.TokenCounter
 import com.nodus.app.logic.artifactFileName
 import com.nodus.app.logic.calibrate
+import com.nodus.app.logic.cost
 import com.nodus.app.logic.estimateTokens
 import com.nodus.app.logic.fencedAs
 import com.nodus.app.logic.find
@@ -212,7 +214,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var keyError by mutableStateOf<String?>(null)
         private set
 
-    /** 전용 키를 확인하고 있는 제공사 */
+    /** 키를 확인하고 있는 제공사 */
     var checkingProvider by mutableStateOf<Provider?>(null)
         private set
     var providerError by mutableStateOf<Pair<Provider, String>?>(null)
@@ -702,7 +704,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             return Compressed(output, "압축: 약 $before -> ${after}토큰 (-$saved%) · $how")
         }
 
-        val apiKey = settings.apiKey.trim() // 전용 키만 등록했으면 압축용 모델을 부를 수 없다.
+        val apiKey = settings.apiKey.trim() // 제공사의 키만 등록했으면 압축용 모델을 부를 수 없다.
         val masked = Compression.mask(tidy)?.takeIf { apiKey.isNotEmpty() } ?: return result(tidy, "공백과 중복만 정리")
         val available = listOfNotNull(balance?.remaining, Budget.remaining(settings, usage, today())).minOrNull()
         val model = Compression.chooseModel(catalog, primaryInfo, masked.tokens, available)
@@ -904,7 +906,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             return null
         }
         if (direct != null && settings.webSearch) {
-            alert = Alert("${direct.label} 전용 키로 연결하는 모델은 웹 검색을 지원하지 않습니다. 웹 검색을 끄고 다시 보내세요.")
+            alert = Alert("${direct.label}에 직접 연결하는 모델은 웹 검색을 지원하지 않습니다. 웹 검색을 끄고 다시 보내세요.")
             return null
         }
         // 지난 질문의 이미지는 빼고 보낼 수 있지만, 지금 묻는 이미지가 빠지면 답이 틀린다.
@@ -924,12 +926,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             alert = Alert("대화의 첨부 파일 합계가 ${formatSize(MAX_REQUEST_ATTACHMENT_BYTES)}를 초과했습니다. 새 대화를 시작하세요.")
             return null
         }
-        // 전용 키의 요금은 제공사가 청구하므로 OpenRouter 잔액과 무관하다.
+        // 직접 연결한 요청의 요금은 제공사가 청구하므로 OpenRouter 잔액과 무관하다.
         val left = if (direct == null) balance?.remaining else null
         val routed = if (direct == null) models.filter { directProvider(it) == null } else models.take(1)
+        val inputFactor = if (PromptCache.supports(settings, models.first())) PromptCache.WRITE_FACTOR else 1.0
         val limitLeft = Budget.remaining(settings, usage, today())
         val tokens = calibrated(models.first(), systemTokens + history.sumOf(::messageTokens))
-        fun plan(available: Double?) = SpendPlanner.plan(settings.maxTokens, routed.map(catalog::find), tokens, available)
+        fun plan(available: Double?) = SpendPlanner.plan(settings.maxTokens, routed.map(catalog::find), tokens, available, inputFactor)
         var plan = plan(listOfNotNull(left, limitLeft).minOrNull())
         // 조회에 실패해 옛 잔액만 안다면 그사이 충전했을 수 있으므로 막지 않고 서버의 판단에 맡긴다.
         if (plan is SpendPlanner.Plan.Insufficient && balanceError != null) plan = plan(limitLeft)
@@ -949,11 +952,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         return null
     }
 
-    /** 전용 키가 등록돼 있어 OpenRouter를 거치지 않고 직접 연결할 제공사. 아니면 null이다. */
+    /** 제공사의 키가 등록돼 있어 OpenRouter를 거치지 않고 직접 연결할 제공사. 아니면 null이다. */
     fun directProvider(model: String, config: AppSettings = settings): Provider? =
         Provider.of(model, catalog.find(model)?.restricted == true)?.takeIf { it.key(config).isNotEmpty() }
 
-    /** 목록에서 고를 수 있는 모델인지. 승인이 필요한 모델은 그 제공사의 전용 키가 있어야 한다. */
+    /** 목록에서 고를 수 있는 모델인지. 승인이 필요한 모델은 그 제공사의 키가 있어야 한다. */
     fun usable(model: ModelInfo): Boolean = model.chat && (!model.restricted || directProvider(model.id) != null)
 
     /** 지금 모델을 쓰는 데 필요한 키가 없는지. */
@@ -966,7 +969,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val primary = config.primaryModel.trim()
         val fallback = config.fallbackModel.trim().takeIf {
             config.autoFallback && it.isNotEmpty() && it != primary && (catalog.isEmpty() || catalog.find(it)?.chat == true) &&
-                // 전용 키로 연결하는 모델은 웹 검색을 할 수 없다.
+                // 제공사에 직접 연결하는 모델은 웹 검색을 할 수 없다.
                 (if (directProvider(it, config) != null) !config.webSearch else config.apiKey.isNotBlank())
         }
         return listOfNotNull(primary, fallback)
@@ -1026,7 +1029,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 updateSettings { provider.withKey(it, key) }
                 val limited = models?.filter(provider::isLimited)
                 alert = Alert(
-                    "${provider.label} 전용 키를 등록했습니다.\n\n" + when {
+                    "${provider.label} API 키를 등록했습니다.\n\n" + when {
                         limited == null -> "이 키로는 모델 목록을 볼 수 없어 승인된 모델을 확인하지 못했습니다."
                         limited.isEmpty() -> "이 키의 모델 목록에 승인이 필요한 모델이 없습니다. 제공사의 승인 여부를 확인하세요."
                         else -> "사용할 수 있는 모델: ${limited.joinToString(", ")}"
@@ -1184,6 +1187,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val base = turn.base
         val history = sessions.firstOrNull { it.id == sessionId }?.messages.orEmpty() + turn.extra
         val system = PromptBuilder.build(config, personalization)
+        val earlier = history + turn.previous + listOfNotNull(base)
+        var caching = PromptCache.use(config, model, earlier, System.currentTimeMillis())
         val message = base ?: ChatMessage(
             role = Role.ASSISTANT,
             model = model,
@@ -1200,6 +1205,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         var cost: Double? = null
         var outputTokens: Int? = null
         var promptTokens: Int? = null
+        var cachedTokens = 0
+        var writtenTokens = 0
         var reasoningTokens = 0
         var firstDeltaAt = 0L
         var firstTextAt = 0L
@@ -1219,6 +1226,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 outputTokens = if (ended) sum(base?.outputTokens, outputTokens ?: estimated()) else null,
                 promptTokens = sum(base?.promptTokens, promptTokens),
+                cachedTokens = (base?.cachedTokens ?: 0) + cachedTokens,
                 hiddenTokens = (base?.hiddenTokens ?: 0) + reasoningTokens,
                 outputEstimated = ended && (outputTokens == null || base?.outputEstimated == true),
                 seconds = if (ended) listOfNotNull(base?.seconds, seconds).takeIf { all -> all.isNotEmpty() }?.sum() else null,
@@ -1239,7 +1247,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 val routed = fallback?.takeIf { direct == null && directProvider(it, config) == null && (!images || readsImages(it)) }
                 val limit = plan.maxTokens ?: info?.maxOutput.takeIf { direct != null }
                 val request = ChatRequest.build(
-                    config, model, routed, system, history, limit, includeSampling, reasoningChoice, readsImages(model), files::read,
+                    config, model, routed, system, history, limit, includeSampling, reasoningChoice, readsImages(model),
+                    sessionId.takeIf { caching }, files::read,
                 )
                 if (direct == null) request else DirectRequest.from(direct, request, summary)
             }
@@ -1265,6 +1274,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         cost = event.cost ?: cost
                         outputTokens = event.outputTokens ?: outputTokens
                         promptTokens = event.promptTokens ?: promptTokens
+                        cachedTokens = event.cachedTokens ?: cachedTokens
+                        writtenTokens = event.writtenTokens ?: writtenTokens
                         reasoningTokens = event.reasoningTokens
                     }
                 }
@@ -1296,6 +1307,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         Regex(names, RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())
                     when {
                         sampling && rejected("temperature|top_p|sampling") -> sampling = false
+                        caching && rejected("cache_control|session_id") -> caching = false
                         // 조직 인증을 마치지 않은 OpenAI 계정은 추론 요약을 받을 수 없다.
                         summary && rejected("summar|display") -> summary = false
                         choice != ReasoningChoice.Default && rejected("reasoning|effort|thinking") -> choice = ReasoningChoice.Default
@@ -1324,7 +1336,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (direct != null && generationId != null) {
                 val input = promptTokens ?: calibrated(model, systemTokens + history.sumOf(::messageTokens))
                 val output = outputTokens ?: (estimateTokens(text.toString()) + estimateTokens(reasoning.toString()))
-                cost = info?.rate(input)?.let { (prompt, completion) -> input * prompt + output * completion }
+                cost = info?.cost(input, output, cachedTokens, writtenTokens)
             }
             flush()
             if (direct == null) recordCost(apiKey, sessionId, message.id, generationId, cost)
@@ -1486,13 +1498,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun askApproval(provider: Provider) = "이 키의 조직이 ${provider.label}에서 이 모델의 사용을 승인받았는지 확인하세요."
 
-    /** @param direct 전용 키로 직접 연결한 제공사 */
+    /** @param direct OpenRouter를 거치지 않고 직접 연결한 제공사 */
     private fun describe(e: IOException, direct: Provider? = null): String {
         if (e !is ApiException) return "네트워크 오류: ${e.message ?: e.javaClass.simpleName}"
         val tooLong = e.code in setOf(400, 413) && Regex("context|too long|too large", RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())
         if (tooLong) return "모델의 컨텍스트 한도를 초과했습니다. 새 대화를 시작하거나 컨텍스트가 더 큰 모델을 선택하세요. (${e.message})"
         val hint = when (e.code) {
-            401 -> if (direct == null) "API 키를 확인하세요." else "설정의 ${direct.label} 전용 키를 확인하세요."
+            401 -> if (direct == null) "API 키를 확인하세요." else "설정의 ${direct.label} API 키를 확인하세요."
             402 -> if (direct != null) "${direct.label} 계정의 크레딧을 확인하세요." else "크레딧이 부족합니다. 충전하거나 최대 응답 토큰을 줄이거나 더 저렴한 모델을 선택하세요."
             403 -> direct?.let(::askApproval) ?: "API 키의 권한과 한도를 확인하세요."
             404 -> direct?.let(::askApproval) ?: "모델 이름을 확인하세요."

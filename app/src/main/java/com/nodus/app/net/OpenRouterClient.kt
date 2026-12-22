@@ -49,6 +49,9 @@ sealed interface StreamEvent {
         val outputTokens: Int?,
         val promptTokens: Int? = null,
         val reasoningTokens: Int = 0,
+        /** 입력 중 캐시에서 읽은 토큰과 캐시에 저장한 토큰. 모르면 null이다. */
+        val cachedTokens: Int? = null,
+        val writtenTokens: Int? = null,
     ) : StreamEvent
 }
 
@@ -63,7 +66,10 @@ object ChatRequest {
 
     fun online(model: String): String = if (model.endsWith(":online")) model else "$model:online"
 
-    /** fallback이 있으면 `models` 배열 라우팅을, 없으면 단일 `model`을 쓴다. */
+    /**
+     * fallback이 있으면 `models` 배열 라우팅을, 없으면 단일 `model`을 쓴다.
+     * @param cacheSession 이전 대화를 캐시에 저장하려면 대화의 ID. 같은 ID의 요청은 캐시가 있는 같은 제공사로 간다.
+     */
     fun build(
         settings: AppSettings,
         model: String,
@@ -74,6 +80,7 @@ object ChatRequest {
         includeSampling: Boolean = true,
         reasoning: ReasoningChoice = ReasoningChoice.Default,
         vision: Boolean = true,
+        cacheSession: String? = null,
         readFile: (Attachment) -> ByteArray? = { null },
     ): JsonObject {
         val slugs = listOfNotNull(model, fallback).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -100,6 +107,11 @@ object ChatRequest {
                 is ReasoningChoice.Effort -> add("reasoning", JsonObject().apply { addProperty("effort", reasoning.effort.slug) })
             }
             if (maxTokens != null) addProperty("max_tokens", maxTokens)
+            if (cacheSession != null) {
+                // 맨 위에 넣으면 마지막 메시지까지 저장하고, 다음 요청은 겹치는 앞부분을 읽는다.
+                add("cache_control", JsonObject().apply { addProperty("type", "ephemeral") })
+                addProperty("session_id", cacheSession)
+            }
             val engine = PdfEngine.of(settings.pdfEngine).slug
             if (engine.isNotEmpty() && history.any { m -> m.attachments.any { it.isPdf } }) {
                 add("plugins", JsonArray().apply {
@@ -237,7 +249,12 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
             }
             chunk.obj("usage")?.let {
                 val reasoning = it.obj("completion_tokens_details")?.int("reasoning_tokens") ?: 0
-                if (!emit(StreamEvent.Usage(it.dbl("cost"), it.int("completion_tokens"), it.int("prompt_tokens"), reasoning))) return
+                val prompt = it.obj("prompt_tokens_details")
+                val usage = StreamEvent.Usage(
+                    it.dbl("cost"), it.int("completion_tokens"), it.int("prompt_tokens"), reasoning,
+                    prompt?.int("cached_tokens"), prompt?.int("cache_write_tokens"),
+                )
+                if (!emit(usage)) return
             }
         }
         if (finished) return
@@ -389,6 +406,8 @@ fun parseModels(json: String): List<ModelInfo> {
             contextLength = m.int("context_length") ?: 0,
             promptPrice = pricing?.dbl("prompt")?.takeIf { it >= 0 },
             completionPrice = pricing?.dbl("completion")?.takeIf { it >= 0 },
+            cacheReadPrice = pricing?.dbl("input_cache_read")?.takeIf { it >= 0 },
+            cacheWritePrice = pricing?.dbl("input_cache_write")?.takeIf { it >= 0 },
             maxOutput = m.obj("top_provider")?.int("max_completion_tokens")?.takeIf { it > 0 },
             chat = chat,
             vision = m.obj("architecture")?.arr("input_modalities")?.any { it.isJsonPrimitive && it.asString == "image" } ?: true,

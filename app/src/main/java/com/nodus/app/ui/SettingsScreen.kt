@@ -55,6 +55,7 @@ import com.nodus.app.data.PdfEngine
 import com.nodus.app.data.PresetMode
 import com.nodus.app.logic.FORMAT_CHIPS
 import com.nodus.app.logic.PromptBuilder
+import com.nodus.app.logic.CachePolicy
 import com.nodus.app.logic.ReasoningEffort
 import com.nodus.app.logic.appliedOption
 import com.nodus.app.logic.find
@@ -170,7 +171,7 @@ private fun ProviderKeyForm(vm: ChatViewModel, provider: Provider) {
             value = key,
             onValueChange = { key = it },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("${provider.label} 전용 키") },
+            label = { Text("${provider.label} API 키 (${provider.models})") },
             placeholder = { Text(provider.keyHint) },
             singleLine = true,
             isError = error != null,
@@ -224,8 +225,8 @@ fun SettingsScreen(vm: ChatViewModel) {
             }
         }
 
-        Section("전용 API 키") {
-            Hint("Mythos·Cyber 모델은 제공사의 승인을 받은 조직만 쓸 수 있습니다. 승인된 키를 등록하면 모델 목록의 잠금이 풀리고, OpenRouter를 거치지 않고 제공사에 직접 연결합니다.")
+        Section("승인 모델용 API 키") {
+            Hint("Mythos·Cyber 모델은 제공사의 승인을 받은 조직만 쓸 수 있습니다. 승인받은 조직의 API 키를 등록하면 모델 목록의 잠금이 풀리고, OpenRouter를 거치지 않고 제공사에 직접 연결합니다. 다른 모델은 계속 OpenRouter 키로 연결합니다.")
             Provider.entries.forEach { ProviderKeyForm(vm, it) }
             Hint("요금은 제공사가 청구 · 사용액은 토큰 수와 목록 가격으로 계산한 추정치 · 오류 시 자동 모델 전환과 웹 검색 미지원")
         }
@@ -296,6 +297,22 @@ fun SettingsScreen(vm: ChatViewModel) {
                 Hint("예비 모델: " + reasoningLabel(vm.catalog.find(s.fallbackModel), effort))
             }
             Hint("강도가 높을수록 어려운 문제에 유리하지만 느리고 비쌉니다. 추론 토큰은 출력 요금이 적용되며 최대 응답 토큰에 포함됩니다.")
+        }
+
+        Section("프롬프트 캐싱") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                CachePolicy.entries.forEach { item ->
+                    Choice(CachePolicy.of(s.promptCache) == item, { vm.updateSettings { it.copy(promptCache = item.name) } }, item.label)
+                }
+            }
+            Hint(
+                when (CachePolicy.of(s.promptCache)) {
+                    CachePolicy.OFF -> "Claude 모델에 이전 대화를 보낼 때마다 정가를 냅니다."
+                    CachePolicy.AUTO -> "직전 질문 후 5분 안에 이어서 물을 때만 이전 대화를 저장합니다."
+                    CachePolicy.ALWAYS -> "질문할 때마다 저장합니다. 5분 안에 다시 묻지 않으면 저장 요금만큼 더 비쌉니다."
+                },
+            )
+            Hint("Claude 모델에 적용 · 저장할 때 입력 요금 1.25배, 다시 읽을 때 0.1배 이하 · 웹 검색 중에는 쓰지 않음 · 다른 모델은 제공사가 정한 방식을 따름")
         }
 
         Section("사용 한도") {

@@ -17,10 +17,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
-/** 승인받은 조직에만 모델을 열어 주는 제공사. 사용자의 전용 키로 OpenRouter를 거치지 않고 직접 연결한다. */
-enum class Provider(val label: String, private val prefix: String, private val limitedName: String, val keyHint: String) {
-    ANTHROPIC("Anthropic", "anthropic/", "claude-mythos", "sk-ant-..."),
-    OPENAI("OpenAI", "openai/", "cyber", "sk-...");
+/** 승인받은 조직에만 모델을 열어 주는 제공사. 사용자가 발급받은 API 키로 OpenRouter를 거치지 않고 직접 연결한다. */
+enum class Provider(val label: String, private val prefix: String, private val limitedName: String, val keyHint: String, val models: String) {
+    ANTHROPIC("Anthropic", "anthropic/", "claude-mythos", "sk-ant-...", "Mythos"),
+    OPENAI("OpenAI", "openai/", "cyber", "sk-...", "Cyber");
 
     /** 제공사의 모델 이름이 승인이 필요한 종류인지. */
     fun isLimited(name: String): Boolean = limitedName in name
@@ -42,7 +42,7 @@ enum class Provider(val label: String, private val prefix: String, private val l
     companion object {
         private const val ONLINE = ":online"
 
-        /** 전용 키로 쓸 수 있는 모델이면 그 제공사. 목록에 없는 새 모델도 이름으로 알아본다. */
+        /** 제공사의 키로 쓸 수 있는 모델이면 그 제공사. 목록에 없는 새 모델도 이름으로 알아본다. */
         fun of(slug: String, restricted: Boolean = false): Provider? {
             val id = slug.trim().removeSuffix(ONLINE)
             if (':' in id) return null // :batch 같은 변형은 OpenRouter에만 있다.
@@ -74,6 +74,7 @@ object DirectRequest {
                     // 첫 메시지는 사용자의 것이어야 한다.
                     add("messages", convert(turns.dropWhile { it.str("role") == Role.ASSISTANT }, ::anthropicPart))
                     addProperty("max_tokens", maxTokens ?: DEFAULT_MAX_TOKENS)
+                    body.obj("cache_control")?.let { add("cache_control", it) }
                     add("thinking", JsonObject().apply {
                         addProperty("type", "adaptive")
                         if (summary) addProperty("display", "summarized")
@@ -260,13 +261,17 @@ private class AnthropicReader(slug: String) : EventReader(slug) {
 
     /** message_start의 출력 토큰은 아직 다 세지 않은 값이다. */
     private fun usage(json: JsonObject, output: Boolean): StreamEvent.Usage {
-        val input = json.int("input_tokens")
-            ?.let { it + (json.int("cache_creation_input_tokens") ?: 0) + (json.int("cache_read_input_tokens") ?: 0) }
+        // input_tokens에는 캐시를 거친 토큰이 빠져 있다.
+        val written = json.int("cache_creation_input_tokens")
+        val cached = json.int("cache_read_input_tokens")
+        val input = json.int("input_tokens")?.let { it + (written ?: 0) + (cached ?: 0) }
         return StreamEvent.Usage(
             cost = null,
             outputTokens = if (output) json.int("output_tokens") else null,
             promptTokens = input,
             reasoningTokens = json.obj("output_tokens_details")?.int("thinking_tokens") ?: 0,
+            cachedTokens = cached,
+            writtenTokens = written,
         )
     }
 }
@@ -288,7 +293,13 @@ private class OpenAiReader(slug: String) : EventReader(slug) {
                 val response = event.obj("response")
                 response?.obj("usage")?.let {
                     val reasoning = it.obj("output_tokens_details")?.int("reasoning_tokens") ?: 0
-                    emit(StreamEvent.Usage(null, it.int("output_tokens"), it.int("input_tokens"), reasoning))
+                    val input = it.obj("input_tokens_details")
+                    emit(
+                        StreamEvent.Usage(
+                            null, it.int("output_tokens"), it.int("input_tokens"), reasoning,
+                            input?.int("cached_tokens"), input?.int("cache_write_tokens"),
+                        ),
+                    )
                 }
                 val reason = response?.obj("incomplete_details")?.str("reason")
                 emit(StreamEvent.Finish(if (refused) "refusal" else if (reason == "max_output_tokens") "length" else reason ?: "stop"))
