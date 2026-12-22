@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "api_connection"
+rootProject.name = "Nodus"
 include(":app")

@@ -1,0 +1,237 @@
+package com.nodus.app.ui
+
+import android.webkit.ConsoleMessage
+import android.webkit.WebView
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.nodus.app.ArtifactState
+import com.nodus.app.ChatViewModel
+import com.nodus.app.data.saveToDownloads
+import com.nodus.app.logic.ArtifactPreview
+import com.nodus.app.logic.artifactFileName
+import java.time.LocalDateTime
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+private enum class ArtifactTab(val label: String) {
+    VIEW("코드 보기"),
+    EDIT("직접 편집"),
+    PREVIEW("웹/3D 미리보기"),
+    CONSOLE("콘솔 실행"),
+}
+
+@Composable
+fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
+    BackHandler(onBack = vm::closeArtifact)
+    val document = remember(state.code) { ArtifactPreview.document(state.language, state.code) }
+    var tab by remember(state) { mutableStateOf(if (document != null) ArtifactTab.PREVIEW else ArtifactTab.VIEW) }
+    var reload by remember(state) { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val runner = remember(state) { ConsoleRunner(context) }
+    val copy = rememberCopy()
+    val save = rememberSave()
+    val focus = LocalFocusManager.current
+    LaunchedEffect(tab) { if (tab != ArtifactTab.EDIT) focus.clearFocus() }
+
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.safeDrawingPadding()) {
+            Row(Modifier.height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                SmallIcon(Icons.Rounded.Close, "닫기", onClick = vm::closeArtifact)
+                Text(
+                    state.title + if (state.modified) " (수정됨)" else "",
+                    Modifier.weight(1f).padding(start = 4.dp),
+                    fontFamily = JetBrainsMono,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TextAction("채팅에 첨부", onClick = vm::attachArtifactToChat)
+                TextAction("GitHub Push", onClick = vm::pushArtifact)
+                if (tab == ArtifactTab.PREVIEW && document != null) {
+                    SmallIcon(Icons.Rounded.Refresh, "미리보기 새로고침") { reload++ }
+                }
+                SmallIcon(Icons.Rounded.Download, "Download 폴더에 저장") {
+                    save(state.link?.name ?: artifactFileName(state.language, LocalDateTime.now()), state.code)
+                }
+                SmallIcon(Icons.Rounded.ContentCopy, "코드 복사") { copy(state.code) }
+            }
+            Row(Modifier.fillMaxWidth()) {
+                ArtifactTab.entries.forEach { item ->
+                    Column(Modifier.weight(1f).clickable { tab = item }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            item.label,
+                            Modifier.padding(vertical = 9.dp),
+                            fontSize = LocalLayout.current.actionSize,
+                            lineHeight = 16.sp,
+                            maxLines = 1,
+                            color = if (item == tab) Palette.Text else Palette.Muted,
+                        )
+                        Box(Modifier.fillMaxWidth().height(2.dp).background(if (item == tab) Palette.Highlight else Palette.Background))
+                    }
+                }
+            }
+            HorizontalDivider()
+            Box(Modifier.weight(1f)) {
+                ConsoleHost(runner)
+                when (tab) {
+                    ArtifactTab.VIEW -> CodeView(state)
+                    ArtifactTab.EDIT -> CodeEditor(state)
+                    ArtifactTab.PREVIEW -> if (document != null) {
+                        key(reload, document) { WebPreview(document) }
+                    } else {
+                        Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+                            Text(
+                                "HTML, SVG, JavaScript(Three.js) 코드만 미리 볼 수 있습니다.",
+                                textAlign = TextAlign.Center,
+                                fontSize = 13.sp,
+                                color = Palette.Muted,
+                            )
+                        }
+                    }
+                    ArtifactTab.CONSOLE -> ConsoleTab(state, runner, vm::analyzeArtifactError)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberSave(): (String, String) -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    return { name, text ->
+        scope.launch(Dispatchers.Main.immediate) {
+            val message = try {
+                saveToDownloads(context, name, text)
+                "Download/$name 저장 완료"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "저장 실패: ${e.message}"
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+@Composable
+private fun CodeView(state: ArtifactState) {
+    val lines = remember(state.code) { highlightLines(state.code, state.language) }
+    SelectionContainer {
+        LazyColumn(
+            Modifier.fillMaxSize().background(Palette.Background).horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+        ) {
+            itemsIndexed(lines) { index, line ->
+                Row {
+                    Text(
+                        "${index + 1}",
+                        Modifier.width(40.dp).padding(end = 6.dp),
+                        color = Palette.Muted,
+                        fontFamily = JetBrainsMono,
+                        fontSize = LocalLayout.current.codeSize,
+                        lineHeight = LocalLayout.current.codeLine,
+                        textAlign = TextAlign.End,
+                    )
+                    Text(
+                        line,
+                        Modifier.padding(end = 16.dp),
+                        fontFamily = JetBrainsMono,
+                        fontSize = LocalLayout.current.codeSize,
+                        lineHeight = LocalLayout.current.codeLine,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WebPreview(document: String) {
+    val errors = remember { mutableStateListOf<String>() }
+    var crashed by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize()) {
+        if (crashed) {
+            Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+                Text("미리보기를 실행할 수 없거나 응답이 없어 종료했습니다. 새로고침으로 다시 실행하세요.", color = Palette.Error, fontSize = 13.sp)
+            }
+        } else {
+            AndroidView(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                factory = { context ->
+                    sandboxOrBlank(context, onFail = { crashed = true }) {
+                        createSandbox(
+                            context,
+                            document,
+                            onConsole = { message ->
+                                if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR && errors.size < 20) {
+                                    errors += "${message.message()} (줄 ${message.lineNumber()})"
+                                }
+                            },
+                            onGone = { crashed = true },
+                        )
+                    }
+                },
+                onRelease = { (it as? WebView)?.destroy() },
+            )
+        }
+        if (errors.isNotEmpty()) {
+            HorizontalDivider()
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 120.dp).background(Palette.Background)
+                    .verticalScroll(rememberScrollState()).padding(6.dp),
+            ) {
+                errors.forEach {
+                    Text(it, color = Palette.Error, fontFamily = JetBrainsMono, fontSize = 11.sp, lineHeight = 14.sp)
+                }
+            }
+        }
+    }
+}

@@ -7,15 +7,15 @@ plugins {
 }
 
 android {
-    namespace = "com.nia.studio"
+    namespace = "com.nodus.app"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.nia.studio"
+        applicationId = "com.nodus.app"
         minSdk = 34 // Galaxy S24+(출시 Android 14)와 Galaxy Tab S11(출시 Android 16)만 대상으로 한다.
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.9.2"
+        versionCode = 15
+        versionName = "1.9.3"
 
         // 두 기기 모두 64비트 ARM이다. ML Kit의 다른 CPU용 라이브러리(약 30MB)를 뺀다.
         ndk { abiFilters += "arm64-v8a" }

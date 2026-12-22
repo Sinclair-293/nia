@@ -1,0 +1,209 @@
+package com.nodus.app.ui
+
+import android.content.Context
+import android.view.View
+import android.webkit.WebView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.google.gson.Gson
+import com.google.gson.JsonParser
+import com.nodus.app.ArtifactState
+import com.nodus.app.logic.consoleRuntime
+import com.nodus.app.net.int
+import com.nodus.app.net.str
+
+data class ConsoleLine(val text: String, val isError: Boolean)
+
+/** assets/console.html을 띄운 보이지 않는 WebView에 코드를 넘기고 출력을 받는다. */
+class ConsoleRunner(context: Context) {
+    private val page = context.assets.open("console.html").use { it.readBytes().toString(Charsets.UTF_8) }
+    private val gson = Gson()
+    private var webView: WebView? = null
+    private var loaded = false
+    private var queued: String? = null
+    private var runId = 0
+    private var unavailable = false
+
+    val lines = mutableStateListOf<ConsoleLine>()
+    var status by mutableStateOf("")
+        private set
+    var running by mutableStateOf(false)
+        private set
+    var lastCode by mutableStateOf<String?>(null)
+        private set
+
+    /** 렌더러가 죽으면 값을 올려 WebView를 새로 만들게 한다. 0이면 아직 필요 없다. */
+    var generation by mutableIntStateOf(0)
+        private set
+
+    val errorLog: String get() = lines.filter { it.isError }.joinToString("\n") { it.text }
+
+    fun start(runtime: String, code: String) {
+        runId++
+        lines.clear()
+        lastCode = code
+        running = true
+        status = "준비 중"
+        execute("run($runId, ${gson.toJson(runtime)}, ${gson.toJson(code)})")
+        if (generation == 0 || unavailable) generation++
+        unavailable = false
+    }
+
+    fun stop() {
+        runId++
+        execute("stop()")
+        running = false
+        status = "중단됨"
+    }
+
+    private fun execute(script: String) {
+        val view = webView
+        if (view != null && loaded) view.evaluateJavascript(script, null) else queued = script
+    }
+
+    fun create(context: Context): View = sandboxOrBlank(context, onFail = ::fail) {
+        loaded = false
+        createSandbox(
+            context,
+            page,
+            onConsole = { receive(it.message()) },
+            onLoaded = { view ->
+                loaded = true
+                queued?.let { view.evaluateJavascript(it, null) }
+                queued = null
+            },
+            onGone = {
+                webView = null
+                loaded = false
+                if (running) finish("실행 프로세스가 종료되었습니다. 응답이 없거나 메모리를 너무 많이 썼을 수 있습니다.")
+                generation++
+            },
+        ).also { webView = it }
+    }
+
+    private fun fail() {
+        unavailable = true
+        finish("Android System WebView를 사용할 수 없습니다. Play 스토어에서 업데이트하거나 사용 설정한 뒤 다시 실행하세요.")
+    }
+
+    fun release(view: View) {
+        if (webView === view) webView = null
+        (view as? WebView)?.destroy()
+    }
+
+    internal fun receive(message: String) {
+        if (!message.startsWith(PREFIX)) return
+        val data = runCatching { JsonParser.parseString(message.removePrefix(PREFIX)).asJsonObject }.getOrNull() ?: return
+        // 중단했거나 새로 시작한 뒤에 도착한 이전 실행의 출력은 버린다.
+        // 실행한 코드가 형식을 꾸며 보낼 수 있으므로 타입을 확인하는 도우미로 읽는다.
+        if (data.int("id") != runId) return
+        val text = data.str("text").orEmpty()
+        when (data.str("type")) {
+            "out" -> lines += ConsoleLine(text, false)
+            "err" -> lines += ConsoleLine(text, true)
+            "status" -> status = if (text == "loading") "파이썬 불러오는 중 (처음에는 수 초 이상 걸림)" else "실행 중"
+            "done" -> finish(null)
+        }
+    }
+
+    private fun finish(error: String?) {
+        if (error != null) lines += ConsoleLine(error, true)
+        running = false
+        status = if (lines.any { it.isError }) "오류 출력 있음" else "완료"
+    }
+
+    private companion object {
+        const val PREFIX = "@console"
+    }
+}
+
+/** 탭을 옮겨도 실행이 이어지도록 Artifacts 화면이 열려 있는 동안 유지한다. */
+@Composable
+fun ConsoleHost(runner: ConsoleRunner) {
+    if (runner.generation == 0) return
+    key(runner.generation) {
+        AndroidView(factory = runner::create, modifier = Modifier.size(1.dp), onRelease = runner::release)
+    }
+}
+
+@Composable
+fun ConsoleTab(state: ArtifactState, runner: ConsoleRunner, onAnalyze: (String) -> Unit) {
+    val runtime = consoleRuntime(state.language)
+    if (runtime == null) {
+        Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+            Text(
+                "콘솔에서는 Python과 JavaScript만 실행할 수 있습니다.\nC, 어셈블리 등은 저장한 뒤 Termux나 PC에서 컴파일하세요.",
+                textAlign = TextAlign.Center,
+                fontSize = 13.sp,
+                color = Palette.Muted,
+            )
+        }
+        return
+    }
+    // 탭을 열 때 코드가 마지막 실행과 다르면 최신 코드로 다시 실행한다.
+    LaunchedEffect(state) { if (runner.lastCode != state.code) runner.start(runtime, state.code) }
+
+    val list = rememberLazyListState()
+    LaunchedEffect(runner.lines.size) { if (runner.lines.isNotEmpty()) list.scrollToItem(runner.lines.lastIndex) }
+
+    Column(Modifier.fillMaxSize().background(Palette.Background)) {
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(runner.status, Modifier.weight(1f), fontSize = 11.sp, color = Palette.Muted)
+            if (runner.running) {
+                TextAction("중단", color = Palette.Error, onClick = runner::stop)
+            } else {
+                TextAction("다시 실행") { runner.start(runtime, state.code) }
+            }
+        }
+        if (runner.lines.any { it.isError }) {
+            Button(
+                onClick = { onAnalyze(runner.errorLog) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                shape = RoundedCornerShape(4.dp),
+                colors = filledColors(),
+            ) { Text("이 에러 AI로 즉시 분석", fontSize = 13.sp) }
+        }
+        HorizontalDivider()
+        SelectionContainer {
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 6.dp), state = list) {
+                itemsIndexed(runner.lines) { _, line ->
+                    Text(
+                        line.text,
+                        color = if (line.isError) Palette.Error else Palette.Text,
+                        fontFamily = JetBrainsMono,
+                        fontSize = LocalLayout.current.codeSize,
+                        lineHeight = LocalLayout.current.codeLine,
+                    )
+                }
+            }
+        }
+    }
+}
