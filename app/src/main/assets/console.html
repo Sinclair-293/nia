@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"></head><body>
+<script>
+// 앱과의 통신은 console.log 한 방향과 evaluateJavascript뿐이다. 사용자 코드는 Worker에서 돌아 무한 루프도 중단할 수 있다.
+const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/';
+const LIMIT = 200000;
+
+const shared = `
+let id = 0, sent = 0;
+function emit(type, text) {
+  if (type === 'out' || type === 'err') {
+    if (sent > ${LIMIT}) return;
+    sent += text.length + 1;
+    if (sent > ${LIMIT}) text = text.slice(0, 1000) + '\\n(출력이 너무 많아 이후 내용은 생략합니다)';
+  }
+  self.postMessage({ id, type, text });
+}
+`;
+
+const pythonWorker = shared + `
+// 줄 단위로 모으되, 반복문이 도는 동안에도 100ms마다 내보낸다.
+const flushers = [];
+function writer(type) {
+  const decoder = new TextDecoder();
+  let pending = '', last = 0;
+  flushers.push(() => {
+    if (pending) emit(type, pending.replace(/\\n$/, ''));
+    pending = '';
+  });
+  return (bytes) => {
+    pending += decoder.decode(bytes, { stream: true });
+    const now = performance.now(), end = pending.lastIndexOf('\\n');
+    if (end >= 0 && (now - last > 100 || pending.length > 10000)) {
+      last = now;
+      emit(type, pending.slice(0, end));
+      pending = pending.slice(end + 1);
+    }
+    return bytes.length;
+  };
+}
+function flush(py) {
+  py.runPython('import sys; sys.stdout.flush(); sys.stderr.flush()');
+  flushers.forEach((f) => f());
+}
+const ready = (async () => {
+  const { loadPyodide } = await import('${PYODIDE}pyodide.mjs');
+  const py = await loadPyodide({ indexURL: '${PYODIDE}' });
+  py.setStdout({ write: writer('out') });
+  py.setStderr({ write: writer('err') });
+  py.setStdin({ error: false, stdin: () => null });
+  return py;
+})();
+function clean(message) {
+  // Pyodide 내부 호출 줄을 빼고 사용자 코드 부분만 남긴다.
+  const at = message.indexOf('  File "main.py"');
+  return (at < 0 ? message : 'Traceback (most recent call last):\\n' + message.slice(at)).trimEnd();
+}
+self.onmessage = async (event) => {
+  id = event.data.id; sent = 0;
+  let py;
+  try {
+    emit('status', 'loading');
+    py = await ready;
+  } catch (e) {
+    emit('err', 'Pyodide를 불러오지 못했습니다. 인터넷 연결을 확인하세요. ' + e.message);
+    emit('failed', '');
+    return;
+  }
+  const globals = py.toPy({ __name__: '__main__' });
+  try {
+    await py.loadPackagesFromImports(event.data.code, { messageCallback: () => {}, errorCallback: (m) => emit('err', m) });
+    emit('status', 'running');
+    await py.runPythonAsync(event.data.code, { globals, filename: 'main.py' });
+  } catch (e) {
+    flush(py);
+    emit('err', clean(String(e.message || e)));
+  } finally {
+    flush(py);
+    globals.destroy();
+    emit('done', '');
+  }
+};
+`;
+
+const jsWorker = shared + `
+function show(value) {
+  if (typeof value === 'string') return value;
+  if (value instanceof Error) {
+    // AsyncFunction이 앞에 붙이는 2줄만큼 줄 번호를 되돌리고 실행기 내부 호출 줄을 뺀다.
+    return (value.stack || String(value)).split('\\n').filter((l) => !/blob:|AsyncFunction/.test(l))
+      .map((l) => l.replace(/main\\.js:(\\d+)/, (_, n) => 'main.js:' + (n - 2))).join('\\n');
+  }
+  try { return JSON.stringify(value) ?? String(value); } catch (e) { return String(value); }
+}
+for (const [name, type] of [['log','out'],['info','out'],['debug','out'],['warn','err'],['error','err']])
+  console[name] = (...args) => emit(type, args.map(show).join(' '));
+self.onunhandledrejection = (event) => emit('err', show(event.reason));
+self.onmessage = async (event) => {
+  id = event.data.id; sent = 0;
+  emit('status', 'running');
+  try {
+    await new (Object.getPrototypeOf(async function () {}).constructor)(event.data.code + '\\n//# sourceURL=main.js')();
+  } catch (e) {
+    emit('err', show(e));
+  }
+  emit('done', '');
+};
+`;
+
+let worker = null, kind = null, busy = false, current = 0;
+function report(message) { console.log('@console' + JSON.stringify(message)); }
+function stop() {
+  if (worker) worker.terminate();
+  worker = null; busy = false;
+}
+function run(id, language, code) {
+  // 파이썬 Worker는 초기화가 느려 놀고 있으면 다시 쓰고, 그 외에는 새로 만든다.
+  if (busy || language !== 'python' || kind !== language) stop();
+  current = id; kind = language; busy = true;
+  if (!worker) {
+    const source = language === 'python' ? pythonWorker : jsWorker;
+    worker = new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })), { type: 'module' });
+    worker.onmessage = (event) => {
+      if (event.data.id !== current) return;
+      if (event.data.type === 'done') busy = false;
+      if (event.data.type === 'failed') { stop(); event.data.type = 'done'; }
+      report(event.data);
+    };
+    worker.onerror = (event) => {
+      report({ id: current, type: 'err', text: event.message || '실행기를 시작하지 못했습니다.' });
+      report({ id: current, type: 'done', text: '' });
+      stop();
+    };
+  }
+  worker.postMessage({ id, code });
+}
+</script>
+</body></html>

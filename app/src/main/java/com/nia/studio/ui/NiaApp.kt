@@ -12,10 +12,16 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,12 +39,15 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,15 +99,48 @@ fun NiaApp(vm: ChatViewModel) {
     val scope = rememberCoroutineScope()
     val closeDrawer: () -> Unit = { scope.launch { drawer.close() } }
 
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        drawerContent = {
-            ModalDrawerSheet { HistoryDrawer(vm, closeDrawer) }
-        },
-    ) {
-        ChatScreen(vm, onMenu = { scope.launch { drawer.open() } })
+    val wide = LocalLayout.current == Layout.WIDE
+    var sidebar by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(wide) { if (wide) drawer.snapTo(DrawerValue.Closed) }
+
+    // 넓은 화면에서는 Artifacts가 오른쪽 절반을 쓰고 채팅은 왼쪽에 남는다.
+    // 회전해도 편집 위치와 콘솔이 유지되도록 두 경우에 같은 컴포저블을 쓰고 크기만 바꾼다.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val artifact = vm.artifact
+        val pane = if (wide) maxWidth / 2 else maxWidth
+        ModalNavigationDrawer(
+            drawerState = drawer,
+            gesturesEnabled = !wide,
+            drawerContent = {
+                ModalDrawerSheet { if (!wide) HistoryDrawer(vm, closeDrawer) }
+            },
+        ) {
+            Row(Modifier.fillMaxSize().padding(end = if (wide && artifact != null) pane else 0.dp)) {
+                if (wide && sidebar && artifact == null) {
+                    Surface(Modifier.width(280.dp).fillMaxHeight(), color = Palette.Surface) {
+                        Box(Modifier.systemBarsPadding()) { HistoryDrawer(vm, close = {}) }
+                    }
+                    VerticalDivider()
+                }
+                Box(Modifier.weight(1f)) {
+                    ChatScreen(vm, onMenu = {
+                        if (!wide) scope.launch { drawer.open() }
+                        else if (artifact != null) {
+                            vm.closeArtifact()
+                            sidebar = true
+                        } else sidebar = !sidebar
+                    })
+                }
+            }
+        }
+        BackHandler(enabled = drawer.isOpen, onBack = closeDrawer)
+        if (artifact != null) {
+            Row(Modifier.align(Alignment.CenterEnd).width(pane).fillMaxHeight()) {
+                VerticalDivider(thickness = if (wide) 1.dp else 0.dp)
+                ArtifactScreen(vm, artifact)
+            }
+        }
     }
-    BackHandler(enabled = drawer.isOpen, onBack = closeDrawer)
 
     // 같은 창 위에 전체 화면으로 덮는다. Surface가 아래 화면으로 가는 터치를 막는다.
     when (vm.screen) {
@@ -106,7 +148,6 @@ fun NiaApp(vm: ChatViewModel) {
         Screen.SETTINGS -> SettingsScreen(vm)
         Screen.MEMORY -> MemoryScreen(vm)
     }
-    vm.artifact?.let { ArtifactScreen(it, onClose = { vm.artifact = null }) }
 
     val openTopUp = rememberTopUp()
     if (vm.stealth) {
@@ -124,6 +165,7 @@ fun NiaApp(vm: ChatViewModel) {
                     AlertAction.SETTINGS -> if (vm.screen != Screen.SETTINGS) {
                         TextButton({
                             vm.alert = null
+                            vm.closeArtifact()
                             vm.screen = Screen.SETTINGS
                         }) { Text("설정 열기") }
                     }

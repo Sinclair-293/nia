@@ -95,6 +95,8 @@ data class ModelInfo(
     /** 채팅용이 아닐 때 보여줄 용도. 예: images, embeddings */
     val usage: String = "",
     val sampling: Boolean = true,
+    /** 제공사가 승인한 조직의 자체 키가 있어야만 쓸 수 있는 모델 */
+    val restricted: Boolean = false,
 )
 
 data class MemoryItem(

@@ -24,11 +24,13 @@ import com.nia.studio.data.Role
 import com.nia.studio.data.SessionStore
 import com.nia.studio.data.UsageRecord
 import com.nia.studio.logic.Budget
+import com.nia.studio.logic.ErrorAnalysis
 import com.nia.studio.logic.PromptBuilder
 import com.nia.studio.logic.RefusalDetector
 import com.nia.studio.logic.Segment
 import com.nia.studio.logic.SpendPlanner
 import com.nia.studio.logic.estimateTokens
+import com.nia.studio.logic.fencedAs
 import com.nia.studio.logic.find
 import com.nia.studio.logic.formatSize
 import com.nia.studio.logic.formatUsd
@@ -92,7 +94,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
 
     var screen by mutableStateOf(Screen.CHAT)
-    var artifact by mutableStateOf<Segment.Code?>(null)
+    var artifact by mutableStateOf<ArtifactState?>(null)
+        private set
+
+    /** 고친 코드는 창을 닫아도 앱이 켜져 있는 동안 남는다. */
+    private val editedArtifacts = mutableMapOf<Segment.Code, ArtifactState>()
     var input by mutableStateOf("")
 
     /** 위장 화면이 켜져 있는지. 켜져 있어도 생성과 저장은 계속된다. */
@@ -227,14 +233,60 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             append(currentId, ChatMessage(role = Role.NOTICE, content = notice))
             return
         }
-        val message = ChatMessage(role = Role.USER, content = text, attachments = pending)
+        sendInput(text)
+    }
+
+    private fun sendInput(content: String) {
+        if (submit(content, pending)) {
+            input = ""
+            pending = emptyList()
+        }
+    }
+
+    /** 보냈으면 true. 막혔으면 이유를 경고로 띄우고 false를 돌려준다. */
+    private fun submit(content: String, attachments: List<Attachment>): Boolean {
+        val message = ChatMessage(role = Role.USER, content = content, attachments = attachments)
         val models = route(settings)
-        val plan = preflight(current.messages + message, models) ?: return
-        input = ""
-        pending = emptyList()
+        val plan = preflight(current.messages + message, models) ?: return false
         val id = currentId
         append(id, message)
         generate(id, models, plan)
+        return true
+    }
+
+    /** 입력창에 붙여 넣은 에러 로그를 분석 지침과 함께 보낸다. */
+    fun analyzeInput() {
+        if (input.isBlank() || streamingSessionId != null || attaching) return
+        sendInput(ErrorAnalysis.fromLog(input))
+    }
+
+    // ---- Artifacts ----
+
+    fun openArtifact(code: Segment.Code) {
+        artifact = editedArtifacts[code] ?: ArtifactState(code)
+    }
+
+    fun closeArtifact() {
+        val state = artifact ?: return
+        if (state.modified) editedArtifacts[state.source] = state else editedArtifacts.remove(state.source)
+        artifact = null
+    }
+
+    /** 쓰던 글은 지우지 않고 그 뒤에 코드 블록을 붙인다. */
+    fun attachArtifactToChat() {
+        val state = artifact ?: return
+        val block = fencedAs(state.code, state.language)
+        input = (if (input.isBlank()) block else input.trimEnd() + "\n\n" + block) + "\n"
+        closeArtifact()
+    }
+
+    fun analyzeArtifactError(log: String) {
+        val state = artifact ?: return
+        if (streamingSessionId != null) {
+            alert = Alert("다른 답변을 생성하는 중입니다. 끝난 뒤 다시 눌러 주세요.")
+            return
+        }
+        if (submit(ErrorAnalysis.fromCode(state.language, state.code, log), emptyList())) closeArtifact()
     }
 
     /** 마지막 사용자 메시지 이후를 지우고 다시 생성한다. */

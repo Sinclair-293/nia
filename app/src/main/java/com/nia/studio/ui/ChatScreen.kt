@@ -62,6 +62,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -133,7 +139,7 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
                 Role.ASSISTANT -> AssistantMessage(
                     message = message,
                     streaming = isLast && vm.streamingSessionId == session.id,
-                    onOpen = { vm.artifact = it },
+                    onOpen = vm::openArtifact,
                     onRetry = if (isLast && vm.streamingSessionId == null) vm::regenerate else null,
                 )
                 else -> Notice(message)
@@ -148,7 +154,7 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
 private fun UserBubble(message: ChatMessage) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp), Alignment.CenterEnd) {
         Surface(
-            Modifier.widthIn(max = maxWidth * 0.9f),
+            Modifier.widthIn(max = minOf(maxWidth * 0.9f, 640.dp)),
             color = Palette.UserBubble,
             contentColor = Color.White,
             shape = RoundedCornerShape(6.dp),
@@ -190,7 +196,7 @@ private fun AssistantMessage(
     Surface(Modifier.fillMaxWidth(), color = Palette.Surface, contentColor = Palette.Text) {
         Column(Modifier.padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val inset = Modifier.padding(horizontal = 6.dp)
-            Text(message.model, inset, fontSize = 10.sp, lineHeight = 12.sp, color = Palette.Muted)
+            Text(message.model, inset, fontSize = 11.sp, lineHeight = 13.sp, color = Palette.Muted)
             if (message.reasoning.isNotEmpty()) Reasoning(message.reasoning)
             segments.forEach { segment ->
                 when (segment) {
@@ -219,7 +225,7 @@ private fun AssistantMessage(
                             it,
                             Modifier.weight(1f),
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
+                            fontSize = 11.sp,
                             maxLines = 1,
                             textAlign = TextAlign.End,
                             color = Palette.Muted,
@@ -232,7 +238,7 @@ private fun AssistantMessage(
 }
 
 @Composable
-private fun SmallIcon(
+fun SmallIcon(
     icon: ImageVector,
     description: String,
     tint: Color = Palette.Muted,
@@ -240,7 +246,7 @@ private fun SmallIcon(
     onClick: () -> Unit,
 ) {
     IconButton(onClick, Modifier.size(32.dp), enabled = enabled) {
-        Icon(icon, description, Modifier.size(16.dp), tint = if (enabled) tint else Palette.Border)
+        Icon(icon, description, Modifier.size(16.dp), tint = if (enabled) tint else Palette.Disabled)
     }
 }
 
@@ -271,33 +277,34 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
                 code.language.ifEmpty { "code" } + note,
                 Modifier.weight(1f),
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 color = Palette.Muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            CardAction("복사") { copy(code.code) }
-            CardAction("Artifacts 열기", enabled = code.closed) { onOpen(code) }
+            TextAction("복사") { copy(code.code) }
+            TextAction("Artifacts 열기", enabled = code.closed) { onOpen(code) }
         }
-        HorizontalDivider()
+        HorizontalDivider(thickness = 1.dp, color = Palette.Raised)
         Text(
             preview,
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
+            fontSize = LocalLayout.current.codeSize,
+            lineHeight = LocalLayout.current.codeLine,
             softWrap = false,
         )
     }
 }
 
 @Composable
-private fun CardAction(text: String, enabled: Boolean = true, onClick: () -> Unit) = Text(
+fun TextAction(text: String, enabled: Boolean = true, color: Color = Palette.Blue, onClick: () -> Unit) = Text(
     text,
     Modifier.clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
     fontSize = 11.sp,
     lineHeight = 13.sp,
-    color = if (enabled) Palette.Blue else Palette.Border,
+    maxLines = 1,
+    color = if (enabled) color else Palette.Muted,
 )
 
 @Composable
@@ -333,7 +340,12 @@ private fun Composer(vm: ChatViewModel) {
             vm.input,
             { vm.input = it },
             "메시지, /hex, /offset, /기억해",
-            Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp),
+            Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp).onPreviewKeyEvent {
+                // 태블릿 키보드: Ctrl+Enter로 보낸다.
+                val hit = it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.Enter
+                if (hit) vm.send()
+                hit
+            },
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             SmallIcon(Icons.Rounded.AttachFile, "파일 첨부", enabled = !vm.attaching) { picker.launch("*/*") }
@@ -346,11 +358,12 @@ private fun Composer(vm: ChatViewModel) {
             Text(
                 if (streaming) "" else "${vm.input.length}자 · 전송 약 ${vm.requestTokens}토큰$price$pdf",
                 Modifier.weight(1f).padding(horizontal = 4.dp),
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = Palette.Muted,
             )
+            if (!streaming) TextAction("에러 분석", vm.input.isNotBlank() && !vm.attaching, onClick = vm::analyzeInput)
             if (streaming) {
                 SmallIcon(Icons.Rounded.Stop, "중단", Palette.Error, onClick = vm::stop)
             } else {

@@ -81,6 +81,7 @@ fun parseMemoryCommand(input: String): String? =
     memoryCommand.matchEntire(input.trim())?.let { it.groupValues[1].trim() }
 
 fun makeTitle(firstMessage: String): String {
+    if (firstMessage.startsWith(ErrorAnalysis.INSTRUCTION)) return "에러 분석"
     val line = firstMessage.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return "새 대화"
     return if (line.length > 32) line.take(32) + "…" else line
 }

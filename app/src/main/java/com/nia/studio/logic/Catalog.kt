@@ -3,13 +3,13 @@ package com.nia.studio.logic
 import com.nia.studio.data.ModelInfo
 import java.util.Locale
 
-/** 공백으로 나눈 모든 키워드가 이름이나 ID에 들어 있는 모델만 남긴다. 채팅 가능한 모델이 먼저 온다. */
+/** 공백으로 나눈 모든 키워드가 이름이나 ID에 들어 있는 모델만 남긴다. 바로 쓸 수 있는 모델이 먼저 온다. */
 fun searchModels(models: List<ModelInfo>, query: String): List<ModelInfo> {
     val words = query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
     return models.filter { model ->
         val target = "${model.id} ${model.name}".lowercase(Locale.ROOT)
         words.all { it in target }
-    }.sortedBy { !it.chat }
+    }.sortedBy { if (!it.chat) 2 else if (it.restricted) 1 else 0 }
 }
 
 fun List<ModelInfo>.find(slug: String): ModelInfo? =

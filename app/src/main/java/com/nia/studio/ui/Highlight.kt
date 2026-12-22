@@ -14,22 +14,46 @@ private const val KEYWORDS =
         "union|unsigned|use|using|val|var|virtual|void|volatile|when|where|while|with|yield"
 
 private const val STRINGS = """"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
+
+/** 0x가 없는 주소. 8자리 이상이고 숫자가 하나는 있어야 deadline 같은 단어와 섞이지 않는다. */
+private const val ADDRESS = """\b(?=[a-fA-F]*\d)[0-9a-fA-F]{8,16}\b"""
+private const val HEX = """\b0[xX][0-9a-fA-F]+[uUlL]*\b"""
 private const val REST =
-    """|(?<num>\b(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d+)?)\b)|(?<kw>\b(?:$KEYWORDS)\b)|(?<fn>\b[A-Za-z_]\w*(?=\())"""
+    """|(?<num>$HEX|$ADDRESS|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?[uUlLfF]*\b)|(?<kw>\b(?:$KEYWORDS)\b)|(?<fn>\b[A-Za-z_]\w*(?=\s?\())"""
+
+private const val MNEMONICS =
+    "mov(?:abs|zx|sx|sxd|aps|ups|dqa|dqu|sd|ss|z|s|k|n)?[bwlq]?|cmov[a-z]{1,3}|lea[lq]?|push[lqf]?|pop[lqf]?|" +
+        "call[q]?|ret[q]?|leave[q]?|enter|j(?:mp|n?[abceglopsz]|n?[abgl]e|p[eo]|[er]?cxz)[q]?|add[bwlq]?|sub[bwlq]?|" +
+        "i?mul[bwlq]?|i?div[bwlq]?|inc|dec|neg|not|and[bwlq]?|x?or[bwlq]?|sh[lr]|sa[lr]|ro[lr]|cmp[bwlq]?|test[bwlq]?|" +
+        "set[a-z]{1,3}|c[dq]qe?|cltq|cwde|cdqe|xchg|cmpxchg|rep[nz]*e?|movs[bwdq]|stos[bwdq]|scas[bwdq]|lods[bwdq]|" +
+        "syscall|sysenter|int3?|hlt|nop[wl]?|endbr(?:32|64)|ud2|cpuid|rdtsc|lock|bnd|notrack|pxor|" +
+        "ldp|stp|ldr[bh]?|str[bh]?|adrp?|blr?|br|cbn?z|tbn?z|svc|b\\.[a-z]{2}|" +
+        "section|segment|global|extern|bits|default|equ|times|d[bwdq]|res[bwdq]|byte|word|dword|qword|ptr"
 
 private val slashStyle = Regex("""(?<com>//[^\n]*|/\*[\s\S]*?(?:\*/|\z)|<!--[\s\S]*?(?:-->|\z))|(?<str>$STRINGS|`[^`]*`)$REST""")
 private val hashStyle = Regex("""(?<com>#[^\n]*)|(?<str>$STRINGS)$REST""")
-private val asmStyle = Regex("""(?<com>[;#][^\n]*)|(?<str>$STRINGS)$REST""")
 
-private val hashLanguages = setOf("python", "py", "bash", "sh", "shell", "zsh", "ruby", "rb", "yaml", "yml", "toml", "gdb", "makefile")
-private val asmLanguages = setOf("asm", "nasm", "assembly", "x86asm", "s")
+/** objdump, GDB 출력과 NASM/GAS 소스. 심볼(<main+4>, main:)을 함수로, 명령어를 키워드로 본다. */
+private val asmStyle = Regex(
+    """(?<com>[;#][^\n]*)|(?<str>$STRINGS)|""" +
+        """(?<num>$HEX|$ADDRESS|^[ \t]*[0-9a-fA-F]+(?=:)|\b\d[0-9a-fA-F]*h?\b|\b(?!d[bdq]\b)[0-9a-f]{2}\b(?=[ \t]+[0-9a-f]{2}\b|[ \t]{2,}))|""" +
+        """(?<kw>(?<![<\w.%])(?:$MNEMONICS)\b(?![:>@+]))|""" +
+        """(?<fn>(?<=<)[A-Za-z_.][\w.$@]*|^[ \t]*[A-Za-z_.][\w.$]*(?=:))""",
+    RegexOption.MULTILINE,
+)
+
+/** 언어를 알 수 없는 블록과 터미널 출력에서는 주소만 강조한다. */
+private val plainStyle = Regex("""(?<com>(?!))|(?<str>(?!))|(?<num>$HEX|$ADDRESS)|(?<kw>(?!))|(?<fn>(?<=<)[A-Za-z_]\w*(?=(?:@plt)?(?:\+\w+)?>))""")
+
+private val hashLanguages = setOf("python", "py", "python3", "bash", "sh", "shell", "zsh", "ruby", "rb", "yaml", "yml", "toml", "makefile")
+private val asmLanguages = setOf("asm", "nasm", "gas", "assembly", "x86asm", "armasm", "s", "gdb", "objdump", "disassembly")
 
 /** 정규식 기반의 가벼운 강조. 언어별 문법을 완전히 해석하지는 않는다. */
 fun highlight(code: String, language: String): AnnotatedString {
     val regex = when (language) {
         in hashLanguages -> hashStyle
         in asmLanguages -> asmStyle
-        "", "text", "txt", "plaintext", "markdown", "md", "console", "output" -> return AnnotatedString(code)
+        "", "text", "txt", "plaintext", "markdown", "md", "console", "output" -> plainStyle
         else -> slashStyle
     }
     return buildAnnotatedString {

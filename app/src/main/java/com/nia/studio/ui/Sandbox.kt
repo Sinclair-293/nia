@@ -1,0 +1,60 @@
+package com.nia.studio.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.webkit.ConsoleMessage
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+
+/**
+ * AI가 만들었거나 사용자가 고친 신뢰할 수 없는 코드를 실행하므로 앱 데이터에 닿을 통로를 두지 않는다:
+ * addJavascriptInterface를 쓰지 않고, 파일/콘텐츠 접근을 끄고, 실제로 존재하지 않는 출처에서 실행한다.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+fun createSandbox(
+    context: Context,
+    document: String,
+    onConsole: (ConsoleMessage) -> Unit,
+    onLoaded: (WebView) -> Unit = {},
+    onGone: () -> Unit,
+): WebView = WebView(context).apply {
+    setBackgroundColor(Color.rgb(0x0D, 0x11, 0x17))
+    settings.apply {
+        javaScriptEnabled = true
+        domStorageEnabled = true
+        allowFileAccess = false
+        allowContentAccess = false
+        useWideViewPort = true
+        loadWithOverviewMode = true
+        mediaPlaybackRequiresUserGesture = true
+    }
+    webChromeClient = object : WebChromeClient() {
+        override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+            onConsole(message)
+            return true
+        }
+    }
+    webViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (!request.isForMainFrame) return false
+            // 사용자가 직접 누른 웹 링크만 외부 브라우저로 넘기고 나머지 이동은 막는다.
+            if (request.hasGesture() && request.url.scheme in setOf("http", "https")) {
+                runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+            }
+            return true
+        }
+
+        override fun onPageFinished(view: WebView, url: String) = onLoaded(view)
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            onGone()
+            return true // false를 돌려주면 앱 프로세스까지 종료된다.
+        }
+    }
+    loadDataWithBaseURL("https://artifact.invalid/", document, "text/html", "utf-8", null)
+}

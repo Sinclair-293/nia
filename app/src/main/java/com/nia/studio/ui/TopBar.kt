@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -73,7 +74,7 @@ fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
                 (balance?.let { formatUsd(it.remaining) } ?: "$ -") + " / 오늘 ${formatUsd(vm.usage.today)}",
                 Modifier.weight(1f).clickable(onClick = vm::refreshBalance).padding(8.dp),
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.End,
@@ -134,6 +135,8 @@ fun ModelDropdown(
     onSelect: (String) -> Unit,
 ) {
     DropdownMenu(expanded, onDismiss, border = BorderStroke(1.dp, Palette.Border)) {
+        val phone = LocalLayout.current == Layout.PHONE
+        val width = if (phone) 340.dp else 440.dp
         var query by remember { mutableStateOf("") }
         val results = remember(vm.catalog, query) { searchModels(vm.catalog, query) }
         val recent = remember(vm.catalog) { vm.settings.recentModels.mapNotNull { vm.catalog.find(it) } }
@@ -143,20 +146,20 @@ fun ModelDropdown(
             onSelect(it)
             onDismiss()
         }
-        Row(Modifier.width(MENU_WIDTH).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.width(width).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CompactTextField(query, { query = it }, "모델 검색 (${results.size}/${vm.catalog.size})", Modifier.weight(1f), singleLine = true)
             IconButton(vm::refreshModels, Modifier.size(36.dp), enabled = !vm.loadingModels) {
                 Icon(Icons.Rounded.Refresh, "목록 새로고침", Modifier.size(18.dp))
             }
         }
         vm.modelsError?.let {
-            Text("목록 갱신 실패. $it", Modifier.width(MENU_WIDTH).padding(8.dp), color = Palette.Error, fontSize = 11.sp)
+            Text("목록 갱신 실패. $it", Modifier.width(width).padding(8.dp), color = Palette.Error, fontSize = 11.sp)
         }
         // DropdownMenu는 자식의 고유 크기를 재는데 LazyColumn은 이를 지원하지 않아 크기를 고정한다.
-        Box(Modifier.size(MENU_WIDTH, 320.dp)) {
+        Box(Modifier.size(width, if (phone) 320.dp else 480.dp)) {
             LazyColumn(state = list) {
                 val typed = query.trim()
-                if ('/' in typed && vm.catalog.none { it.id == typed }) {
+                if ('/' in typed && vm.catalog.none { it.id == typed && !it.restricted }) {
                     item {
                         Text(
                             "'$typed' 직접 사용",
@@ -177,31 +180,40 @@ fun ModelDropdown(
     }
 }
 
-private val MENU_WIDTH = 330.dp
-
 @Composable
 private fun GroupLabel(text: String) =
     Text(text, Modifier.padding(start = 8.dp, top = 6.dp, bottom = 2.dp), fontSize = 11.sp, color = Palette.Blue)
 
 @Composable
 private fun ModelRow(model: ModelInfo, selected: Boolean, onClick: () -> Unit) {
+    val usable = model.chat && !model.restricted
     Column(
         Modifier.fillMaxWidth().background(if (selected) Palette.Selected else Color.Transparent)
-            .clickable(enabled = model.chat, onClick = onClick).padding(horizontal = 8.dp, vertical = 5.dp),
+            .clickable(enabled = usable, onClick = onClick).padding(horizontal = 8.dp, vertical = 5.dp),
     ) {
-        Text(
-            model.id,
-            fontSize = 12.sp,
-            lineHeight = 15.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = if (model.chat) Palette.Text else Palette.Muted,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                model.id,
+                Modifier.weight(1f, fill = false),
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (usable) Palette.Text else Palette.Muted,
+            )
+            if (!usable) {
+                Icon(Icons.Rounded.Lock, "사용 불가", Modifier.padding(start = 4.dp).size(13.dp), tint = Palette.Muted)
+            }
+        }
         val context = if (model.contextLength > 0) " · ${contextLabel(model.contextLength)}" else ""
         Text(
-            if (model.chat) priceLabel(model) + context else "채팅 불가 (${model.usage} 전용)",
-            fontSize = 10.sp,
-            lineHeight = 13.sp,
+            when {
+                !model.chat -> "채팅 불가 (${model.usage} 전용)"
+                model.restricted -> "승인된 조직의 자체 키 필요"
+                else -> priceLabel(model) + context
+            },
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = Palette.Muted,

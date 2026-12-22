@@ -42,10 +42,12 @@ fun decodeText(bytes: ByteArray): String? {
 }
 
 /** 내용에 들어 있는 백틱보다 긴 펜스로 감싸 코드 블록이 중간에 닫히지 않게 한다. */
-fun fenced(text: String, fileName: String): String {
+fun fenced(text: String, fileName: String): String = fencedAs(text, fileName.substringAfterLast('.', ""))
+
+fun fencedAs(text: String, language: String): String {
     val longest = Regex("`+").findAll(text).maxOfOrNull { it.value.length } ?: 0
     val fence = "`".repeat(maxOf(3, longest + 1))
-    return "$fence${fileName.substringAfterLast('.', "")}\n$text\n$fence"
+    return "$fence$language\n$text\n$fence"
 }
 
 fun formatSize(bytes: Long): String = when {

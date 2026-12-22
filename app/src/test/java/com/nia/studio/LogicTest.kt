@@ -1,5 +1,7 @@
 package com.nia.studio
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import com.nia.studio.data.AppSettings
 import com.nia.studio.data.Attachment
 import com.nia.studio.data.Backup
@@ -13,22 +15,35 @@ import com.nia.studio.data.Role
 import com.nia.studio.data.UsageRecord
 import com.nia.studio.logic.ArtifactPreview
 import com.nia.studio.logic.Budget
+import com.nia.studio.logic.EditHistory
+import com.nia.studio.logic.EditSnapshot
+import com.nia.studio.logic.ErrorAnalysis
 import com.nia.studio.logic.FakeSystemLog
 import com.nia.studio.logic.PromptBuilder
 import com.nia.studio.logic.RefusalDetector
 import com.nia.studio.logic.Segment
 import com.nia.studio.logic.SpendPlanner
 import com.nia.studio.logic.SpendPlanner.Plan
+import com.nia.studio.logic.artifactFileName
+import com.nia.studio.logic.consoleRuntime
 import com.nia.studio.logic.decodeText
 import com.nia.studio.logic.fenced
 import com.nia.studio.logic.formatUsd
+import com.nia.studio.logic.insert
 import com.nia.studio.logic.isPdf
+import com.nia.studio.logic.lineNumbers
+import com.nia.studio.logic.makeTitle
 import com.nia.studio.logic.parseMemoryCommand
 import com.nia.studio.logic.parseSegments
 import com.nia.studio.logic.readLimited
 import com.nia.studio.logic.runLocalCommand
 import com.nia.studio.logic.searchModels
 import com.nia.studio.logic.telemetry
+import com.nia.studio.net.needsApproval
+import com.nia.studio.ui.Layout
+import com.nia.studio.ui.Palette
+import com.nia.studio.ui.highlight
+import java.time.LocalDateTime
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -241,5 +256,110 @@ class LogicTest {
         assertEquals(times.sorted(), times)
         var loads = listOf(1, 97, 50, 50)
         repeat(500) { loads = log.cpuLoads(loads); assertTrue(loads.all { it in 1..97 }) }
+    }
+
+    private fun snap(text: String) = EditSnapshot(text, text.length, text.length)
+
+    @Test
+    fun undoGroupsFastTypingAndKeepsToolbarSteps() {
+        val h = EditHistory(snap(""))
+        h.record(snap("a"), 0); h.record(snap("ab"), 100); h.record(snap("abc"), 200)
+        h.record(snap("abcd"), 2000)
+        h.record(snap("abcd{"), 2100, typing = false)
+        h.record(snap("abcd{x"), 2150)
+        assertEquals("abcd{", h.undo()!!.text)
+        assertEquals("abcd", h.undo()!!.text)
+        assertEquals("abc", h.undo()!!.text)
+        assertEquals("abcd", h.redo()!!.text)
+        assertEquals("abc", h.undo()!!.text)
+        assertEquals("", h.undo()!!.text)
+        assertNull(h.undo())
+        h.record(snap("z"), 9000)
+        assertFalse(h.canRedo)
+    }
+
+    @Test
+    fun undoSeparatesPasteAndCursorMoves() {
+        val h = EditHistory(snap("a"))
+        h.record(snap("ab"), 0)
+        h.record(EditSnapshot("ab", 0, 0), 10)
+        h.record(EditSnapshot("xab", 1, 1), 20)
+        h.record(EditSnapshot("x pasted ab", 9, 9), 30)
+        assertEquals("xab", h.undo()!!.text)
+        assertEquals(EditSnapshot("ab", 0, 0), h.undo())
+        assertEquals("a", h.undo()!!.text)
+        repeat(1000) { h.record(snap("n".repeat(it * 3 + 5)), it.toLong()) }
+        var steps = 0
+        while (h.undo() != null) steps++
+        assertEquals(200, steps)
+    }
+
+    @Test
+    fun editorHelpers() {
+        assertEquals(EditSnapshot("a{c", 2, 2), EditSnapshot("abc", 1, 2).insert("{"))
+        assertEquals(EditSnapshot("a{c", 2, 2), EditSnapshot("abc", 2, 1).insert("{"))
+        assertEquals("1", lineNumbers(""))
+        assertEquals("1\n2\n3", lineNumbers("a\n\n"))
+        assertEquals("python", consoleRuntime("py"))
+        assertNull(consoleRuntime("c"))
+        val time = LocalDateTime.of(2026, 1, 2, 3, 4, 5)
+        assertEquals("artifact_20260102_030405.py", artifactFileName("python", time))
+        assertEquals("artifact_20260102_030405.c", artifactFileName("c", time))
+        assertEquals("artifact_20260102_030405.txt", artifactFileName("../x", time))
+    }
+
+    @Test
+    fun buildsErrorAnalysisPrompt() {
+        assertEquals("${ErrorAnalysis.INSTRUCTION}\n\n```\nboom\n```", ErrorAnalysis.fromLog("boom\n"))
+        val both = ErrorAnalysis.fromCode("python", "x = 1", "NameError")
+        assertTrue(both.contains("```python\nx = 1\n```") && both.contains("```\nNameError\n```"))
+        val long = ErrorAnalysis.fromLog("s".repeat(20000) + "END")
+        assertTrue(long.length < 9000 && long.contains("END") && long.contains("앞부분 생략"))
+        assertEquals("에러 분석", makeTitle(both))
+    }
+
+    private fun colorOf(code: String, language: String, token: String): Color? {
+        val at = code.indexOf(token)
+        return highlight(code, language).spanStyles.firstOrNull { it.start <= at && at + token.length <= it.end }?.item?.color
+    }
+
+    @Test
+    fun highlightsAddressesMnemonicsAndSymbols() {
+        val dump = "0000000000401136 <main>:\n  401136:\t55                   \tpush   rbp\n  40113e:\te8 fd fe ff ff       \tcall   401040 <puts@plt>\n  db 0x90"
+        assertEquals(Palette.Number, colorOf(dump, "asm", "0000000000401136"))
+        assertEquals(Palette.Function, colorOf(dump, "asm", "main"))
+        assertEquals(Palette.Number, colorOf(dump, "asm", "40113e"))
+        assertEquals(Palette.Number, colorOf(dump, "asm", "e8"))
+        assertEquals(Palette.Keyword, colorOf(dump, "asm", "push"))
+        assertEquals(Palette.Keyword, colorOf(dump, "asm", "call"))
+        assertEquals(Palette.Function, colorOf(dump, "asm", "puts@plt"))
+        assertEquals(Palette.Keyword, colorOf(dump, "asm", "db"))
+        assertNull(colorOf(dump, "asm", "rbp"))
+        val c = "int main(void) { return f(0x10UL, 00007fff1234abcd); }"
+        assertEquals(Palette.Number, colorOf(c, "c", "0x10UL"))
+        assertEquals(Palette.Number, colorOf(c, "c", "00007fff1234abcd"))
+        assertEquals(Palette.Function, colorOf(c, "c", "main"))
+        assertEquals(Palette.Keyword, colorOf("if (x) {}", "c", "if"))
+        assertEquals(Palette.Number, colorOf("rip 0x401136 <main+4>", "", "0x401136"))
+        assertEquals(Palette.Function, colorOf("rip 0x401136 <main+4>", "", "main"))
+        assertNull(colorOf("feedback effaced", "", "effaced"))
+    }
+
+    @Test
+    fun locksOnlyModelsThatNeedApproval() {
+        assertTrue(needsApproval("offered by Anthropic to organizations verified through its verification programs"))
+        assertTrue(needsApproval("cybersecurity model for approved defenders conducting authorized research"))
+        assertTrue(needsApproval("verify fixes. Access is limited..."))
+        assertFalse(needsApproval("Mythos-class model from Anthropic, built for autonomous knowledge work"))
+        assertFalse(needsApproval("performance on SWE-bench Verified, verifying its own work"))
+        val list = listOf(ModelInfo("a/image", chat = false), ModelInfo("a/locked", restricted = true), ModelInfo("a/open"))
+        assertEquals(listOf("a/open", "a/locked", "a/image"), searchModels(list, "a/").map { it.id })
+    }
+
+    @Test
+    fun picksLayoutByWidth() {
+        assertEquals(Layout.PHONE, Layout.of(384.dp))
+        assertEquals(Layout.TABLET, Layout.of(800.dp))
+        assertEquals(Layout.WIDE, Layout.of(1280.dp))
     }
 }

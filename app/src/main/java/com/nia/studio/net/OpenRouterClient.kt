@@ -271,6 +271,15 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
     }
 }
 
+/** 목록에 자격 조건을 알려 주는 필드가 없어 설명문으로 판별한다. 엔드포인트가 빈 것은 정상 별칭과 라우터도 마찬가지다. */
+private val approvalPattern = Regex(
+    "access is limited|organizations? (?:verified|approved)|" +
+        "for approved (?:defenders|organizations|users|researchers)|trusted access|byok only",
+    RegexOption.IGNORE_CASE,
+)
+
+fun needsApproval(description: String): Boolean = approvalPattern.containsMatchIn(description)
+
 private const val CHAT_ENDPOINT = "/api/v1/chat/completions"
 
 fun parseModels(json: String): List<ModelInfo> {
@@ -293,6 +302,7 @@ fun parseModels(json: String): List<ModelInfo> {
             usage = if (chat) "" else endpoints.first().substringAfter("/v1/"),
             sampling = m.get("supported_parameters") == null ||
                 m.items("supported_parameters").any { it.isJsonPrimitive && it.asString == "temperature" },
+            restricted = needsApproval(m.str("description").orEmpty()),
         )
     }.distinctBy { it.id }
 }
