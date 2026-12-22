@@ -34,6 +34,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
@@ -61,6 +63,7 @@ import com.nodus.app.logic.priceLabel
 import com.nodus.app.logic.priceRuleLabel
 import com.nodus.app.logic.reasoningLabel
 import com.nodus.app.logic.reasoningOptions
+import com.nodus.app.net.Provider
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -143,7 +146,7 @@ private fun ModelRow(vm: ChatViewModel, label: String, slug: String, onSelect: (
                         ErrorText("${info.expires} 종료 예정 · 다른 모델로 변경하세요.")
                     }
                 }
-                vm.catalog.isNotEmpty() && slug.isNotEmpty() ->
+                vm.catalog.isNotEmpty() && slug.isNotEmpty() && vm.directProvider(slug) == null ->
                     ErrorText("OpenRouter 목록에 없는 모델입니다.")
             }
         }
@@ -151,6 +154,50 @@ private fun ModelRow(vm: ChatViewModel, label: String, slug: String, onSelect: (
             var open by remember { mutableStateOf(false) }
             SoftButton({ open = true }) { Text("변경") }
             ModelDropdown(vm, open, slug, { open = false }, onSelect)
+        }
+    }
+}
+
+@Composable
+private fun ProviderKeyForm(vm: ChatViewModel, provider: Provider) {
+    val saved = provider.key(vm.settings)
+    var changing by remember { mutableStateOf(false) }
+    var key by remember { mutableStateOf("") }
+    val error = vm.providerError?.takeIf { it.first == provider }?.second
+    DisposableEffect(vm) { onDispose(vm::clearProviderError) }
+    if (saved.isEmpty() || changing) {
+        Field(
+            value = key,
+            onValueChange = { key = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("${provider.label} 전용 키") },
+            placeholder = { Text(provider.keyHint) },
+            singleLine = true,
+            isError = error != null,
+            supportingText = error?.let { { Text(it) } },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        )
+    } else {
+        Text("${provider.label} 등록됨 …${saved.takeLast(4)}", fontFamily = JetBrainsMono, fontSize = 14.sp)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (saved.isEmpty() || changing) {
+            SoftButton({
+                vm.saveProviderKey(provider, key) {
+                    key = ""
+                    changing = false
+                }
+            }, enabled = key.isNotBlank() && vm.checkingProvider == null) {
+                Text(if (vm.checkingProvider == provider) "확인 중" else "${provider.label} 키 확인 후 저장")
+            }
+        }
+        if (saved.isNotEmpty()) {
+            SoftButton({ changing = !changing }) { Text(if (changing) "취소" else "변경") }
+            SoftButton({
+                changing = false
+                vm.removeProviderKey(provider)
+            }) { Text("삭제") }
         }
     }
 }
@@ -175,6 +222,12 @@ fun SettingsScreen(vm: ChatViewModel) {
                     SoftButton(vm::removeApiKey) { Text("삭제") }
                 }
             }
+        }
+
+        Section("전용 API 키") {
+            Hint("Mythos·Cyber 모델은 제공사의 승인을 받은 조직만 쓸 수 있습니다. 승인된 키를 등록하면 모델 목록의 잠금이 풀리고, OpenRouter를 거치지 않고 제공사에 직접 연결합니다.")
+            Provider.entries.forEach { ProviderKeyForm(vm, it) }
+            Hint("요금은 제공사가 청구 · 사용액은 토큰 수와 목록 가격으로 계산한 추정치 · 오류 시 자동 모델 전환과 웹 검색 미지원")
         }
 
         Section("선불 크레딧") {

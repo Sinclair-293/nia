@@ -63,6 +63,7 @@ import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.priceLabel
 import com.nodus.app.logic.rouletteCandidates
 import com.nodus.app.logic.searchModels
+import com.nodus.app.net.Provider
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -241,7 +242,7 @@ fun ModelDropdown(
         Box(Modifier.size(width, if (phone) 320.dp else 480.dp)) {
             LazyColumn(state = list) {
                 val typed = query.trim()
-                if ('/' in typed && vm.catalog.none { it.id == typed && !it.restricted }) {
+                if ('/' in typed && vm.catalog.none { it.id == typed && vm.usable(it) }) {
                     item {
                         Text(
                             "'$typed' 직접 사용",
@@ -253,10 +254,10 @@ fun ModelDropdown(
                 }
                 if (query.isBlank() && recent.isNotEmpty()) {
                     item { GroupLabel("최근 사용") }
-                    items(recent, key = { "recent:${it.id}" }) { ModelRow(it, it.id == selected) { pick(it.id) } }
+                    items(recent, key = { "recent:${it.id}" }) { ModelRow(vm, it, it.id == selected) { pick(it.id) } }
                     item { GroupLabel("전체") }
                 }
-                items(results, key = { it.id }) { ModelRow(it, it.id == selected, showDate = vm.newestFirst) { pick(it.id) } }
+                items(results, key = { it.id }) { ModelRow(vm, it, it.id == selected, showDate = vm.newestFirst) { pick(it.id) } }
             }
         }
     }
@@ -275,8 +276,8 @@ private fun GroupLabel(text: String) =
     Text(text, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Palette.Highlight)
 
 @Composable
-private fun ModelRow(model: ModelInfo, selected: Boolean, showDate: Boolean = false, onClick: () -> Unit) {
-    val usable = model.chat && !model.restricted
+private fun ModelRow(vm: ChatViewModel, model: ModelInfo, selected: Boolean, showDate: Boolean = false, onClick: () -> Unit) {
+    val usable = vm.usable(model)
     Column(
         Modifier.fillMaxWidth().background(if (selected) Palette.Selected else Color.Transparent)
             .clickable(enabled = usable, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
@@ -296,9 +297,10 @@ private fun ModelRow(model: ModelInfo, selected: Boolean, showDate: Boolean = fa
         val date = if (showDate && model.created > 0) registeredOn(model) else null
         val detail = when {
             !model.chat -> listOf("채팅 불가 (${model.usage} 전용)")
-            model.restricted -> listOf("승인된 조직의 자체 키 필요")
+            !usable -> listOf("승인된 조직의 자체 키 필요" + if (Provider.of(model.id, true) != null) " · 설정에서 등록" else "")
             else -> listOfNotNull(
                 priceLabel(model),
+                "전용 키 사용".takeIf { model.restricted },
                 "변동 요금".takeIf { model.priceRules.isNotEmpty() },
             )
         }

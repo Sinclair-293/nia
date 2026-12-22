@@ -120,6 +120,9 @@ data class AppSettings(
     val dailyLimit: Double = 1.0,
     val totalLimit: Double = 10.0,
     val githubToken: String = "",
+    /** 승인받은 사용자가 제공사에 직접 연결할 때 쓰는 키 */
+    val anthropicKey: String = "",
+    val openAiKey: String = "",
     /** owner/repo */
     val githubRepo: String = "",
     val githubBranch: String = "main",

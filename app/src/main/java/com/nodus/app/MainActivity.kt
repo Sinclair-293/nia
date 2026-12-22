@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
+import com.nodus.app.logic.isOwnAuthority
 import com.nodus.app.ui.NodusApp
 import com.nodus.app.ui.NodusTheme
 
@@ -40,7 +41,7 @@ class MainActivity : ComponentActivity() {
             else -> return
         }
         // file:// 주소나 이 앱의 주소를 받으면 다른 앱이 이 앱의 내부 파일(API 키 등)을 첨부하게 만들 수 있다.
-        val safe = files.filter { it.scheme == ContentResolver.SCHEME_CONTENT && it.authority?.startsWith(packageName) != true }
+        val safe = files.filter { it.scheme == ContentResolver.SCHEME_CONTENT && !isOwnAuthority(it.authority, packageName) }
         vm.receiveShared(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty(), safe)
     }
 

@@ -179,35 +179,16 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
         .writeTimeout(120, TimeUnit.SECONDS)
         .build()
 
-    /** 수집을 취소하면 awaitClose가 HTTP 연결을 끊는다. */
-    fun stream(apiKey: String, body: JsonObject): Flow<StreamEvent> = callbackFlow {
-        val request = request(apiKey, "chat/completions")
-            .header("Accept", "text/event-stream")
-            .post(body.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-        val call = http.newCall(request)
-
-        /** 사용자가 중단해 연결을 끊었을 때 나는 오류는 통신 오류가 아니다. */
-        fun fail(e: IOException) {
-            if (isActive) close(e)
-        }
-        call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) = fail(e)
-
-            override fun onResponse(call: Call, response: Response) {
-                try {
-                    response.use { read(it) { event -> trySendBlocking(event).isSuccess } }
-                    close()
-                } catch (e: IOException) {
-                    fail(e)
-                } catch (e: RuntimeException) {
-                    // 예상과 다른 형식의 응답 때문에 앱이 종료되지 않게 한다.
-                    fail(IOException("응답을 해석할 수 없습니다.", e))
-                }
-            }
-        })
-        awaitClose { call.cancel() }
-    }
+    fun stream(apiKey: String, body: JsonObject): Flow<StreamEvent> = eventStream(
+        http,
+        request = {
+            request(apiKey, "chat/completions")
+                .header("Accept", "text/event-stream")
+                .post(body.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+        },
+        read = ::read,
+    )
 
     private fun read(response: Response, emit: (StreamEvent) -> Boolean) {
         if (!response.isSuccessful) throw apiError(response.code, response.body?.string().orEmpty())
@@ -323,28 +304,62 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
         return Request.Builder().url(url).bearer(apiKey)
     }
 
-    private fun apiError(code: Int, body: String): ApiException {
-        val error = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()?.let(::errorIn)
-        return ApiException(code, error?.message ?: body.take(200).ifBlank { "알 수 없는 오류" })
-    }
-
-    /** "error" 항목을 읽는다. 객체가 보통이지만 글자만 오기도 하고, code가 숫자가 아니면 0으로 둔다. */
-    private fun errorIn(json: JsonObject): ApiException? {
-        json.str("error")?.let { return ApiException(0, it) }
-        val error = json.obj("error") ?: return null
-        val message = error.str("message") ?: "알 수 없는 오류"
-        val detail = error.obj("metadata")?.str("raw")?.take(300)
-        return ApiException(error.int("code") ?: 0, if (detail == null) message else "$message ($detail)")
-    }
-
     private companion object {
         const val MAX_ERROR_BODY = 64 * 1024
     }
 }
 
+/** 요청을 보내고 [read]가 읽은 이벤트를 차례로 내보낸다. 수집을 취소하면 awaitClose가 HTTP 연결을 끊는다. */
+internal fun eventStream(
+    http: OkHttpClient,
+    request: () -> Request,
+    read: (Response, (StreamEvent) -> Boolean) -> Unit,
+): Flow<StreamEvent> = callbackFlow {
+    val call = http.newCall(request())
+
+    /** 사용자가 중단해 연결을 끊었을 때 나는 오류는 통신 오류가 아니다. */
+    fun fail(e: IOException) {
+        if (isActive) close(e)
+    }
+    call.enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) = fail(e)
+
+        override fun onResponse(call: Call, response: Response) {
+            try {
+                response.use { read(it) { event -> trySendBlocking(event).isSuccess } }
+                close()
+            } catch (e: IOException) {
+                fail(e)
+            } catch (e: RuntimeException) {
+                // 예상과 다른 형식의 응답 때문에 앱이 종료되지 않게 한다.
+                fail(IOException("응답을 해석할 수 없습니다.", e))
+            }
+        }
+    })
+    awaitClose { call.cancel() }
+}
+
+internal fun apiError(code: Int, body: String): ApiException {
+    val error = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()?.let(::errorIn)
+    return ApiException(code, error?.message ?: body.take(200).ifBlank { "알 수 없는 오류" })
+}
+
+/** "error" 항목을 읽는다. 객체가 보통이지만 글자만 오기도 하고, code가 숫자가 아니면 0으로 둔다. */
+internal fun errorIn(json: JsonObject): ApiException? {
+    json.str("error")?.let { return ApiException(0, it) }
+    val error = json.obj("error") ?: return null
+    val message = error.str("message") ?: "알 수 없는 오류"
+    val detail = error.obj("metadata")?.str("raw")?.take(300)
+    return ApiException(error.int("code") ?: 0, if (detail == null) message else "$message ($detail)")
+}
+
 /** 복사할 때 섞여 든 한글이나 보이지 않는 문자는 HTTP 헤더에 넣을 수 없어 OkHttp가 IllegalArgumentException을 던진다. */
-internal fun Request.Builder.bearer(token: String): Request.Builder {
+internal fun checkToken(token: String) {
     if (token.any { it !in '!'..'~' }) throw ApiException(401, "키에 쓸 수 없는 문자가 섞여 있습니다. 다시 복사하세요.")
+}
+
+internal fun Request.Builder.bearer(token: String): Request.Builder {
+    checkToken(token)
     return header("Authorization", "Bearer $token")
 }
 

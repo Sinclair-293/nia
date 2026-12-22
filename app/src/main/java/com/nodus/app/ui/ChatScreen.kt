@@ -138,7 +138,7 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
     val messages = session.messages
     if (messages.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-            if (vm.settings.apiKey.isBlank()) ApiKeyForm(vm)
+            if (vm.keyMissing) ApiKeyForm(vm)
             if (session.temporary) {
                 Text("임시 대화 · 저장되지 않으며 다른 대화로 이동하면 삭제됩니다.", fontSize = 13.sp, lineHeight = 20.sp, color = Palette.Muted)
             }

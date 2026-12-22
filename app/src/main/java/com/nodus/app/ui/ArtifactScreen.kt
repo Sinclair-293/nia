@@ -61,6 +61,7 @@ import com.nodus.app.logic.ArtifactPreview
 import com.nodus.app.logic.artifactFileName
 import com.nodus.app.logic.codeLines
 import com.nodus.app.logic.hasMachineCode
+import com.nodus.app.logic.sandboxOrigin
 import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -82,7 +83,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
     var reload by remember(state) { mutableIntStateOf(0) }
     var hideMachineCode by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    val runner = remember(state) { ConsoleRunner(context) }
+    val runner = remember(state) { ConsoleRunner(context, state.storageKey) }
     val copy = rememberCopy()
     val save = rememberSave()
     val focus = LocalFocusManager.current
@@ -144,7 +145,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                     ArtifactTab.VIEW -> CodeView(state, hideMachineCode) { hideMachineCode = it }
                     ArtifactTab.EDIT -> CodeEditor(state)
                     ArtifactTab.PREVIEW -> if (document != null) {
-                        key(reload, document) { WebPreview(document) }
+                        key(reload, document) { WebPreview(document, state.storageKey) }
                     } else {
                         Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                             Text(
@@ -231,7 +232,7 @@ private fun CodeView(state: ArtifactState, hideMachineCode: Boolean, onHideMachi
 }
 
 @Composable
-private fun WebPreview(document: String) {
+private fun WebPreview(document: String, storageKey: String) {
     val errors = remember { mutableStateListOf<String>() }
     var crashed by remember { mutableStateOf(false) }
 
@@ -248,6 +249,7 @@ private fun WebPreview(document: String) {
                         createSandbox(
                             context,
                             document,
+                            sandboxOrigin(storageKey),
                             onConsole = { message ->
                                 if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR && errors.size < 20) {
                                     errors += "${message.message()} (줄 ${message.lineNumber()})"

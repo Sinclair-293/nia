@@ -28,7 +28,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** 암호화해서 저장하는 값 */
-private data class Secrets(val apiKey: String = "", val githubToken: String = "")
+private data class Secrets(
+    val apiKey: String = "",
+    val githubToken: String = "",
+    val anthropicKey: String = "",
+    val openAiKey: String = "",
+)
 
 /** 설정, 메모리, 사용량을 앱 전용 SharedPreferences에 JSON으로 저장한다. API 키와 토큰은 암호화해 다른 파일에 둔다. */
 class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device()) {
@@ -46,21 +51,21 @@ class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device
     var settings: AppSettings
         get() {
             val saved = read("settings", AppSettings())
-            if (saved.apiKey.isNotEmpty() || saved.githubToken.isNotEmpty()) {
+            val secrets = saved.secrets()
+            if (secrets != Secrets()) {
                 // 1.11.2까지는 키를 평문으로 저장했다. 암호화한 값이 저장된 뒤에만 평문을 지운다.
                 // 실패하면 stored를 빈 채로 두어, 다음에 설정을 저장할 때 다시 시도하고 그래도 안 되면 알린다.
-                val secrets = Secrets(saved.apiKey, saved.githubToken)
                 if (seal(secrets)) {
                     stored = secrets
-                    prefs.edit(commit = true) { putString("settings", gson.toJson(saved.withoutSecrets())) }
+                    prefs.edit(commit = true) { putString("settings", gson.toJson(saved.with(Secrets()))) }
                 }
                 return saved
             }
             stored = unseal()
-            return saved.copy(apiKey = stored.apiKey, githubToken = stored.githubToken)
+            return saved.with(stored)
         }
         set(value) {
-            val secrets = Secrets(value.apiKey, value.githubToken)
+            val secrets = value.secrets()
             if (secrets != stored) {
                 stored = secrets
                 // 평문으로 대신 저장하지 않는다. 지금 값은 앱이 켜져 있는 동안만 쓴다.
@@ -69,10 +74,17 @@ class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device
                     problem = "기기의 보안 저장소를 쓸 수 없어 키를 저장하지 못했습니다. 앱을 다시 열면 키를 다시 입력해야 합니다."
                 }
             }
-            write("settings", value.withoutSecrets())
+            write("settings", value.with(Secrets()))
         }
 
-    private fun AppSettings.withoutSecrets() = copy(apiKey = "", githubToken = "")
+    private fun AppSettings.secrets() = Secrets(apiKey, githubToken, anthropicKey, openAiKey)
+
+    private fun AppSettings.with(secrets: Secrets) = copy(
+        apiKey = secrets.apiKey,
+        githubToken = secrets.githubToken,
+        anthropicKey = secrets.anthropicKey,
+        openAiKey = secrets.openAiKey,
+    )
 
     /** 다시 열어 확인한 뒤에만 저장한다. */
     private fun seal(secrets: Secrets): Boolean {

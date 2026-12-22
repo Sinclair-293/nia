@@ -2,6 +2,7 @@ package com.nodus.app.logic
 
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.security.MessageDigest
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
@@ -54,4 +55,14 @@ fun formatSize(bytes: Long): String = when {
     bytes < 1024 -> "${bytes}B"
     bytes < 1024 * 1024 -> String.format(Locale.US, "%.1fKB", bytes / 1024.0)
     else -> String.format(Locale.US, "%.1fMB", bytes / 1024.0 / 1024.0)
+}
+
+/** 시스템은 content 주소에서 '@' 앞의 사용자 번호를 떼고 제공자를 찾는다. "0@com.nodus.app.files"도 이 앱의 주소다. */
+fun isOwnAuthority(authority: String?, packageName: String): Boolean =
+    authority?.substringAfterLast('@')?.startsWith(packageName) == true
+
+/** 미리보기마다 저장 공간(localStorage 등)을 나누기 위한, 실제로 존재하지 않는 출처. 같은 [seed]는 늘 같은 출처를 받는다. */
+fun sandboxOrigin(seed: String): String {
+    val hash = MessageDigest.getInstance("SHA-256").digest(seed.toByteArray())
+    return "https://a" + hash.take(16).joinToString("") { "%02x".format(it) } + ".artifact.invalid/"
 }

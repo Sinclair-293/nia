@@ -19,6 +19,9 @@ class ArtifactState(val source: Segment.Code, link: RepoLink? = null) {
     var link by mutableStateOf(link)
         private set
     val fromRepo = link != null
+
+    /** 고치거나 푸시해도 바뀌지 않는 이름. 미리보기가 저장한 데이터를 다른 코드의 것과 나누는 데 쓴다. */
+    val storageKey: String = if (link != null) link.key else source.code
     var baseline by mutableStateOf(source.code)
         private set
 

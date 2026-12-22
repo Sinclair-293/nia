@@ -18,11 +18,14 @@ import android.webkit.WebViewRenderProcessClient
 /**
  * AI가 만들었거나 사용자가 고친 신뢰할 수 없는 코드를 실행하므로 앱 데이터에 닿을 통로를 두지 않는다:
  * addJavascriptInterface를 쓰지 않고, 파일/콘텐츠 접근을 끄고, 실제로 존재하지 않는 출처에서 실행한다.
+ *
+ * @param origin 출처가 같은 문서끼리는 저장한 데이터를 서로 읽을 수 있다. sandboxOrigin으로 나눈다.
  */
 @SuppressLint("SetJavaScriptEnabled")
 fun createSandbox(
     context: Context,
     document: String,
+    origin: String,
     onConsole: (ConsoleMessage) -> Unit,
     onLoaded: (WebView) -> Unit = {},
     onGone: () -> Unit,
@@ -73,7 +76,7 @@ fun createSandbox(
             strikes = 0
         }
     }
-    loadDataWithBaseURL("https://artifact.invalid/", document, "text/html", "utf-8", null)
+    loadDataWithBaseURL(origin, document, "text/html", "utf-8", null)
 }
 
 /** 시스템 WebView가 업데이트 중이거나 꺼져 있으면 생성자가 예외를 던진다. 그때는 빈 화면을 두고 onFail을 부른다. */

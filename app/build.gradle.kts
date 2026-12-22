@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -5,6 +6,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// 배포용 서명 키의 위치와 비밀번호. 커밋하지 않는다. 만드는 방법은 README에 있다.
+val releaseKey = rootProject.file("keystore.properties").takeIf { it.exists() }
+    ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
 
 android {
     namespace = "com.nodus.app"
@@ -14,8 +19,8 @@ android {
         applicationId = "com.nodus.app"
         minSdk = 34 // Galaxy S24+(출시 Android 14)와 Galaxy Tab S11(출시 Android 16)만 대상으로 한다.
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.13.1"
+        versionCode = 23
+        versionName = "1.14.0"
 
         // 두 기기 모두 64비트 ARM이다. ML Kit의 다른 CPU용 라이브러리(약 30MB)를 뺀다.
         ndk { abiFilters += "arm64-v8a" }
@@ -26,11 +31,18 @@ android {
         getByName("debug") {
             rootProject.file("nia.keystore").takeIf { it.exists() }?.let { storeFile = it }
         }
+        if (releaseKey != null) create("release") {
+            storeFile = rootProject.file(releaseKey.getProperty("storeFile"))
+            storePassword = releaseKey.getProperty("storePassword")
+            keyAlias = releaseKey.getProperty("keyAlias")
+            keyPassword = releaseKey.getProperty("keyPassword")
+        }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            // 디버그 키는 비밀번호가 공개돼 있어 개인용으로만 쓴다. 배포하려면 keystore.properties를 만든다.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             // Gson이 리플렉션으로 필드 이름을 읽으므로 난독화/축소를 끈다.
             isMinifyEnabled = false
         }

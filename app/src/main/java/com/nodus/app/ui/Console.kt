@@ -35,13 +35,14 @@ import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.nodus.app.ArtifactState
 import com.nodus.app.logic.consoleRuntime
+import com.nodus.app.logic.sandboxOrigin
 import com.nodus.app.net.int
 import com.nodus.app.net.str
 
 data class ConsoleLine(val text: String, val isError: Boolean)
 
 /** assets/console.html을 띄운 보이지 않는 WebView에 코드를 넘기고 출력을 받는다. */
-class ConsoleRunner(context: Context) {
+class ConsoleRunner(context: Context, private val storageKey: String) {
     private val page = context.assets.open("console.html").use { it.readBytes().toString(Charsets.UTF_8) }
     private val gson = Gson()
     private var webView: WebView? = null
@@ -92,6 +93,7 @@ class ConsoleRunner(context: Context) {
         createSandbox(
             context,
             page,
+            sandboxOrigin("console:$storageKey"),
             onConsole = { receive(it.message()) },
             onLoaded = { view ->
                 loaded = true
