@@ -57,14 +57,17 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
+import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.formatSize
 import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.rate
+import com.nodus.app.logic.searchMode
 import kotlinx.coroutines.launch
 
 @Composable
@@ -140,10 +143,7 @@ private fun ToolRow(vm: ChatViewModel) {
         SmallIcon(Icons.Rounded.AttachFile, "파일 첨부", enabled = !vm.preparing) { picker.launch("*/*") }
         ScanButton(vm)
         VoiceButton(vm)
-        val web = vm.settings.webSearch
-        SmallIcon(Icons.Rounded.TravelExplore, if (web) "웹 검색 켜짐" else "웹 검색 꺼짐", if (web) Palette.Highlight else Palette.Muted) {
-            vm.updateSettings { it.copy(webSearch = !it.webSearch) }
-        }
+        SearchButton(vm)
         // 폰에서는 버튼 옆에 다 들어가지 않아 입력창 위에 따로 보여 준다.
         if (LocalLayout.current == Layout.PHONE) Spacer(Modifier.weight(1f)) else Estimate(vm, Modifier.weight(1f).padding(horizontal = 12.dp))
         if (!vm.busy) {
@@ -159,7 +159,7 @@ private fun ToolRow(vm: ChatViewModel) {
 private fun Estimate(vm: ChatViewModel, modifier: Modifier) {
     val tokens = vm.requestTokens
     val price = vm.primaryInfo?.rate(tokens)?.let { " · ${formatUsd(it.first * tokens)}" }.orEmpty()
-    val missing = listOfNotNull("PDF".takeIf { vm.hasPdf }, "검색".takeIf { vm.settings.webSearch })
+    val missing = listOfNotNull("PDF".takeIf { vm.hasPdf }, "검색".takeIf { vm.settings.searchMode != SearchMode.OFF })
     Meta(
         when {
             vm.compressing -> "압축 중"
@@ -207,6 +207,43 @@ private fun ScanButton(vm: ChatViewModel) {
                 { start { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                 Modifier.height(48.dp),
             )
+        }
+    }
+}
+
+/** 자동과 항상은 비용이 달라, 아이콘 아래에 지금 상태를 적는다. */
+@Composable
+private fun SearchButton(vm: ChatViewModel) {
+    val mode = vm.settings.searchMode
+    val on = mode != SearchMode.OFF
+    var open by remember { mutableStateOf(false) }
+    Box {
+        SmallIcon(Icons.Rounded.TravelExplore, "웹 검색 ${mode.label}", if (on) Palette.Highlight else Palette.Muted) { open = true }
+        if (on) {
+            Text(
+                mode.label,
+                Modifier.align(Alignment.BottomCenter).clearAndSetSemantics {},
+                fontSize = 9.sp,
+                lineHeight = 10.sp,
+                color = Palette.Highlight,
+            )
+        }
+        Menu(open, { open = false }) {
+            SearchMode.entries.forEach { item ->
+                DropdownMenuItem(
+                    {
+                        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("웹 검색 ${item.label}", fontSize = 14.sp)
+                            Text(item.description, fontSize = 12.sp, lineHeight = 16.sp, color = Palette.Muted)
+                        }
+                    },
+                    {
+                        open = false
+                        vm.updateSettings { it.copy(webSearch = item.name) }
+                    },
+                    Modifier.background(if (item == mode) Palette.Selected else Color.Transparent),
+                )
+            }
         }
     }
 }

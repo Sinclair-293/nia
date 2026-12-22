@@ -115,7 +115,8 @@ data class AppSettings(
     val mode: String = PresetMode.PWN.name,
     /** 모드 이름 -> 사용자가 고친 기본 프롬프트 */
     val promptOverrides: Map<String, String> = emptyMap(),
-    val webSearch: Boolean = false,
+    /** SearchMode 이름 */
+    val webSearch: String = "OFF",
     val strictMode: Boolean = false,
     val researchFraming: Boolean = false,
     val pdfEngine: String = PdfEngine.AUTO.name,
@@ -187,6 +188,8 @@ data class ModelInfo(
     val cacheWritePrice: Double? = null,
     /** 그림·음성·영상을 만드는 모델. 앱이 결과를 보여 줄 수 없어 목록에서 뺀다. */
     val media: Boolean = false,
+    /** 도구 호출을 지원하는지. 모르면 지원하지 않는 것으로 본다. */
+    val tools: Boolean = false,
 )
 
 /** efforts가 비어 있으면 강도를 고를 수 없는 모델이다. mandatory면 추론을 끌 수 없다. */

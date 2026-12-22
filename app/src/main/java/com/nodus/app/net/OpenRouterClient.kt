@@ -5,7 +5,6 @@ import com.google.gson.JsonParser
 import com.nodus.app.data.Citation
 import com.nodus.app.data.ModelInfo
 import com.nodus.app.logic.cost
-import com.nodus.app.ui.Meta
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -83,7 +82,8 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
                 throw errorIn(choice) ?: ApiException(0, "모델 제공사에서 오류가 발생했습니다.")
             }
             choice?.str("finish_reason")?.let {
-                finished = true
+                // 모델이 검색을 요청했다는 뜻일 뿐이고 답변은 그 뒤에 온다.
+                finished = it != TOOL_CALLS
                 if (!emit(StreamEvent.Finish(it))) return
             }
             chunk.obj("usage")?.let {

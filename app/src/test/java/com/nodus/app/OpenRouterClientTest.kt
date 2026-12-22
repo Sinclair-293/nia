@@ -11,6 +11,7 @@ import com.nodus.app.logic.appliedOption
 import com.nodus.app.logic.reasoningFor
 import com.nodus.app.logic.reasoningLabel
 import com.nodus.app.logic.reasoningOptions
+import com.nodus.app.logic.SearchMode
 import com.nodus.app.net.ApiException
 import com.nodus.app.net.Balance
 import com.nodus.app.net.ChatRequest
@@ -103,6 +104,17 @@ class OpenRouterClientTest {
         fail().let { assertFalse(it is ApiException); assertFalse("끊겼" in it.message.orEmpty()) }
     }
 
+    /** 검색하겠다는 신호만 받고 끊긴 답변을 완성된 답변으로 보면 안 된다. */
+    @Test
+    fun toolCallIsNotTheEnd() {
+        val call = """{"id":"g","choices":[{"delta":{"content":"x"},"finish_reason":"tool_calls"}]}"""
+        server.enqueue(sse(call))
+        assertThrows(IOException::class.java) { runBlocking { client.stream("K", body).toList() } }
+        server.enqueue(sse(call, """{"id":"g","choices":[{"delta":{"content":"y"},"finish_reason":"stop"}]}"""))
+        val events = runBlocking { client.stream("K", body).toList() }
+        assertEquals("xy", events.filterIsInstance<StreamEvent.Text>().joinToString("") { it.delta })
+    }
+
     @Test
     fun stopsPromptlyWhenCollectorStops() = runBlocking {
         val chunk = """{"id":"g","choices":[{"delta":{"content":"x"}}]}"""
@@ -129,7 +141,7 @@ class OpenRouterClientTest {
 
     @Test
     fun buildsRequestBody() {
-        val s = AppSettings(webSearch = true, strictMode = true, maxTokens = 7)
+        val s = AppSettings(webSearch = SearchMode.ALWAYS.name, strictMode = true, maxTokens = 7)
         val history = listOf(ChatMessage(content = "q"), ChatMessage(role = Role.NOTICE, content = "n"))
         val json = ChatRequest.build(s, "a/b", "c/d:online", "sys", history, null)
         assertEquals("""["a/b:online","c/d:online"]""", json.get("models").toString())

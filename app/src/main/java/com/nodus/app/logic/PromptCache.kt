@@ -26,9 +26,9 @@ object PromptCache {
     /** 저장할 때 입력 가격에 곱해지는 값 */
     const val WRITE_FACTOR = 1.25
 
-    /** 캐시 표시를 넣을 수 있는 요청인지. 웹 검색은 요청마다 다른 결과가 끼어들어 저장해도 다시 읽지 못한다. */
+    /** 캐시 표시를 넣을 수 있는 요청인지. 질문마다 검색하면 요청마다 다른 결과가 끼어들어 저장해도 다시 읽지 못한다. */
     fun supports(settings: AppSettings, model: String): Boolean =
-        CachePolicy.of(settings.promptCache) != CachePolicy.OFF && !settings.webSearch &&
+        CachePolicy.of(settings.promptCache) != CachePolicy.OFF && settings.searchMode != SearchMode.ALWAYS &&
             model.trim().removePrefix("~").startsWith("anthropic/")
 
     /**

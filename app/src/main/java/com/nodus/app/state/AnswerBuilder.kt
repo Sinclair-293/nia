@@ -7,6 +7,7 @@ import com.nodus.app.logic.FollowUp
 import com.nodus.app.logic.cost
 import com.nodus.app.logic.estimateTokens
 import com.nodus.app.net.StreamEvent
+import com.nodus.app.net.TOOL_CALLS
 
 private fun total(a: Double?, b: Double?): Double? = if (a == null) b else a + (b ?: 0.0)
 
@@ -63,6 +64,11 @@ internal class AnswerBuilder(model: String, private val base: ChatMessage?) {
             is StreamEvent.Text -> {
                 markTime()
                 if (firstTextAt == 0L) firstTextAt = lastDeltaAt
+                // 검색하기 전에 쓴 말과 검색한 뒤의 답변이 한 줄로 붙지 않게 한다.
+                if (finish == TOOL_CALLS) {
+                    finish = null
+                    if (body.isNotBlank()) body.append("\n\n")
+                }
                 body.append(event.delta)
             }
             is StreamEvent.Reasoning -> {

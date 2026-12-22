@@ -49,6 +49,7 @@ fun parseModels(json: String): List<ModelInfo> {
             usage = if (chat || media) "" else endpoints.first().substringAfter("/v1/"),
             sampling = m.get("supported_parameters") == null ||
                 m.items("supported_parameters").any { it.isJsonPrimitive && it.asString == "temperature" },
+            tools = m.items("supported_parameters").any { it.isJsonPrimitive && it.asString == "tools" },
             restricted = needsApproval(m.str("description").orEmpty()),
             expires = m.str("expiration_date").orEmpty().take(10),
             created = m.dbl("created")?.toLong() ?: 0,

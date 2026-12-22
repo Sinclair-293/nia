@@ -78,6 +78,7 @@ class TextScanner(private val context: Context) {
         }
 
     private suspend fun recognize(bitmap: Bitmap, model: TextRecognizerOptionsInterface): List<OcrLine> {
+        OfflineMlKit.start(context)
         val recognizer = TextRecognition.getClient(model)
         return try {
             val text = suspendCancellableCoroutine<Text> { continuation ->

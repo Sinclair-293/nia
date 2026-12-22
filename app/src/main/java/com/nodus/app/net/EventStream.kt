@@ -1,8 +1,6 @@
 package com.nodus.app.net
 
 import com.nodus.app.data.Citation
-import com.nodus.app.logic.cost
-import com.nodus.app.ui.Meta
 import java.io.IOException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
@@ -14,6 +12,9 @@ import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+
+/** 모델이 도구를 쓰려고 멈췄다는 종료 사유. 서버가 도구를 실행하고 이어서 답한다. */
+const val TOOL_CALLS = "tool_calls"
 
 sealed interface StreamEvent {
     /** 생성 ID와 실제로 응답한 모델. */

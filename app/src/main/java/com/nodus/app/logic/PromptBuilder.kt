@@ -45,6 +45,7 @@ object PromptBuilder {
                 add("[답변 형식 규칙]\n" + rules.joinToString("\n") { "- $it" })
             }
         }
+        WebSearch.rule(settings.searchMode)?.let { add("[웹 검색]\n$it") }
         if (settings.strictMode) add("[엄격한 사실 검증]\n$STRICT_RULE")
     }.joinToString("\n\n")
 }

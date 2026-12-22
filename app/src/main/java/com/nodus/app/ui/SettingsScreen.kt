@@ -25,6 +25,7 @@ fun SettingsScreen(vm: ChatViewModel) {
         ReasoningSection(vm)
         CachingSection(vm)
         LimitsSection(vm)
+        WebSearchSection(vm)
         AnswerQualitySection(vm)
         PdfSection(vm)
         SoftButton({ vm.screen = Screen.MEMORY }, Modifier.fillMaxWidth()) { Text("메모리·맞춤 설정") }

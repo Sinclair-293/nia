@@ -22,12 +22,15 @@ import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.logic.CachePolicy
 import com.nodus.app.logic.ReasoningEffort
+import com.nodus.app.logic.SearchMode
+import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.appliedOption
 import com.nodus.app.logic.find
 import com.nodus.app.logic.priceLabel
 import com.nodus.app.logic.priceRuleLabel
 import com.nodus.app.logic.reasoningLabel
 import com.nodus.app.logic.reasoningOptions
+import com.nodus.app.logic.searchMode
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -88,7 +91,30 @@ fun CachingSection(vm: ChatViewModel) {
                 CachePolicy.ALWAYS -> "질문할 때마다 저장합니다. 5분 안에 다시 묻지 않으면 저장 요금만큼 더 비쌉니다."
             },
         )
-        Hint("Claude 모델에 적용 · 저장할 때 입력 요금 1.25배, 다시 읽을 때 0.1배 이하 · 웹 검색 중에는 쓰지 않음 · 다른 모델은 제공사가 정한 방식을 따름")
+        Hint("Claude 모델에 적용 · 저장할 때 입력 요금 1.25배, 다시 읽을 때 0.1배 이하 · 웹 검색이 '항상'이면 쓰지 않음 · 다른 모델은 제공사가 정한 방식을 따름")
+    }
+}
+
+@Composable
+fun WebSearchSection(vm: ChatViewModel) {
+    val mode = vm.settings.searchMode
+    Section("웹 검색") {
+        Choices {
+            SearchMode.entries.forEach { item ->
+                Choice(mode == item, { vm.updateSettings { it.copy(webSearch = item.name) } }, item.label)
+            }
+        }
+        Hint(
+            when (mode) {
+                SearchMode.OFF -> "모델이 학습한 내용으로만 답합니다."
+                SearchMode.AUTO -> "모델이 필요하다고 판단할 때만 질문당 최대 ${WebSearch.MAX_SEARCHES}번 검색합니다. 모델이 안다고 여기면 검색하지 않을 수 있습니다."
+                SearchMode.ALWAYS -> "질문할 때마다 1번 검색합니다. 최신 정보가 꼭 필요할 때 고르세요."
+            },
+        )
+        if (mode == SearchMode.AUTO && !vm.searchesByTool) {
+            Hint("지금 고른 주력·예비 모델 중에 도구를 지원하지 않는 모델이 있어 '항상'처럼 질문마다 검색합니다.")
+        }
+        Hint("검색 비용은 별도이며, 읽은 검색 결과만큼 입력 요금이 늘어납니다. 검색어는 검색 회사에도 전달됩니다.")
     }
 }
 
@@ -107,11 +133,6 @@ fun AnswerQualitySection(vm: ChatViewModel) {
             "보안 교육·방어 학습 목적임을 시스템 프롬프트에 명시",
             s.researchFraming,
         ) { v -> vm.updateSettings { it.copy(researchFraming = v) } }
-        Toggle(
-            "웹 검색",
-            "최신 정보를 검색해 답변 · 검색 비용 별도",
-            s.webSearch,
-        ) { v -> vm.updateSettings { it.copy(webSearch = v) } }
         Row {
             Text("Temperature", Modifier.weight(1f), fontWeight = FontWeight.Medium)
             Text(if (s.strictMode) "0.05 (엄격 모드)" else String.format(Locale.US, "%.2f", s.temperature), fontFamily = JetBrainsMono, fontSize = 14.sp)

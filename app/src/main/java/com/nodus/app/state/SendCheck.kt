@@ -7,11 +7,13 @@ import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.Role
 import com.nodus.app.logic.FollowUp
 import com.nodus.app.logic.PromptCache
+import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.find
 import com.nodus.app.logic.formatSize
 import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.rate
+import com.nodus.app.logic.searchMode
 
 private const val MAX_REQUEST_ATTACHMENT_BYTES = 20L * 1024 * 1024
 
@@ -43,7 +45,7 @@ class SendCheck(
             model.isBlank() -> Alert("모델을 먼저 선택하세요.", AlertAction.SETTINGS)
             catalog.find(model)?.media == true ->
                 Alert("$model 모델은 그림·음성·영상을 만드는 모델이라 지원하지 않습니다. 다른 모델을 선택하세요.", AlertAction.SETTINGS)
-            direct != null && config.settings.webSearch ->
+            direct != null && config.settings.searchMode != SearchMode.OFF ->
                 Alert("${direct.label}에 직접 연결하는 모델은 웹 검색을 지원하지 않습니다. 웹 검색을 끄고 다시 보내세요.")
             else -> null
         }

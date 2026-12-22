@@ -9,17 +9,23 @@ import com.nodus.app.data.PdfEngine
 import com.nodus.app.data.Role
 import com.nodus.app.logic.Compression
 import com.nodus.app.logic.ReasoningChoice
+import com.nodus.app.logic.SearchMode
+import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.fenced
+import com.nodus.app.logic.searchMode
 import java.util.Base64
 
 object ChatRequest {
     const val STRICT_TEMPERATURE = 0.05
     const val STRICT_TOP_P = 0.3
 
+    /** 질문마다 한 번 검색하는 방식. 도구를 지원하지 않는 모델도 쓸 수 있다. */
     fun online(model: String): String = if (model.endsWith(":online")) model else "$model:online"
 
     /**
      * fallback이 있으면 `models` 배열 라우팅을, 없으면 단일 `model`을 쓴다.
+     * @param searchTool 검색할지 모델이 정하게 한다. 아니면 웹 검색이 켜져 있을 때 질문마다 검색한다.
+     * @param budget 쓸 수 있는 금액. 모르면 null
      * @param cacheSession 이전 대화를 캐시에 저장하려면 대화의 ID. 같은 ID의 요청은 캐시가 있는 같은 제공사로 간다.
      */
     fun build(
@@ -33,10 +39,12 @@ object ChatRequest {
         reasoning: ReasoningChoice = ReasoningChoice.Default,
         vision: Boolean = true,
         cacheSession: String? = null,
+        searchTool: Boolean = false,
+        budget: Double? = null,
         readFile: (Attachment) -> ByteArray? = { null },
     ): JsonObject {
         val slugs = listOfNotNull(model, fallback).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-            .map { if (settings.webSearch) online(it) else it }
+            .map { if (settings.searchMode != SearchMode.OFF && !searchTool) online(it) else it }
         return JsonObject().apply {
             if (slugs.size > 1) {
                 add("models", JsonArray().apply { slugs.forEach { add(it) } })
@@ -64,6 +72,7 @@ object ChatRequest {
                 add("cache_control", JsonObject().apply { addProperty("type", "ephemeral") })
                 addProperty("session_id", cacheSession)
             }
+            if (searchTool) addSearchTool(budget)
             val engine = PdfEngine.of(settings.pdfEngine).slug
             if (engine.isNotEmpty() && history.any { m -> m.attachments.any { it.isPdf } }) {
                 add("plugins", JsonArray().apply {
@@ -74,6 +83,30 @@ object ChatRequest {
                 })
             }
         }
+    }
+
+    private fun JsonObject.addSearchTool(budget: Double?) {
+        add("tools", JsonArray().apply {
+            add(JsonObject().apply {
+                addProperty("type", "openrouter:web_search")
+                add("parameters", JsonObject().apply {
+                    // 정하지 않으면 모델 제공사의 검색을 쓰기도 하는데, 그중에는 아래 한도를 무시하는 곳이 있다.
+                    addProperty("engine", "exa")
+                    addProperty("max_uses", WebSearch.MAX_SEARCHES)
+                    addProperty("max_total_results", WebSearch.MAX_RESULTS)
+                })
+            })
+        })
+        add("stop_server_tools_when", JsonArray().apply {
+            add(JsonObject().apply {
+                addProperty("type", "step_count_is")
+                addProperty("step_count", WebSearch.MAX_STEPS)
+            })
+            if (budget != null) add(JsonObject().apply {
+                addProperty("type", "max_cost")
+                addProperty("max_cost_in_dollars", budget * WebSearch.BUDGET_SHARE)
+            })
+        })
     }
 
     fun compress(model: String, text: String, maxTokens: Int): JsonObject = JsonObject().apply {

@@ -24,7 +24,7 @@ class PromptCacheTest {
     private val claude = "anthropic/claude-opus-5.6"
     private val now = 10_000_000L
     private fun answer(ago: Long, model: String = claude) = ChatMessage(role = Role.ASSISTANT, model = model, createdAt = now - ago)
-    private fun use(policy: String, vararg earlier: ChatMessage, model: String = claude, web: Boolean = false) =
+    private fun use(policy: String, vararg earlier: ChatMessage, model: String = claude, web: String = "OFF") =
         PromptCache.use(AppSettings(promptCache = policy, webSearch = web), model, earlier.toList(), now)
 
     @Test
@@ -43,7 +43,8 @@ class PromptCacheTest {
         assertTrue(use("ALWAYS"))
         assertFalse(use("OFF", answer(1000)))
         assertTrue("모르는 값은 자동", use("?", answer(1000)))
-        assertFalse(use("ALWAYS", web = true))
+        assertFalse("검색 결과가 매번 달라짐", use("ALWAYS", web = "ALWAYS"))
+        assertTrue("검색을 모델이 정하면 앞부분이 그대로임", use("ALWAYS", web = "AUTO"))
         assertFalse(use("ALWAYS", model = "openai/gpt-4o"))
     }
 

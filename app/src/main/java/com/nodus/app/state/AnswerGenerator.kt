@@ -12,10 +12,12 @@ import com.nodus.app.logic.PromptCache
 import com.nodus.app.logic.ReasoningChoice
 import com.nodus.app.logic.ReasoningEffort
 import com.nodus.app.logic.RefusalDetector
+import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.find
 import com.nodus.app.logic.reasoningFor
 import com.nodus.app.logic.sameModel
+import com.nodus.app.logic.searchMode
 import com.nodus.app.net.ApiException
 import com.nodus.app.net.ChatRequest
 import com.nodus.app.net.DirectClient
@@ -48,11 +50,16 @@ private data class Options(
     val caching: Boolean,
     val summary: Boolean,
     val reasoning: ReasoningChoice,
+    /** 검색할지를 모델에게 맡긴다. 빼면 질문마다 한 번 검색한다. */
+    val searchTool: Boolean,
 ) {
     /** 거부당한 항목만 뺀다. 그런 항목 때문에 난 오류가 아니면 null이다. */
     fun without(e: ApiException): Options? {
-        fun rejected(names: String) = e.code == 400 && Regex(names, RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())
+        fun rejected(names: String, vararg codes: Int = intArrayOf(400)) =
+            e.code in codes && Regex(names, RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())
         return when {
+            // 도구를 지원하는 제공사가 지금 없으면 404가 난다.
+            searchTool && rejected("\\btools?\\b|tool_|server_tools|web_search", 400, 404) -> copy(searchTool = false, caching = false)
             // 일부 모델은 temperature/top_p나 둘의 동시 지정을 거부한다.
             sampling && rejected("temperature|top_p|sampling") -> copy(sampling = false)
             caching && rejected("cache_control|session_id") -> copy(caching = false)
@@ -134,13 +141,25 @@ class AnswerGenerator(
         private val info = catalog.find(model)
         private val system = PromptBuilder.build(settings, config.personalization)
         private val history = chats.messages(sessionId) + turn.extra
+
+        /**
+         * 서버가 이미지를 못 읽는 예비 모델로 넘기면 오류가 나므로 그런 모델은 목록에서 뺀다.
+         * 제공사에 직접 연결하는 모델은 OpenRouter의 자동 전환과 함께 쓸 수 없다.
+         */
+        private val routed = fallback?.takeIf {
+            val images = history.any { m -> m.attachments.any { it.isImage } }
+            direct == null && catalog.directProvider(it, settings) == null && (!images || catalog.readsImages(it))
+        }
         private val answer = AnswerBuilder(model, turn.base)
         private var lastFlush = 0L
         private var lastSave = System.currentTimeMillis()
 
         suspend fun run(): Outcome {
+            val searching = settings.searchMode != SearchMode.OFF
+            val searchTool = settings.searchMode == SearchMode.AUTO && direct == null && catalog.canSearchByTool(listOfNotNull(model, routed))
             var options = Options(
-                caching = PromptCache.use(settings, model, history + turn.previous + listOfNotNull(turn.base), System.currentTimeMillis()),
+                searchTool = searchTool,
+                caching = (!searching || searchTool) && PromptCache.use(settings, model, history + turn.previous + listOfNotNull(turn.base), System.currentTimeMillis()),
                 summary = direct != null,
                 reasoning = reasoningFor(info, ReasoningEffort.of(settings.reasoningEffort)),
             )
@@ -193,12 +212,6 @@ class AnswerGenerator(
         }
 
         private fun requestBody(options: Options): JsonObject {
-            val images = history.any { m -> m.attachments.any { it.isImage } }
-            // 서버가 이미지를 못 읽는 예비 모델로 넘기면 오류가 나므로 그런 모델은 목록에서 뺀다.
-            // 제공사에 직접 연결하는 모델은 OpenRouter의 자동 전환과 함께 쓸 수 없다.
-            val routed = fallback?.takeIf {
-                direct == null && catalog.directProvider(it, settings) == null && (!images || catalog.readsImages(it))
-            }
             val request = ChatRequest.build(
                 settings = settings,
                 model = model,
@@ -210,6 +223,8 @@ class AnswerGenerator(
                 reasoning = options.reasoning,
                 vision = catalog.readsImages(model),
                 cacheSession = sessionId.takeIf { options.caching },
+                searchTool = options.searchTool,
+                budget = spending.available,
                 readFile = files::read,
             )
             return if (direct == null) request else DirectRequest.from(direct, request, options.summary)
@@ -247,7 +262,7 @@ class AnswerGenerator(
                 }
             }
             // 검색 결과와 PDF는 앱이 셀 수 없으므로 그런 요청으로는 보정하지 않는다.
-            val countable = !settings.webSearch && history.none { m -> m.attachments.any { it.isPdf || it.isImage } }
+            val countable = settings.searchMode == SearchMode.OFF && history.none { m -> m.attachments.any { it.isPdf || it.isImage } }
             val actual = answer.promptTokens
             if (actual != null && countable && sameModel(answer.served, model)) tokens.learn(model, system, history, actual)
         }

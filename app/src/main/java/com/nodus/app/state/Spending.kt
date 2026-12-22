@@ -40,6 +40,9 @@ class Spending(
     /** 한도까지 남은 금액. 한도가 없으면 null이다. */
     val limitLeft: Double? get() = Budget.remaining(config.settings, usage, today())
 
+    /** 지금 OpenRouter 요청에 쓸 수 있는 금액. 잔액과 한도를 모두 모르면 null이다. */
+    val available: Double? get() = listOfNotNull(balance?.remaining, limitLeft).minOrNull()?.coerceAtLeast(0.0)
+
     /** 도달한 한도 금액. 아직이면 null이다. */
     val reachedLimit: Double? get() = Budget.reachedLimit(config.settings, usage, today())
 
