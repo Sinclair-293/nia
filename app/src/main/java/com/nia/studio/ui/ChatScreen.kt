@@ -262,7 +262,7 @@ private fun AssistantMessage(
 ) {
     val segments = remember(message.content) { parseSegments(message.content) }
     val copy = rememberCopy()
-    Surface(Modifier.fillMaxWidth(), color = Palette.Surface, contentColor = Palette.Text) {
+    Surface(Modifier.fillMaxWidth(), color = Palette.Background, contentColor = Palette.Text) {
         Column(Modifier.padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val inset = Modifier.padding(horizontal = 6.dp)
             Text(message.model, inset, fontSize = 11.sp, lineHeight = 13.sp, color = Palette.Muted)

@@ -81,7 +81,7 @@ object ArtifactPreview {
         val import = if (threeImport.containsMatchIn(code)) "" else "import * as THREE from 'three';\n"
         val safe = closingScript.replace(code) { "<\\/" + it.groupValues[1] }
         return """<!DOCTYPE html><html><head><meta charset="utf-8">$VIEWPORT
-<style>html,body{margin:0;height:100%;background:#1a1b1d;color:#f0f1f2}canvas{display:block}</style>
+<style>html,body{margin:0;height:100%;background:#000;color:#f0f1f2}canvas{display:block}</style>
 <script type="importmap">{"imports":{"three":"$THREE/build/three.module.js","three/addons/":"$THREE/examples/jsm/"}}</script>
 </head><body><script type="module">
 $import$safe

@@ -24,24 +24,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nia.studio.R
 
-/** 중립 회색 배경과 진한 초록 강조 */
+/** OLED용 순수 검은색 배경과 진한 초록 강조 */
 object Palette {
-    val Background = Color(0xFF1A1B1D)
-    val Surface = Color(0xFF242528)
-    val Raised = Color(0xFF303236)
+    val Background = Color(0xFF000000)
+    val Surface = Color(0xFF121315)
+    val Raised = Color(0xFF222427)
     /** 말풍선과 주요 버튼의 바탕. 어두워서 글자색으로는 쓰지 않는다. */
     val Accent = Color(0xFF15803D)
     val OnAccent = Color.White
-    val Code = Color(0xFF101112)
-    val Border = Color(0xFF43474C)
+    val Code = Color(0xFF000000)
+    val Border = Color(0xFF3A3D42)
     val Text = Color(0xFFF0F1F2)
     val Muted = Color(0xFFB4B8BD)
 
     /** 누를 수 없는 아이콘 전용. 글자에는 쓰지 않는다. */
     val Disabled = Color(0xFF757A80)
-    /** 링크, 제목, 글자 버튼. Accent를 회색 배경에서 읽히는 밝기로 올린 색 */
+    /** 링크, 제목, 글자 버튼. Accent를 검은 배경에서 읽히는 밝기로 올린 색 */
     val Highlight = Color(0xFF3DB46A)
-    val Selected = Color(0xFF1D4A30)
+    val Selected = Color(0xFF173F28)
     val Error = Color(0xFFFF8A80)
 
     val Keyword = Color(0xFFFF7B72)

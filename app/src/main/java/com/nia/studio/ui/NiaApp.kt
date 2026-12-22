@@ -117,7 +117,7 @@ fun NiaApp(vm: ChatViewModel) {
         ) {
             Row(Modifier.fillMaxSize().padding(end = if (wide && artifact != null) pane else 0.dp)) {
                 if (wide && sidebar && artifact == null) {
-                    Surface(Modifier.width(280.dp).fillMaxHeight(), color = Palette.Surface) {
+                    Surface(Modifier.width(280.dp).fillMaxHeight(), color = Palette.Background) {
                         Box(Modifier.systemBarsPadding()) { HistoryDrawer(vm, close = {}) }
                     }
                     VerticalDivider()
