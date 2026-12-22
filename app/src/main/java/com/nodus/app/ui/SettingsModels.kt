@@ -26,6 +26,7 @@ import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.appliedOption
 import com.nodus.app.logic.find
+import com.nodus.app.logic.isFree
 import com.nodus.app.logic.priceLabel
 import com.nodus.app.logic.priceRuleLabel
 import com.nodus.app.logic.reasoningLabel
@@ -51,6 +52,13 @@ fun ModelsSection(vm: ChatViewModel) {
             s.autoFallback,
         ) { v -> vm.updateSettings { it.copy(autoFallback = v) } }
         if (s.autoFallback) ModelRow(vm, tr("예비 모델", "Fallback model"), s.fallbackModel) { vm.selectModel(it, asFallback = true) }
+        if (s.autoFallback && vm.primaryInfo?.isFree == true && vm.fallbacks.isNotEmpty()) {
+            val names = vm.fallbacks.joinToString(", ") { it.substringAfter('/') }
+            Hint(tr(
+                "주력 모델이 무료라서 요금이 나오지 않게 무료 모델로만 전환합니다: $names",
+                "The primary model is free, so it switches only to free models and nothing is charged: $names",
+            ))
+        }
         ModelRow(vm, tr("에스컬레이션 모델", "Escalation model"), s.escalationModel) { id -> vm.updateSettings { it.copy(escalationModel = id) } }
         Hint(tr(
             "답변 아래 위쪽 화살표를 누르면 에스컬레이션 모델이 질문과 이전 답변을 함께 받아 검토하고 다시 답합니다. 이때는 추론 강도를 '높음' 이상으로, 최대 응답 토큰을 두 배로 올립니다.",
@@ -72,9 +80,7 @@ fun ReasoningSection(vm: ChatViewModel) {
             }
         }
         Hint(tr("주력 모델: ", "Primary model: ") + reasoningLabel(vm.primaryInfo, effort))
-        if (s.autoFallback && s.fallbackModel.isNotBlank()) {
-            Hint(tr("예비 모델: ", "Fallback model: ") + reasoningLabel(vm.catalog.find(s.fallbackModel), effort))
-        }
+        vm.fallbacks.firstOrNull()?.let { Hint(tr("예비 모델: ", "Fallback model: ") + reasoningLabel(vm.catalog.find(it), effort)) }
         Hint(tr(
             "강도가 높을수록 어려운 문제에 유리하지만 느리고 비쌉니다. 추론 토큰은 출력 요금이 적용되며 최대 응답 토큰에 포함됩니다.",
             "Higher effort helps with hard problems but is slower and costs more. Reasoning tokens are billed as output and count toward the maximum response tokens.",

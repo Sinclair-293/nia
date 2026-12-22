@@ -11,6 +11,7 @@ import com.nodus.app.data.MemoryItem
 import com.nodus.app.data.ModelInfo
 import com.nodus.app.data.Personalization
 import com.nodus.app.data.PresetMode
+import com.nodus.app.data.ReasoningSupport
 import com.nodus.app.data.Role
 import com.nodus.app.data.UsageRecord
 import com.nodus.app.logic.ArtifactPreview
@@ -29,6 +30,7 @@ import com.nodus.app.logic.consoleRuntime
 import com.nodus.app.logic.decodeText
 import com.nodus.app.logic.fenced
 import com.nodus.app.logic.formatUsd
+import com.nodus.app.logic.freeFallbacks
 import com.nodus.app.logic.insert
 import com.nodus.app.logic.isPdf
 import com.nodus.app.logic.lineNumbers
@@ -208,6 +210,30 @@ class LogicTest {
         assertEquals(Plan.Send(1880, true), plan(0.02, paid, paid))
         val cheap = paid.copy(id = "c", promptPrice = 1e-8, completionPrice = 1e-7)
         assertEquals("싼 주력 모델도 비싼 예비 모델 때문에 막히지 않는다", Plan.Send(8000, false, alone = true), plan(0.0011, cheap, paid))
+    }
+
+    /** 무료 모델을 고른 사용자에게 요금이 나오면 안 되고, 글로 답하지 못하는 모델로 넘어가도 안 된다. */
+    @Test
+    fun choosesFreeFallbacks() {
+        fun free(id: String, context: Int = 100_000) = ModelInfo(
+            id, contextLength = context, promptPrice = 0.0, completionPrice = 0.0, tools = true, vision = false,
+            reasoning = ReasoningSupport(emptyList(), mandatory = false),
+        )
+        val models = listOf(
+            free("a/one:free"), free("a/two:free", 900_000), free("b/small:free", 200_000), free("b/big:free", 300_000),
+            free("c/sees:free", 250_000).copy(vision = true),
+            free("d/paid", 900_000).copy(completionPrice = 1e-6),
+            free("d/unknown", 900_000).copy(promptPrice = null),
+            free("d/toolcall:free", 900_000).copy(reasoning = null, sampling = false),
+            free("d/no-tools:free", 900_000).copy(tools = false),
+            free("d/ending:free", 900_000).copy(expires = "2027-01-01"),
+            free("d/locked:free", 900_000).copy(restricted = true),
+            free("d/embed:free", 900_000).copy(chat = false),
+            free("~d/latest:free", 900_000),
+        )
+        assertEquals(listOf("b/big:free", "c/sees:free"), freeFallbacks(models, "a/one:free", images = false).map { it.id })
+        assertEquals(listOf("c/sees:free"), freeFallbacks(models, "a/one:free", images = true).map { it.id })
+        assertEquals(listOf("a/two:free", "b/big:free"), freeFallbacks(models, "c/sees:free", images = false).map { it.id })
     }
 
     @Test

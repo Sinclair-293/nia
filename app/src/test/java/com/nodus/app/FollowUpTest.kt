@@ -110,7 +110,7 @@ class FollowUpTest {
         val image = Attachment(name = "a.png", mime = "image/jpeg")
         val history = listOf(ChatMessage(role = Role.USER, content = "뭐야", attachments = listOf(image)))
         fun body(vision: Boolean) =
-            ChatRequest.build(AppSettings(), "a/b", null, "s", history, null, vision = vision) { byteArrayOf(1, 2, 3) }.toString()
+            ChatRequest.build(AppSettings(), "a/b", emptyList(), "s", history, null, vision = vision) { byteArrayOf(1, 2, 3) }.toString()
         assertTrue(body(true).contains("\"image_url\":{\"url\":\"data:image/jpeg;base64,AQID\"}"))
         assertFalse(body(false).contains("image_url"))
         assertTrue(body(false).contains("a.png"))

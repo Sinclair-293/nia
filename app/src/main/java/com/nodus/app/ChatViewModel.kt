@@ -217,6 +217,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val modelsUpdatedAt: Long get() = models.updatedAt
     var newestFirst by mutableStateOf(false)
 
+    /** 자동 전환할 때 차례로 쓸 예비 모델 */
+    val fallbacks: List<String> get() = models.route().drop(1)
+
     /** 웹 검색이 자동일 때 정말 모델이 검색할지를 정하는지. 아니면 질문마다 검색한다. */
     val searchesByTool: Boolean get() = models.canSearchByTool(models.route())
     val primaryInfo by derivedStateOf { models.find(settings.primaryModel) }
@@ -428,10 +431,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         sendInput(ErrorAnalysis.fromLog(input))
     }
 
+    /** 이 대화를 보낼 모델들 */
+    private fun routeFor(history: List<ChatMessage>) = models.route(images = history.any { m -> m.attachments.any { it.isImage } })
+
     /** 보냈으면 true. 막혔으면 이유를 경고로 띄우고 false를 돌려준다. */
     private fun submit(content: String, attachments: List<Attachment>, original: String = "", notice: String? = null): Boolean {
         val message = ChatMessage(role = Role.USER, content = content, original = original, attachments = attachments)
-        val route = models.route()
+        val route = routeFor(current.messages + message)
         val plan = check.plan(current.messages + message, route) ?: return false
         val id = current.id
         if (notice != null) addNotice(notice)
@@ -447,7 +453,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (isCommand(text)) return send()
         val sessionId = current.id
         // 어차피 보낼 수 없는 요청이면 압축에 돈을 쓰지 않는다.
-        check.plan(current.messages + ChatMessage(content = text, attachments = pending), models.route()) ?: return
+        val question = current.messages + ChatMessage(content = text, attachments = pending)
+        check.plan(question, routeFor(question)) ?: return
         compressing = true
         job = viewModelScope.launch {
             val result = try {
@@ -493,7 +500,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val lastUser = messages.indexOfLast { it.role == Role.USER }
         if (busy || lastUser < 0) return
         val answer = messages.drop(lastUser + 1).lastOrNull { it.role == Role.ASSISTANT }
-        answerAgain(messages.take(lastUser + 1), answer, models.route())
+        val kept = messages.take(lastUser + 1)
+        answerAgain(kept, answer, routeFor(kept))
     }
 
     /** 마지막 답변의 검토를 [model]에 맡긴다. 질문과 이전 답변을 함께 보내고, 새 답변은 같은 자리의 다음 버전이 된다. */

@@ -59,7 +59,7 @@ class DirectClientTest {
             ChatMessage(content = "둘째", attachments = listOf(image, pdf)),
         )
         val choice = effort?.let { ReasoningChoice.Effort(it) } ?: ReasoningChoice.Default
-        val body = ChatRequest.build(AppSettings(), slug, null, "시스템", history, maxTokens, true, choice, true) { byteArrayOf(1, 2, 3) }
+        val body = ChatRequest.build(AppSettings(), slug, emptyList(), "시스템", history, maxTokens, true, choice, true) { byteArrayOf(1, 2, 3) }
         return DirectRequest.from(Provider.of(slug)!!, body)
     }
 

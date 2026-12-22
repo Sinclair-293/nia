@@ -224,7 +224,7 @@ class GitHubState(
                 }
                 sent = sha
                 // 코드 블록에서 온 글에는 마지막 줄바꿈이 없다. 저장소에서 읽은 파일은 원래대로 둔다.
-                val body = if (link == null && !code.endsWith("\n")) code + "\n" else code
+                val body = if (!draft.artifact.fromRepo && !code.endsWith("\n")) code + "\n" else code
                 val bytes = (if (crlf) body.replace("\n", "\r\n") else body).toByteArray()
                 val pushed = client.put(token, draft.repo, draft.branch, path, message, bytes, sha)
                 draft.artifact.markPushed(code, RepoLink(draft.repo, draft.branch, path, pushed.sha, crlf))

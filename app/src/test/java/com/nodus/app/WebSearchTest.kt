@@ -18,7 +18,7 @@ import org.junit.Test
 
 class WebSearchTest {
     private fun body(mode: SearchMode, tool: Boolean, budget: Double? = null): JsonObject = ChatRequest.build(
-        AppSettings(webSearch = mode.name), "a/b", null, "s", listOf(ChatMessage(content = "q")), 10, searchTool = tool, budget = budget,
+        AppSettings(webSearch = mode.name), "a/b", emptyList(), "s", listOf(ChatMessage(content = "q")), 10, searchTool = tool, budget = budget,
     )
 
     /** 1.17.0까지 저장한 켬/끔을 그대로 이어받아야 한다. */

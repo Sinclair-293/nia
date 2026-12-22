@@ -7,8 +7,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -37,9 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
@@ -54,15 +58,27 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
-    Column(Modifier.background(Palette.Background).statusBarsPadding()) {
-        TitleRow(vm, onMenu)
-        QuickRow(vm)
+    BoxWithConstraints(Modifier.background(Palette.Background).statusBarsPadding()) {
+        // 태블릿도 Artifacts를 옆에 열면 좁아지므로 기기가 아니라 실제 폭으로 정한다.
+        val oneLine = maxWidth >= ONE_LINE_WIDTH * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val phone = LocalLayout.current == Layout.PHONE
+        if (oneLine) {
+            // 모델 이름이 길어도 모드 이름과 잔액이 보일 자리를 남긴다.
+            val modelWidth = if (phone) 200.dp else (maxWidth - 600.dp).coerceIn(160.dp, 360.dp)
+            TitleRow(vm, onMenu) { QuickRow(vm, modelWidth, Modifier.weight(1f).padding(horizontal = 8.dp)) }
+        } else Column {
+            TitleRow(vm, onMenu)
+            QuickRow(vm, if (phone) 200.dp else 360.dp, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp))
+        }
     }
 }
 
+/** 제목 줄에 모델, 모드, 룰렛 버튼까지 들어가는 폭 */
+private val ONE_LINE_WIDTH = 690.dp
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TitleRow(vm: ChatViewModel, onMenu: () -> Unit) {
+private fun TitleRow(vm: ChatViewModel, onMenu: () -> Unit, middle: (@Composable RowScope.() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onMenu, Modifier.size(44.dp)) { Icon(Icons.Rounded.Menu, tr("대화 목록", "Chat list"), Modifier.size(20.dp)) }
         Text(
@@ -75,7 +91,8 @@ private fun TitleRow(vm: ChatViewModel, onMenu: () -> Unit) {
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
-        BalanceText(vm, Modifier.weight(1f))
+        middle?.invoke(this)
+        BalanceText(vm, if (middle == null) Modifier.weight(1f) else Modifier)
         IconButton(vm.github::openSheet, Modifier.size(44.dp)) {
             Icon(Icons.Rounded.AccountTree, "GitHub", Modifier.size(20.dp))
         }
@@ -106,15 +123,15 @@ private fun BalanceText(vm: ChatViewModel, modifier: Modifier) {
 }
 
 @Composable
-private fun QuickRow(vm: ChatViewModel) {
+private fun QuickRow(vm: ChatViewModel, modelWidth: Dp, modifier: Modifier) {
     // 룰렛이 도는 동안 모델 칩에 보여 줄 이름
     var spinning by remember { mutableStateOf<String?>(null) }
     Row(
-        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+        modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         // 폭이 모자라면 모델 이름보다 모드 이름을 먼저 줄인다.
-        Box(Modifier.widthIn(max = if (LocalLayout.current == Layout.PHONE) 200.dp else 360.dp)) {
+        Box(Modifier.widthIn(max = modelWidth)) {
             var open by remember { mutableStateOf(false) }
             val name = spinning ?: vm.settings.primaryModel
             QuickChip(name.substringAfter('/').ifEmpty { tr("모델 선택", "Select model") }, tr("모델 전환", "Switch model"), strong = true) { open = true }

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JsPromptResult
@@ -38,6 +39,8 @@ fun createSandbox(
     onLoaded: (WebView) -> Unit = {},
     onGone: () -> Unit,
 ): WebView = WebView(context).apply {
+    // 정하지 않으면 높이가 WRAP_CONTENT가 되고, WebView는 그때 문서에 화면 높이를 0으로 알려 100vh나 innerHeight를 쓰는 그림이 잘린다.
+    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     // 쿠키는 상위 도메인에 저장할 수 있어 출처를 나눠도 다른 코드의 미리보기가 읽는다.
     CookieManager.getInstance().setAcceptCookie(false)
     setBackgroundColor(Color.BLACK)

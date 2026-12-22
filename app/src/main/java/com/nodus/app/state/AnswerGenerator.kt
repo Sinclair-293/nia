@@ -99,14 +99,15 @@ class AnswerGenerator(
         }
     }
 
-    /** 모델이 거절하고 [models]에 예비 모델이 있으면 그 모델로 한 번 더 받는다. */
+    /** 모델이 거절하고 [models]에 예비 모델이 있으면 첫 예비 모델로 한 번 더 받는다. */
     private suspend fun receive(sessionId: String, models: List<String>, plan: SpendPlanner.Plan.Send, turn: Turn) {
         val settings = config.settings.let { if (turn.review) FollowUp.reviewSettings(it) else it }
         val primary = models.first()
-        val fallback = models.getOrNull(1).takeUnless { plan.alone }
-        val first = Attempt(settings, sessionId, primary, fallback, plan, turn).run()
+        val fallbacks = if (plan.alone) emptyList() else models.drop(1)
+        val first = Attempt(settings, sessionId, primary, fallbacks, plan, turn).run()
         // models 라우팅으로 이미 예비 모델이 답했다면 다시 시도할 이유가 없다.
-        if (fallback == null || !first.refused || sameModel(first.model, fallback)) return
+        val fallback = fallbacks.firstOrNull() ?: return
+        if (!first.refused || fallbacks.any { sameModel(first.model, it) }) return
         // 첫 응답의 비용이 반영된 잔액과 한도로 다시 검사한다. 보낼 수 없으면 거절한 답변을 그대로 둔다.
         val history = chats.messages(sessionId).filterNot { it.id == first.messageId }
         val next = check.plan(history + turn.extra, listOf(fallback)) ?: return
@@ -116,7 +117,7 @@ class AnswerGenerator(
                 "Refusal detected · switched to the fallback model ($fallback)",
             ))
         }
-        Attempt(settings, sessionId, fallback, null, next, turn).run()
+        Attempt(settings, sessionId, fallback, emptyList(), next, turn).run()
     }
 
     /** 다시 생성하거나 검토를 맡긴 답변이 내용 없이 끝났으면 이전 답변으로 되돌리고 이유를 알린다. */
@@ -139,7 +140,7 @@ class AnswerGenerator(
         private val settings: AppSettings,
         private val sessionId: String,
         private val model: String,
-        private val fallback: String?,
+        fallbacks: List<String>,
         private val plan: SpendPlanner.Plan.Send,
         private val turn: Turn,
     ) {
@@ -153,7 +154,7 @@ class AnswerGenerator(
          * 서버가 이미지를 못 읽는 예비 모델로 넘기면 오류가 나므로 그런 모델은 목록에서 뺀다.
          * 제공사에 직접 연결하는 모델은 OpenRouter의 자동 전환과 함께 쓸 수 없다.
          */
-        private val routed = fallback?.takeIf {
+        private var routed = fallbacks.filter {
             val images = history.any { m -> m.attachments.any { it.isImage } }
             direct == null && catalog.directProvider(it, settings) == null && (!images || catalog.readsImages(it))
         }
@@ -163,7 +164,7 @@ class AnswerGenerator(
 
         suspend fun run(): Outcome {
             val searching = settings.searchMode != SearchMode.OFF
-            val searchTool = settings.searchMode == SearchMode.AUTO && direct == null && catalog.canSearchByTool(listOfNotNull(model, routed))
+            val searchTool = settings.searchMode == SearchMode.AUTO && direct == null && catalog.canSearchByTool(routed + model)
             var options = Options(
                 searchTool = searchTool,
                 caching = (!searching || searchTool) && PromptCache.use(settings, model, history + turn.previous + listOfNotNull(turn.base), System.currentTimeMillis()),
@@ -177,7 +178,10 @@ class AnswerGenerator(
                         stream(messageId, options)
                         break
                     } catch (e: ApiException) {
-                        options = (if (answer.isEmpty) options.without(e) else null) ?: throw e
+                        if (!answer.isEmpty) throw e
+                        // 잔액을 모르면 예비 모델의 가격 때문에 막힐 수 있다. 첫 모델에만 다시 보내 본다.
+                        if (e.code == 402 && routed.isNotEmpty()) routed = emptyList()
+                        else options = options.without(e) ?: throw e
                     }
                 }
                 answer.error = problem()
@@ -222,7 +226,7 @@ class AnswerGenerator(
             val request = ChatRequest.build(
                 settings = settings,
                 model = model,
-                fallback = routed,
+                fallbacks = routed,
                 systemPrompt = system,
                 history = history,
                 maxTokens = plan.maxTokens ?: info?.maxOutput.takeIf { direct != null },

@@ -95,15 +95,59 @@ function show(value) {
 for (const [name, type] of [['log','out'],['info','out'],['debug','out'],['warn','err'],['error','err']])
   console[name] = (...args) => emit(type, args.map(show).join(' '));
 self.onunhandledrejection = (event) => emit('err', show(event.reason));
+
+// 코드가 끝까지 실행돼도 타이머나 기다리지 않은 async 함수가 남아 있을 수 있어, 남은 일이 없을 때 완료를 알린다.
+const { setTimeout: later, clearTimeout: cancel, setInterval: every } = self;
+const timers = new Set();
+let waiting = 0, ended = false, quiet = 0;
+function settle() {
+  cancel(quiet);
+  if (ended && !timers.size && !waiting) quiet = later(() => emit('done', ''), 50);
+}
+function fail(e) {
+  emit('err', show(e));
+  emit('failed', '');
+}
+function timer(start, once) {
+  return (code, ms, ...args) => {
+    const t = start(() => {
+      if (once) timers.delete(t);
+      try { typeof code === 'function' ? code(...args) : (0, eval)(String(code)); } catch (e) { fail(e); }
+      settle();
+    }, ms);
+    timers.add(t);
+    settle();
+    return t;
+  };
+}
+self.setTimeout = timer(later, true);
+self.setInterval = timer(every, false);
+self.clearTimeout = self.clearInterval = (t) => { cancel(t); timers.delete(t); settle(); };
+function hold(target, names) {
+  for (const name of names) {
+    const original = target?.[name];
+    if (typeof original === 'function') target[name] = function (...args) {
+      waiting++; settle();
+      return Promise.resolve(original.apply(this, args)).finally(() => { waiting--; settle(); });
+    };
+  }
+}
+hold(self, ['fetch']);
+hold(self.Response?.prototype, ['arrayBuffer', 'blob', 'bytes', 'formData', 'json', 'text']);
+hold(self.Blob?.prototype, ['arrayBuffer', 'bytes', 'text']);
+hold(self.WebAssembly, ['compile', 'compileStreaming', 'instantiate', 'instantiateStreaming']);
+hold(self.SubtleCrypto?.prototype, ['encrypt', 'decrypt', 'sign', 'verify', 'digest', 'generateKey', 'deriveKey', 'deriveBits', 'importKey', 'exportKey', 'wrapKey', 'unwrapKey']);
+
 self.onmessage = async (event) => {
   id = event.data.id; sent = 0; english = event.data.english;
   emit('status', 'running');
   try {
     await new (Object.getPrototypeOf(async function () {}).constructor)(event.data.code + '\\n//# sourceURL=main.js')();
   } catch (e) {
-    emit('err', show(e));
+    return fail(e);
   }
-  emit('done', '');
+  ended = true;
+  settle();
 };
 `;
 

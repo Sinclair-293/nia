@@ -50,7 +50,7 @@ class PromptCacheTest {
 
     @Test
     fun marksRequestOnlyWhenCaching() {
-        fun body(session: String?) = ChatRequest.build(AppSettings(), "anthropic/claude-mythos-5.2", null, "s", listOf(ChatMessage(content = "q")), 10, cacheSession = session)
+        fun body(session: String?) = ChatRequest.build(AppSettings(), "anthropic/claude-mythos-5.2", emptyList(), "s", listOf(ChatMessage(content = "q")), 10, cacheSession = session)
         val on = body("id")
         assertEquals("""{"type":"ephemeral"}""", on["cache_control"].toString())
         assertEquals("id", on["session_id"].asString)

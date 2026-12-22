@@ -22,7 +22,7 @@ import org.junit.Test
 
 class DataPolicyTest {
     private fun body(policy: DataPolicy): JsonObject =
-        ChatRequest.build(AppSettings(dataPolicy = policy.name), "a/b", "c/d", "s", listOf(ChatMessage(content = "q")), 10)
+        ChatRequest.build(AppSettings(dataPolicy = policy.name), "a/b", listOf("c/d"), "s", listOf(ChatMessage(content = "q")), 10)
 
     @Test
     fun blocksTrainingUnlessChosenOtherwise() {

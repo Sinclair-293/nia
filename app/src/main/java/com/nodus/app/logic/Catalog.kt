@@ -34,6 +34,23 @@ fun ModelInfo.rate(inputTokens: Int, now: ZonedDateTime = ZonedDateTime.now()): 
 val ModelInfo.isFree: Boolean
     get() = promptPrice == 0.0 && completionPrice == 0.0 && priceRules.all { it.prompt == 0.0 && it.completion == 0.0 }
 
+/** 무료 모델을 쓸 때 요청 하나에 함께 보낼 예비 모델 수 */
+const val MAX_FALLBACKS = 2
+
+/**
+ * 무료 모델이 혼잡할 때 대신 답할 무료 모델. 한 제공사의 모델들은 함께 막히기 쉬워 회사마다 하나만 고른다.
+ * 도구 호출 전용 모델은 글로 답하지 못하므로, 추론과 temperature를 지원하는지로 거른다.
+ * 도구를 모르는 모델이 섞이면 웹 검색이 질문마다 검색하는 방식으로 바뀌므로 그런 모델도 뺀다.
+ */
+fun freeFallbacks(models: List<ModelInfo>, primary: String, images: Boolean): List<ModelInfo> {
+    fun vendor(id: String) = id.removePrefix("~").substringBefore('/')
+    return models.filter {
+        it.isFree && it.chat && !it.restricted && it.expires.isEmpty() && it.reasoning != null && it.sampling && it.tools &&
+            (!images || it.vision) && !it.id.startsWith("~") && vendor(it.id) != vendor(primary)
+    }.sortedWith(compareByDescending<ModelInfo> { it.contextLength }.thenByDescending { it.maxOutput ?: 0 }.thenByDescending { it.created })
+        .distinctBy { vendor(it.id) }
+}
+
 /**
  * 요청 하나의 요금. 가격을 모르면 null이다.
  * @param cached 입력 중 캐시에서 읽은 토큰

@@ -26,7 +26,7 @@ object ChatRequest {
     fun online(model: String): String = if (model.endsWith(":online")) model else "$model:online"
 
     /**
-     * fallback이 있으면 `models` 배열 라우팅을, 없으면 단일 `model`을 쓴다.
+     * fallbacks가 있으면 `models` 배열 라우팅을, 없으면 단일 `model`을 쓴다.
      * @param searchTool 검색할지 모델이 정하게 한다. 아니면 웹 검색이 켜져 있을 때 질문마다 검색한다.
      * @param budget 쓸 수 있는 금액. 모르면 null
      * @param cacheSession 이전 대화를 캐시에 저장하려면 대화의 ID. 같은 ID의 요청은 캐시가 있는 같은 제공사로 간다.
@@ -34,7 +34,7 @@ object ChatRequest {
     fun build(
         settings: AppSettings,
         model: String,
-        fallback: String?,
+        fallbacks: List<String>,
         systemPrompt: String,
         history: List<ChatMessage>,
         maxTokens: Int?,
@@ -46,7 +46,7 @@ object ChatRequest {
         budget: Double? = null,
         readFile: (Attachment) -> ByteArray? = { null },
     ): JsonObject {
-        val slugs = listOfNotNull(model, fallback).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val slugs = (listOf(model) + fallbacks).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             .map { if (settings.searchMode != SearchMode.OFF && !searchTool) online(it) else it }
         return JsonObject().apply {
             if (slugs.size > 1) {

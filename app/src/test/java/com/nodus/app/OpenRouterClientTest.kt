@@ -18,6 +18,8 @@ import com.nodus.app.net.ChatRequest
 import com.nodus.app.net.OpenRouterClient
 import com.nodus.app.net.StreamEvent
 import com.nodus.app.net.parseModels
+import com.nodus.app.net.Provider
+import com.nodus.app.state.describeError
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -41,7 +43,7 @@ import org.junit.Test
 class OpenRouterClientTest {
     private val server = MockWebServer()
     private lateinit var client: OpenRouterClient
-    private val body = ChatRequest.build(AppSettings(), "a/b", null, "sys", emptyList(), null)
+    private val body = ChatRequest.build(AppSettings(), "a/b", emptyList(), "sys", emptyList(), null)
 
     @Before
     fun start() {
@@ -143,7 +145,7 @@ class OpenRouterClientTest {
     fun buildsRequestBody() {
         val s = AppSettings(webSearch = SearchMode.ALWAYS.name, strictMode = true, maxTokens = 7)
         val history = listOf(ChatMessage(content = "q"), ChatMessage(role = Role.NOTICE, content = "n"))
-        val json = ChatRequest.build(s, "a/b", "c/d:online", "sys", history, null)
+        val json = ChatRequest.build(s, "a/b", listOf("c/d:online"), "sys", history, null)
         assertEquals("""["a/b:online","c/d:online"]""", json.get("models").toString())
         assertFalse(json.has("model"))
         assertFalse(json.has("max_tokens"))
@@ -151,7 +153,7 @@ class OpenRouterClientTest {
         assertEquals(0.3, json.get("top_p").asDouble, 0.0)
         assertEquals(2, json.getAsJsonArray("messages").size())
 
-        val plain = ChatRequest.build(AppSettings(), "a/b", "a/b", "sys", history, 500, includeSampling = false)
+        val plain = ChatRequest.build(AppSettings(), "a/b", listOf("a/b"), "sys", history, 500, includeSampling = false)
         assertEquals("a/b", plain.get("model").asString)
         assertEquals(500, plain.get("max_tokens").asInt)
         assertFalse(plain.has("models") || plain.has("temperature") || plain.has("top_p"))
@@ -164,7 +166,7 @@ class OpenRouterClientTest {
         val gone = Attachment(name = "gone.txt")
         val history = listOf(ChatMessage(attachments = listOf(pdf, code, gone)), ChatMessage(content = "plain"))
         val settings = AppSettings(pdfEngine = PdfEngine.TEXT.name)
-        val json = ChatRequest.build(settings, "a/b", null, "sys", history, null) {
+        val json = ChatRequest.build(settings, "a/b", emptyList(), "sys", history, null) {
             when (it.id) {
                 pdf.id -> "%PDF-1".toByteArray()
                 code.id -> "int a;".toByteArray()
@@ -181,7 +183,7 @@ class OpenRouterClientTest {
         assertTrue(parts[2].asJsonObject.get("text").asString.contains("gone.txt"))
         assertEquals("plain", messages[2].asJsonObject.get("content").asString)
         assertEquals("""[{"id":"file-parser","pdf":{"engine":"cloudflare-ai"}}]""", json.get("plugins").toString())
-        assertFalse(ChatRequest.build(AppSettings(), "a/b", null, "s", history, null).has("plugins"))
+        assertFalse(ChatRequest.build(AppSettings(), "a/b", emptyList(), "s", history, null).has("plugins"))
     }
 
     @Test
@@ -200,7 +202,7 @@ class OpenRouterClientTest {
 
         fun sent(id: String, effort: ReasoningEffort): String {
             val choice = reasoningFor(models[id], effort)
-            return ChatRequest.build(AppSettings(), id, null, "s", emptyList(), null, reasoning = choice).get("reasoning")?.toString() ?: "-"
+            return ChatRequest.build(AppSettings(), id, emptyList(), "s", emptyList(), null, reasoning = choice).get("reasoning")?.toString() ?: "-"
         }
         models.keys.forEach { assertEquals("-", sent(it, ReasoningEffort.AUTO)) }
         ReasoningEffort.entries.forEach {
@@ -269,5 +271,15 @@ class OpenRouterClientTest {
             job.cancelAndJoin()
         }
         assertEquals(0, failures.get())
+    }
+
+    /** 제공하는 쪽이 혼잡한 것을 본인 한도 초과로 안내하면 사용자가 엉뚱한 것을 고친다. */
+    @Test
+    fun explainsRateLimits() {
+        val upstream = ApiException(429, "Provider returned error (google/gemma-4-31b-it:free is temporarily rate-limited upstream. Please retry shortly)")
+        assertTrue("혼잡" in describeError(upstream))
+        assertFalse("혼잡" in describeError(upstream, Provider.OPENAI))
+        assertTrue("하루" in describeError(ApiException(429, "Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day")))
+        assertTrue("잠시 후" in describeError(ApiException(429, "Rate limit exceeded: free-models-per-min.")))
     }
 }

@@ -38,11 +38,24 @@ internal fun describeError(e: IOException, direct: Provider? = null): String {
         )
         403 -> direct?.let(::askApproval) ?: tr("API 키의 권한과 한도를 확인하세요.", "Check your API key's permissions and limits.")
         404 -> direct?.let(::askApproval) ?: tr("모델 이름을 확인하세요.", "Check the model name.")
-        429 -> tr("요청 한도를 초과했습니다. 잠시 후 다시 시도하세요.", "Rate limit exceeded. Try again in a moment.")
+        429 -> rateLimitHint(e.message.orEmpty(), direct)
         else -> ""
     }
     val code = if (e.code > 0) " ${e.code}" else ""
     return tr("오류$code: ${e.message} $hint", "Error$code: ${e.message} $hint").trim()
+}
+
+/** 429는 본인의 한도를 넘었을 때도, 모델을 제공하는 쪽이 혼잡할 때도 온다. */
+private fun rateLimitHint(message: String, direct: Provider?): String = when {
+    direct == null && Regex("upstream|provider returned", RegexOption.IGNORE_CASE).containsMatchIn(message) -> tr(
+        "이 모델을 제공하는 쪽이 혼잡해 거절했습니다. OpenRouter 계정의 한도나 크레딧 문제가 아닙니다. 잠시 후 다시 시도하거나 다른 모델을 선택하세요.",
+        "The model's provider is busy and turned this down. It is not your OpenRouter account's limit or credit. Try again in a moment or choose another model.",
+    )
+    direct == null && "per-day" in message -> tr(
+        "무료 모델의 하루 요청 한도를 모두 썼습니다. 내일 다시 시도하거나 유료 모델을 선택하세요.",
+        "You have used up the daily request limit for free models. Try again tomorrow or choose a paid model.",
+    )
+    else -> tr("요청 한도를 초과했습니다. 잠시 후 다시 시도하세요.", "Rate limit exceeded. Try again in a moment.")
 }
 
 private fun askApproval(provider: Provider) = tr(

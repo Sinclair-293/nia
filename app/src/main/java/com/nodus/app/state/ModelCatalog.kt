@@ -9,9 +9,12 @@ import com.nodus.app.data.AppSettings
 import com.nodus.app.data.CatalogStore
 import com.nodus.app.data.ModelInfo
 import com.nodus.app.logic.DataPolicy
+import com.nodus.app.logic.MAX_FALLBACKS
 import com.nodus.app.logic.NoRetentionModels
 import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.find
+import com.nodus.app.logic.freeFallbacks
+import com.nodus.app.logic.isFree
 import com.nodus.app.logic.policy
 import com.nodus.app.logic.sameModel
 import com.nodus.app.logic.searchMode
@@ -130,8 +133,10 @@ class ModelCatalog(
     /**
      * 주력 모델과, 자동 전환이 켜져 있고 실제로 존재하는 예비 모델.
      * 제공사에 직접 보내던 대화가 다른 회사로 넘어가지 않도록, 그때는 같은 제공사에 직접 연결하는 예비 모델만 쓴다.
+     * 무료 모델을 골랐으면 요금이 나오지 않게 무료 예비 모델만 쓰고, 모자라면 목록에서 채운다.
+     * @param images 대화에 이미지가 있는지
      */
-    fun route(settings: AppSettings = config.settings): List<String> {
+    fun route(images: Boolean = false, settings: AppSettings = config.settings): List<String> {
         val primary = settings.primaryModel.trim()
         val direct = directProvider(primary, settings)
         val fallback = settings.fallbackModel.trim().takeIf {
@@ -140,7 +145,10 @@ class ModelCatalog(
                 // 제공사에 직접 연결하는 모델은 웹 검색을 할 수 없다.
                 (if (directProvider(it, settings) != null) settings.searchMode == SearchMode.OFF else settings.apiKey.isNotBlank())
         }
-        return listOfNotNull(primary, fallback)
+        if (direct != null || !settings.autoFallback || find(primary)?.isFree != true) return listOfNotNull(primary, fallback)
+        val chosen = fallback?.takeIf { find(it)?.isFree == true && (!images || readsImages(it)) }
+        val others = freeFallbacks(models, primary, images).map { it.id }.filterNot(::againstPolicy)
+        return listOf(primary) + (listOfNotNull(chosen) + others).distinct().take(MAX_FALLBACKS)
     }
 
     /** 응답에 적힌 이름은 주소로 쓸 수 없는 별칭일 수 있어 목록에서 찾는다. 없으면 주력 모델이다. */
