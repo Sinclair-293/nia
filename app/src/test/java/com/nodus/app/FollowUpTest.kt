@@ -16,6 +16,7 @@ import com.nodus.app.logic.searchSnippet
 import com.nodus.app.logic.speakable
 import com.nodus.app.net.ChatRequest
 import com.nodus.app.net.parseModels
+import com.nodus.app.ui.highlight
 import com.nodus.app.ui.inlineText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -143,5 +144,15 @@ class FollowUpTest {
     @Test
     fun keepsParenthesesOfScriptsWithoutUnicodeForm() {
         assertEquals("addr_(ret) = x^(ab)", renderMath("\\(addr_{ret} = x^{ab}\\)"))
+    }
+
+    @Test
+    fun colorsPythonDocstringsAsOneString() {
+        val quotes = "\"\"\""
+        for (code in listOf("$quotes\nif x: # y\n$quotes\nreturn 1", "'''\nif x: # y\n'''\nreturn 1")) {
+            val span = highlight(code, "python").spanStyles.first()
+            assertEquals(0 to code.indexOf("\nreturn"), span.start to span.end)
+        }
+        highlight(quotes + "a\n".repeat(40_000), "python") // 닫히지 않은 긴 문자열도 끝나야 한다.
     }
 }

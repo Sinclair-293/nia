@@ -940,7 +940,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- API 키 / 모델 / 첨부 ----
 
-    fun saveApiKey(input: String) {
+    fun clearKeyError() {
+        keyError = null
+    }
+
+    /** @param onSaved 확인과 저장을 마쳤을 때 부른다. 이미 등록된 키를 다시 입력했을 때도 마찬가지다. */
+    fun saveApiKey(input: String, onSaved: () -> Unit = {}) {
         val key = input.trim()
         if (key.isEmpty() || checkingKey) return
         checkingKey = true
@@ -952,6 +957,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 balance = null // 다른 계정의 잔액과 비교하지 않는다.
                 lastChargeAt = 0
                 refreshBalance()
+                onSaved()
             } catch (e: IOException) {
                 keyError = if (e is ApiException && e.code == 401) "유효하지 않은 키입니다." else "키를 확인하지 못했습니다. ${describe(e)}"
             } finally {

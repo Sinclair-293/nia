@@ -41,7 +41,7 @@ private sealed interface Block {
     data object Rule : Block
 }
 
-private val heading = Regex("""^\s{0,3}(#{1,6})\s+(.+?)\s*#*$""")
+private val heading = Regex("""^\s{0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$""")
 private val listItem = Regex("""^(\s*)([-*+]|\d+[.)])\s+(.*)$""")
 private val rule = Regex("""^\s*(?:-{3,}|\*{3,}|_{3,})\s*$""")
 private val tableSeparator = Regex("""^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$""")

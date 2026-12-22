@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
@@ -33,8 +36,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -170,14 +174,16 @@ fun PushDialog(vm: ChatViewModel, draft: PushDraft) {
         shape = DialogShape,
         title = { Text("GitHub Push") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // S24+ 가로 화면에서는 다 들어가지 않는다. 스크롤이 없으면 덮어쓰기 경고가 눌려 보이지 않는다.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // 덮어쓰기 확인과 오류는 스크롤하지 않아도 먼저 보이게 위에 둔다.
+                question?.let { ErrorText(it) }
+                draft.error?.let { ErrorText(it) }
                 Text("${draft.repo} @ ${draft.branch}", fontFamily = JetBrainsMono, fontSize = 12.sp)
                 // 저장소에서 연 파일은 sha가 그 경로에 묶여 있어 바꿀 수 없다.
                 val fixed = draft.artifact.link != null
                 DialogField(if (fixed) "파일 경로 (고정)" else "파일 경로", draft.path, draft::changePath, draft.busy || fixed, singleLine = true)
                 DialogField("커밋 메시지", draft.message, { draft.message = it }, draft.busy, singleLine = false)
-                question?.let { ErrorText(it) }
-                draft.error?.let { ErrorText(it) }
                 if (draft.conflict) {
                     TextButton({ github.discardForLatest(vm::replaceWithLatest) }, enabled = !draft.busy) {
                         Text("수정본을 버리고 최신 파일 열기")
@@ -231,6 +237,8 @@ fun GitHubForm(vm: ChatViewModel) {
         label = { Text(if (hasToken) "토큰 등록됨 (…${s.githubToken.takeLast(4)}) · 변경 시에만 입력" else "Personal Access Token") },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
+        // 비밀번호 칸으로 알려야 키보드가 토큰을 학습하거나 추천 단어로 보이지 않는다.
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Field(repo, { repo = it }, Modifier.weight(3f), label = { Text("저장소 (owner/repo)") }, singleLine = true)

@@ -69,6 +69,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -687,8 +688,7 @@ fun CompactTextField(
 @Composable
 fun ApiKeyForm(vm: ChatViewModel, onSaved: () -> Unit = {}) {
     var key by remember { mutableStateOf("") }
-    val before = remember { vm.settings.apiKey }
-    LaunchedEffect(vm.settings.apiKey) { if (vm.settings.apiKey != before) onSaved() }
+    DisposableEffect(vm) { onDispose(vm::clearKeyError) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Field(
             value = key,
@@ -702,7 +702,7 @@ fun ApiKeyForm(vm: ChatViewModel, onSaved: () -> Unit = {}) {
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
-        PrimaryButton({ vm.saveApiKey(key) }, enabled = key.isNotBlank() && !vm.checkingKey) {
+        PrimaryButton({ vm.saveApiKey(key, onSaved) }, enabled = key.isNotBlank() && !vm.checkingKey) {
             Text(if (vm.checkingKey) "확인 중" else "키 확인 후 저장")
         }
     }

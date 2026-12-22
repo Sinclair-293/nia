@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.MoreVert
@@ -217,7 +219,11 @@ private fun NodusScreens(vm: ChatViewModel) {
                     }) { Text("충전 페이지 열기") }
                 }
             },
-            text = { if (alert.isError) ErrorText(alert.message) else Text(alert.message) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (alert.isError) ErrorText(alert.message) else Text(alert.message)
+                }
+            },
         )
     }
 }

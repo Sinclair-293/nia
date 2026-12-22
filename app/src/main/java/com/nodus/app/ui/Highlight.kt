@@ -25,6 +25,9 @@ private const val LITERALS = "false|False|nil|None|null|NULL|nullptr|true|True|u
 // 되돌아가지 않는 수량자(*+)를 써서 수만 자짜리 문자열에서도 스택을 쓰지 않는다.
 private const val STRINGS = """"[^"\\\n]*+(?:\\.[^"\\\n]*+)*+"|'[^'\\\n]*+(?:\\.[^'\\\n]*+)*+'"""
 
+/** 파이썬의 여러 줄 문자열. 닫히지 않았으면 끝까지 문자열로 본다. */
+private const val DOCSTRINGS = "\"\"\"[\\s\\S]*?(?:\"\"\"|\\z)|'''[\\s\\S]*?(?:'''|\\z)"
+
 /** 0x가 없는 주소. 8자리 이상이고 숫자가 하나는 있어야 deadline 같은 단어와 섞이지 않는다. */
 private const val ADDRESS = """\b(?=[a-fA-F]*\d)[0-9a-fA-F]{8,16}\b"""
 private const val HEX = """\b0[xX][0-9a-fA-F]+[uUlL]*\b"""
@@ -63,7 +66,7 @@ private val slashStyle = Rules(
     """^[ \t]*#[ \t]*[a-z]+\b""" to Palette.Control, // C 전처리기
     *words,
 )
-private val hashStyle = Rules("""#[^\n]*""" to Palette.Comment, STRINGS to Palette.Literal, *words)
+private val hashStyle = Rules("""#[^\n]*""" to Palette.Comment, "$DOCSTRINGS|$STRINGS" to Palette.Literal, *words)
 
 /** HTML과 XML. 안에 든 스크립트와 스타일은 일반 코드처럼 본다. */
 private val markupStyle = Rules(
