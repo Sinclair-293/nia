@@ -83,10 +83,10 @@ private val functionalWords = Words(
 
 private const val LITERALS = "false|False|FALSE|nil|None|null|NULL|nullptr|true|True|TRUE|undefined|NaN"
 
-// 되돌아가지 않는 수량자(*+)를 써서 수만 자짜리 문자열에서도 스택을 쓰지 않는다. \"에서는 시작하지 않아야
-// 닫히지 않은 긴 문자열에서 따옴표마다 끝까지 다시 훑지 않는다.
-private const val DOUBLE_QUOTED = """(?<!\\)"[^"\\\n]*+(?:\\.[^"\\\n]*+)*+""""
-private const val STRINGS = """$DOUBLE_QUOTED|(?<!\\)'[^'\\\n]*+(?:\\.[^'\\\n]*+)*+'"""
+// 앞에 있는 \의 개수가 짝수인 따옴표에서 닫힌다. (?:[^"\\]|\\.)*처럼 쓰면 기기의 정규식 엔진(ICU)이 글자마다
+// 스택을 써서 긴 문자열에서 실패한다. \"에서는 시작하지 않아야 닫히지 않은 문자열을 따옴표마다 다시 훑지 않는다.
+private const val DOUBLE_QUOTED = """(?<!\\)"[^\n]*?(?<!\\)(?:\\\\)*+""""
+private const val STRINGS = """$DOUBLE_QUOTED|(?<!\\)'[^\n]*?(?<!\\)(?:\\\\)*+'"""
 
 /** 작은따옴표를 다른 뜻으로도 쓰는 언어용. 'a'처럼 글자 하나를 감쌌을 때만 문자로 본다. */
 private const val CHARACTER = """'(?:\\[^\n']{1,10}|\\'|[^'\\\n])'"""
@@ -105,8 +105,42 @@ private const val NUMBERS =
 
 /** 앞에 있는 규칙이 먼저 적용된다. pattern에는 번호가 붙는 그룹을 쓰지 않는다. */
 private class Rules(vararg val list: Pair<String, Color>) {
-    val regex = Regex(list.joinToString("|") { "(${it.first})" }, RegexOption.MULTILINE)
+    val regex = Regex(list.joinToString("|") { "(${plainWord(it.first)})" }, RegexOption.MULTILINE)
 }
+
+/** \w를 글자 목록으로 풀어 쓴다. ICU는 \w*에서 글자마다 스택을 쓰지만 [A-Za-z0-9_]*에서는 쓰지 않는다. */
+private fun plainWord(pattern: String) = buildString {
+    var inSet = false
+    var i = 0
+    while (i < pattern.length) {
+        val char = pattern[i++]
+        when {
+            char == '\\' && pattern[i] == 'w' -> append(if (inSet) "A-Za-z0-9_" else "[A-Za-z0-9_]").also { i++ }
+            char == '\\' -> append(char).append(pattern[i++])
+            else -> {
+                if (char == '[') inSet = true else if (char == ']') inSet = false
+                append(char)
+            }
+        }
+    }
+}
+
+/**
+ * 규칙에 넣을 글. 길이는 그대로 두고 한글 같은 글자만 바꾼다. 엔진마다 한글을 낱말로 보는지가 달라서,
+ * 한글로 시작하는 이름은 _로, 코드 뒤에 붙은 조사(main은, 0x10을)는 낱말이 아닌 글자로 통일한다.
+ */
+private fun maskLetters(code: String): String {
+    if (code.all { it < '\u0080' }) return code
+    val out = code.toCharArray()
+    for (i in out.indices) {
+        if (out[i] < '\u0080' || !out[i].isLetter()) continue
+        val before = if (i == 0) ' ' else out[i - 1]
+        out[i] = if (before == '\u0001' || before != '_' && before.isAsciiWord() || before == '_' && code[i - 1] == '_') '\u0001' else '_'
+    }
+    return String(out)
+}
+
+private fun Char.isAsciiWord() = this == '_' || this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9'
 
 private val names = arrayOf(
     """\b[A-Za-z_]\w*(?=\s?\()""" to Palette.Function,
@@ -182,7 +216,7 @@ private fun rustRules() = rules(
     SLASH_COMMENT,
     // 날 문자열(raw string)은 #의 개수가 같아야 닫힌다. 셋까지 본다.
     """\bb?r"[^"]*"|\bb?r#"[\s\S]*?(?:"#|\z)|\bb?r##"[\s\S]*?(?:"##|\z)|\bb?r###"[\s\S]*?(?:"###|\z)|""" +
-        """\b[bc]?"[^"\\]*+(?:\\[\s\S][^"\\]*+)*+"|(?<!\\)"[^"\\]*+(?:\\[\s\S][^"\\]*+)*+"|$CHARACTER""",
+        """\b[bc]?"[\s\S]*?(?<!\\)(?:\\\\)*+"|(?<!\\)"[\s\S]*?(?<!\\)(?:\\\\)*+"|$CHARACTER""",
     rustWords,
     """'[A-Za-z_]\w*""" to Palette.Type, // 수명(lifetime)
     """#!?\[[^\]\n]*\]""" to Palette.Attribute,
@@ -222,12 +256,12 @@ private fun rulesFor(language: String): Rules = when (language) {
     "php" -> rules("""$SLASH_COMMENT|#(?!\[)[^\n]*""", STRINGS, common.plus("foreach|elseif|include(?:_once)?|require(?:_once)?", "string|array|mixed", "echo|print|trait|final|self|parent"), sigil)
     "bash", "perl", "awk", "tcl", "makefile", "dockerfile", "hcl", "nix", "graphql", "yara" -> rules(
         if (language == "hcl" || language == "nix" || language == "yara") "$HASH_COMMENT|$SLASH_COMMENT" else HASH_COMMENT,
-        """(?<!\\)"[^"\\]*+(?:\\[\s\S][^"\\]*+)*+"|'[^']*'""",
+        """(?<!\\)"[\s\S]*?(?<!\\)(?:\\\\)*+"|'[^']*'""",
         if (language == "dockerfile") scriptWords.plus("FROM|RUN|CMD|ENTRYPOINT|COPY|ADD", "", "ARG|ENV|EXPOSE|LABEL|USER|VOLUME|WORKDIR|HEALTHCHECK|SHELL|ONBUILD|AS") else scriptWords,
         sigil,
         """^[A-Za-z_.][\w./-]*(?=:(?!=))""" to Palette.Function, // Makefile의 대상
     )
-    "powershell" -> rules("""<#[\s\S]*?(?:#>|\z)|$HASH_COMMENT""", """(?<!`)"(?:[^"`]|`[\s\S])*+"|'[^']*'""", scriptWords.plus("elseif|param|process", "", "filter|throw"), sigil, """\b[A-Za-z]+-[A-Za-z]+\b""" to Palette.Function, ignoreCase = true)
+    "powershell" -> rules("""<#[\s\S]*?(?:#>|\z)|$HASH_COMMENT""", """(?<!`)"[\s\S]*?(?<!`)(?:``)*+"|'[^']*'""", scriptWords.plus("elseif|param|process", "", "filter|throw"), sigil, """\b[A-Za-z]+-[A-Za-z]+\b""" to Palette.Function, ignoreCase = true)
     "yaml", "toml", "ini" -> rules(
         if (language == "ini") """^[ \t]*[;#][^\n]*""" else HASH_COMMENT,
         "$DOCSTRINGS|$DOUBLE_QUOTED|(?<!\\w)'[^'\\n]*'",
@@ -243,12 +277,12 @@ private fun rulesFor(language: String): Rules = when (language) {
         """@{1,2}[A-Za-z_]\w*""" to Palette.Attribute,
     )
     "cmake" -> rules("""#[^\n]*""", DOUBLE_QUOTED, classicWords, sigil, ignoreCase = true)
-    "sql" -> rules("""--[^\n]*|$BLOCK_COMMENT""", """'(?:[^']|'')*+'|$DOUBLE_QUOTED|$BACKTICKS""", sqlWords, ignoreCase = true)
+    "sql" -> rules("""--[^\n]*|$BLOCK_COMMENT""", """(?:'[^']*')+|$DOUBLE_QUOTED|$BACKTICKS""", sqlWords, ignoreCase = true)
     "lua" -> rules("""--\[\[[\s\S]*?(?:\]\]|\z)|--[^\n]*""", """$STRINGS|\[\[[\s\S]*?(?:\]\]|\z)""", scriptWords.plus("repeat|elseif"))
     "haskell", "elm" -> rules("""\{-[\s\S]*?(?:-\}|\z)|--[^\n]*""", "$DOUBLE_QUOTED|$CHARACTER", functionalWords, """^[a-z_][\w']*(?=[ \t]*::?[ \t])""" to Palette.Function)
     "ada", "vhdl" -> rules("""--[^\n]*""", "\"[^\"\\n]*\"|$CHARACTER", classicWords, ignoreCase = true)
     "lisp", "scheme", "clojure", "llvm", "wat" -> rules(
-        """;[^\n]*|#\|[\s\S]*?(?:\|#|\z)""", """(?<!\\)"[^"\\]*+(?:\\[\s\S][^"\\]*+)*+"""", functionalWords,
+        """;[^\n]*|#\|[\s\S]*?(?:\|#|\z)""", """(?<!\\)"[\s\S]*?(?<!\\)(?:\\\\)*+"""", functionalWords,
         """[%@][\w.$-]+""" to Palette.Variable,
         """(?<=\()(?!(?:${functionalWords.control}|${functionalWords.keywords})\b)[A-Za-z_*+!?<>=/-][\w*+!?<>=/.-]*""" to Palette.Function,
     )
@@ -286,12 +320,15 @@ private fun rulesFor(language: String): Rules = when (language) {
 
 private val compiled = ConcurrentHashMap<String, Rules>()
 
-/** 이보다 긴 코드는 화면이 멈추지 않도록 강조하지 않는다. */
+/** 화면을 그리면서 강조할 수 있는 길이 */
 private const val MAX_HIGHLIGHT = 100_000
 
+/** 화면 밖에서 미리 강조할 때의 길이. 기기에서 몇 초 안에 끝나는 정도다. */
+private const val MAX_BACKGROUND = 1_000_000
+
 /** 정규식 기반의 가벼운 강조. 언어별 문법을 완전히 해석하지는 않는다. */
-fun highlight(code: String, language: String): AnnotatedString {
-    if (code.length > MAX_HIGHLIGHT) return AnnotatedString(code)
+fun highlight(code: String, language: String, limit: Int = MAX_HIGHLIGHT): AnnotatedString {
+    if (code.length > limit) return AnnotatedString(code)
     return colorize(code, language)
 }
 
@@ -318,9 +355,9 @@ fun expandTabs(code: String, language: String): String {
     }
 }
 
-/** 강조한 코드를 줄 단위로 나눈다. 구간이 겹치지 않고 순서대로 있으므로 한 번만 훑는다. */
+/** 강조한 코드를 줄 단위로 나눈다. 긴 코드는 오래 걸리므로 메인 스레드에서 부르지 않는다. 구간이 겹치지 않고 순서대로 있으므로 한 번만 훑는다. */
 fun highlightLines(code: String, language: String): List<AnnotatedString> {
-    val spans = highlight(code, language).spanStyles
+    val spans = highlight(code, language, MAX_BACKGROUND).spanStyles
     var start = 0
     var first = 0
     return code.split("\n").map { line ->
@@ -341,10 +378,10 @@ private fun colorize(code: String, language: String): AnnotatedString {
     val rules = compiled.getOrPut(canonicalLanguage(language)) { rulesFor(canonicalLanguage(language)) }
     return buildAnnotatedString {
         append(code)
-        // 수만 자짜리 주석이나 문자열은 정규식 엔진이 감당하지 못할 수 있다. 그때는 앞부분까지만 색을 넣는다.
+        // 정규식 엔진이 감당하지 못하는 코드가 있으면 앞부분까지만 색을 넣는다.
         // 기기의 엔진(ICU)은 StackOverflowError 대신 RuntimeException을 던질 수 있다.
         try {
-            for (match in rules.regex.findAll(code)) {
+            for (match in rules.regex.findAll(maskLetters(code))) {
                 val rule = rules.list.indices.first { match.groups[it + 1] != null }
                 addStyle(SpanStyle(color = rules.list[rule].second), match.range.first, match.range.last + 1)
             }

@@ -41,11 +41,13 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,10 +59,13 @@ import com.nodus.app.ChatViewModel
 import com.nodus.app.data.saveToDownloads
 import com.nodus.app.logic.ArtifactPreview
 import com.nodus.app.logic.artifactFileName
+import com.nodus.app.logic.codeLines
+import com.nodus.app.logic.hasMachineCode
 import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class ArtifactTab(val label: String) {
     VIEW("코드 보기"),
@@ -75,6 +80,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
     val document = remember(state.code) { ArtifactPreview.document(state.language, state.code) }
     var tab by remember(state) { mutableStateOf(if (document != null) ArtifactTab.PREVIEW else ArtifactTab.VIEW) }
     var reload by remember(state) { mutableIntStateOf(0) }
+    var hideMachineCode by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val runner = remember(state) { ConsoleRunner(context) }
     val copy = rememberCopy()
@@ -135,7 +141,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
             Box(Modifier.weight(1f)) {
                 ConsoleHost(runner)
                 when (tab) {
-                    ArtifactTab.VIEW -> CodeView(state)
+                    ArtifactTab.VIEW -> CodeView(state, hideMachineCode) { hideMachineCode = it }
                     ArtifactTab.EDIT -> CodeEditor(state)
                     ArtifactTab.PREVIEW -> if (document != null) {
                         key(reload, document) { WebPreview(document) }
@@ -175,32 +181,49 @@ private fun rememberSave(): (String, String) -> Unit {
     }
 }
 
+/** 이보다 긴 코드는 색 없이 먼저 보여주고, 색은 화면을 막지 않게 따로 계산해 넣는다. */
+private const val COLOR_AT_ONCE = 20_000
+
 @Composable
-private fun CodeView(state: ArtifactState) {
-    val lines = remember(state.code) { highlightLines(expandTabs(state.code, state.language), state.language) }
-    SelectionContainer {
-        LazyColumn(
-            Modifier.fillMaxSize().background(Palette.Background).horizontalScroll(rememberScrollState()).padding(vertical = 10.dp),
-        ) {
-            itemsIndexed(lines) { index, line ->
-                Row {
-                    Text(
-                        "${index + 1}",
-                        Modifier.width(48.dp).padding(end = 12.dp),
-                        color = Palette.Faint,
-                        fontFamily = JetBrainsMono,
-                        fontSize = LocalLayout.current.codeSize,
-                        lineHeight = LocalLayout.current.codeLine,
-                        textAlign = TextAlign.End,
-                    )
-                    Text(
-                        line,
-                        Modifier.padding(end = 16.dp),
-                        fontFamily = JetBrainsMono,
-                        fontSize = LocalLayout.current.codeSize,
-                        lineHeight = LocalLayout.current.codeLine,
-                        softWrap = false,
-                    )
+private fun CodeView(state: ArtifactState, hideMachineCode: Boolean, onHideMachineCode: (Boolean) -> Unit) {
+    val hasMachineCode = remember(state.code) { hasMachineCode(state.code) }
+    val hide = hasMachineCode && hideMachineCode
+    val source = remember(state.code, hide) { codeLines(state.code, hide) }
+    val text = remember(source) { expandTabs(source.joinToString("\n") { it.text }, state.language) }
+    var lines by remember(text) {
+        mutableStateOf(if (text.length <= COLOR_AT_ONCE) highlightLines(text, state.language) else text.split("\n").map(::AnnotatedString))
+    }
+    LaunchedEffect(text) {
+        if (text.length > COLOR_AT_ONCE) lines = withContext(Dispatchers.Default) { highlightLines(text, state.language) }
+    }
+    Column(Modifier.fillMaxSize().background(Palette.Background)) {
+        if (hasMachineCode) {
+            Row(Modifier.padding(start = 8.dp)) {
+                TextAction(if (hide) "기계어 보기" else "기계어 숨기기") { onHideMachineCode(!hide) }
+            }
+        }
+        SelectionContainer {
+            LazyColumn(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(vertical = 10.dp)) {
+                itemsIndexed(lines) { index, line ->
+                    Row {
+                        Text(
+                            "${source[index].number}",
+                            Modifier.width(48.dp).padding(end = 12.dp),
+                            color = Palette.Faint,
+                            fontFamily = JetBrainsMono,
+                            fontSize = LocalLayout.current.codeSize,
+                            lineHeight = LocalLayout.current.codeLine,
+                            textAlign = TextAlign.End,
+                        )
+                        Text(
+                            line,
+                            Modifier.padding(end = 16.dp),
+                            fontFamily = JetBrainsMono,
+                            fontSize = LocalLayout.current.codeSize,
+                            lineHeight = LocalLayout.current.codeLine,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }

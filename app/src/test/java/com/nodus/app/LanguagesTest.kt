@@ -2,13 +2,17 @@ package com.nodus.app
 
 import androidx.compose.ui.graphics.Color
 import com.nodus.app.logic.canonicalLanguage
+import com.nodus.app.logic.codeLines
 import com.nodus.app.logic.extensionFor
+import com.nodus.app.logic.hasMachineCode
 import com.nodus.app.logic.languageOf
+import com.nodus.app.logic.sameLanguage
 import com.nodus.app.ui.Palette
 import com.nodus.app.ui.expandTabs
 import com.nodus.app.ui.highlight
 import com.nodus.app.ui.highlightLines
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -100,6 +104,56 @@ class LanguagesTest {
         for ((language, extension) in files) assertEquals(language, extension, extensionFor(language))
         assertEquals("dockerfile", languageOf("a/Dockerfile"))
         assertEquals("cmake", languageOf("CMakeLists.txt"))
+        for ((path, language) in listOf("src/exploit.cc" to "cpp", "boot.S" to "nasm", "Makefile" to "makefile", "ci.yaml" to "yaml", "a.py" to "python")) {
+            assertTrue(path, sameLanguage(path, "artifact." + extensionFor(language)))
+        }
+        assertFalse(sameLanguage("a.py", "b.c"))
+    }
+
+    @Test
+    fun koreanNextToCode() {
+        for ((language, code, token) in listOf(
+            Triple("c", "main은 x", "main"), Triple("asm", "  mov eax, 0x10을 더함", "0x10"), Triple("", "주소는 0x401136입니다", "0x401136"),
+        )) {
+            val span = highlight(code, language).spanStyles.first { it.start == code.indexOf(token) }
+            assertEquals(code, code.indexOf(token) + token.length, span.end)
+        }
+        check("python", "변수1 = 3", "변수1" to Palette.Variable, "3" to Palette.Number)
+    }
+
+    @Test
+    fun stringsCloseAtTheRightQuote() {
+        check("c", "f(\"a\\\"b\", \"\\\\\", x, \"\", y)", "\"a\\\"b\"" to Palette.Literal, "\"\\\\\"" to Palette.Literal, "x" to Palette.Variable, "y" to Palette.Variable)
+        check("python", "a = 'it\\'s' + '' + b", "'it\\'s'" to Palette.Literal, "b" to Palette.Variable)
+        check("rust", "let s = \"a\\\\\"; let t = \"b\\\"\n c\"; z", "\"a\\\\\"" to Palette.Literal, "\"b\\\"\n c\"" to Palette.Literal, "z" to Palette.Variable)
+        check("powershell", "\$a = \"x`\"y\"; Get-Item", "\"x`\"y\"" to Palette.Literal, "Get-Item" to Palette.Function)
+        check("bash", "echo \"a\\\"b\" 'c' d", "\"a\\\"b\"" to Palette.Literal, "'c'" to Palette.Literal, "d" to Palette.Variable)
+    }
+
+    @Test
+    fun colorsAfterLongParts() {
+        for (long in listOf("\"${"x".repeat(60_000)}\"", "\"${"\\x41".repeat(30_000)}\"", "/*${" y".repeat(40_000)}*/", "z".repeat(60_000))) {
+            val code = "$long; return 1"
+            val last = highlightLines(code, "c").single().spanStyles.last()
+            assertEquals(Palette.Number, last.item.color)
+        }
+    }
+
+    @Test
+    fun hidesMachineCode() {
+        val dump = "0000000000401136 <main>:\n  401136:\t55                   \tpush   rbp\n  401137:\t48 b8 88 77 66 55 44 \tmovabs rax,0x1\n" +
+            "  40113e:\t33 22 11 \n  400580:\ta9bf7bfd \tstp\tx29, x30\n  8000:\tb580      \tpush\t{r7, lr}\n  401150:   c3   ret"
+        assertTrue(hasMachineCode(dump))
+        val lines = codeLines(dump, hideMachineCode = true)
+        assertEquals(listOf(1, 2, 3, 5, 6, 7), lines.map { it.number })
+        assertEquals(
+            listOf("0000000000401136 <main>:", "  401136:  push   rbp", "  401137:  movabs rax,0x1", "  400580:  stp\tx29, x30", "  8000:  push\t{r7, lr}", "  401150:  ret"),
+            lines.map { it.text },
+        )
+        assertEquals(dump, codeLines(dump, hideMachineCode = false).joinToString("\n") { it.text })
+        for (other in listOf("=> 0x401136 <+4>:\tsub    rsp,0x10", "main:\n  mov eax, 1", "  401136: db 0x90", "a: 10", "  401136:\tadd    eax,1")) {
+            assertFalse(other, hasMachineCode(other))
+        }
     }
 
     @Test

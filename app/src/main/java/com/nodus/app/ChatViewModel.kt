@@ -62,6 +62,7 @@ import com.nodus.app.logic.makeTitle
 import com.nodus.app.logic.parseMemoryCommand
 import com.nodus.app.logic.reasoningFor
 import com.nodus.app.logic.rate
+import com.nodus.app.logic.sameLanguage
 import com.nodus.app.logic.sameModel
 import com.nodus.app.logic.speakable
 import com.nodus.app.logic.runLocalCommand
@@ -802,7 +803,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // AI가 고친 코드라면 이 대화에 마지막으로 첨부한 같은 종류의 저장소 파일이 대상일 가능성이 높다.
         val fallback = artifactFileName(state.language, LocalDateTime.now())
         val based = current.messages.flatMap { it.attachments }.lastOrNull {
-            it.repoPath.isNotEmpty() && languageOf(it.repoPath) == languageOf(fallback)
+            it.repoPath.isNotEmpty() && sameLanguage(it.repoPath, fallback)
         }
         github.startPush(state, fallback, based)
     }

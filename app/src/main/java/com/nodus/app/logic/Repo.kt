@@ -49,6 +49,10 @@ fun languageOf(path: String): String {
     }
 }
 
+/** a.cc와 b.cpp, Makefile과 b.mk처럼 확장자가 달라도 같은 언어의 파일인지. */
+fun sameLanguage(path: String, other: String): Boolean =
+    canonicalLanguage(languageOf(path)) == canonicalLanguage(languageOf(other))
+
 fun isAllCrlf(text: String): Boolean = "\r\n" in text && !Regex("(?<!\r)\n|\r(?!\n)").containsMatchIn(text)
 
 /** 다시 저장해도 내용이 변하지 않도록 UTF-8만 받는다. 바이너리나 다른 인코딩이면 null이다. */
