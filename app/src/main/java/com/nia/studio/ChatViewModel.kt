@@ -9,19 +9,28 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nia.studio.data.AppSettings
+import com.nia.studio.data.Attachment
+import com.nia.studio.data.AttachmentStore
 import com.nia.studio.data.Backup
+import com.nia.studio.data.CatalogStore
 import com.nia.studio.data.ChatMessage
 import com.nia.studio.data.ChatSession
 import com.nia.studio.data.Citation
 import com.nia.studio.data.MemoryItem
+import com.nia.studio.data.ModelInfo
 import com.nia.studio.data.Personalization
 import com.nia.studio.data.PrefsStore
 import com.nia.studio.data.Role
 import com.nia.studio.data.SessionStore
+import com.nia.studio.data.UsageRecord
 import com.nia.studio.logic.Budget
 import com.nia.studio.logic.PromptBuilder
 import com.nia.studio.logic.RefusalDetector
 import com.nia.studio.logic.Segment
+import com.nia.studio.logic.SpendPlanner
+import com.nia.studio.logic.estimateTokens
+import com.nia.studio.logic.find
+import com.nia.studio.logic.formatSize
 import com.nia.studio.logic.formatUsd
 import com.nia.studio.logic.makeTitle
 import com.nia.studio.logic.parseMemoryCommand
@@ -41,10 +50,24 @@ import kotlinx.coroutines.withContext
 
 enum class Screen { CHAT, SETTINGS, MEMORY }
 
+enum class PickerTarget { PRIMARY, FALLBACK }
+
+enum class AlertAction { NONE, SETTINGS, TOP_UP }
+
+data class Alert(val message: String, val action: AlertAction = AlertAction.NONE)
+
+private const val MAX_REQUEST_ATTACHMENT_BYTES = 20L * 1024 * 1024
+
+private fun messageTokens(message: ChatMessage): Int =
+    if (message.role == Role.NOTICE) 0 else estimateTokens(message.content) + message.attachments.sumOf { it.tokens }
+
 class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = PrefsStore(app)
     private val store = SessionStore(app)
+    private val catalogStore = CatalogStore(app)
+    private val files = AttachmentStore(app)
     private val client = OpenRouterClient()
+    private val startedAt = System.currentTimeMillis()
 
     var settings by mutableStateOf(prefs.settings)
         private set
@@ -72,14 +95,49 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var artifact by mutableStateOf<Segment.Code?>(null)
     var input by mutableStateOf("")
 
-    /** 경고 다이얼로그 문구. */
-    var alert by mutableStateOf<String?>(null)
+    var alert by mutableStateOf<Alert?>(null)
+
+    /** 모든 OpenRouter 모델. */
+    var catalog by mutableStateOf<List<ModelInfo>>(emptyList())
+        private set
+    var loadingModels by mutableStateOf(false)
+        private set
+    var modelsError by mutableStateOf<String?>(null)
+        private set
+    var pickerTarget by mutableStateOf<PickerTarget?>(null)
+
+    var checkingKey by mutableStateOf(false)
+        private set
+    var keyError by mutableStateOf<String?>(null)
+        private set
+
+    /** 아직 보내지 않은 첨부 파일. */
+    var pending by mutableStateOf<List<Attachment>>(emptyList())
+        private set
+    var attaching by mutableStateOf(false)
+        private set
+
+    private val systemTokens by derivedStateOf { estimateTokens(PromptBuilder.build(settings, personalization)) }
+    private val historyTokens by derivedStateOf { current.messages.sumOf(::messageTokens) }
+
+    /** 지금 보낼 요청 전체(시스템 프롬프트 + 이전 대화 + 입력)의 추정 입력 토큰. PDF는 빠져 있다. */
+    val requestTokens by derivedStateOf {
+        systemTokens + historyTokens + estimateTokens(input) + pending.sumOf { it.tokens }
+    }
+    val primaryInfo by derivedStateOf { catalog.find(settings.primaryModel) }
 
     init {
         viewModelScope.launch {
             val loaded = store.loadAll()
             sessions = (sessions + loaded).distinctBy { it.id }.sortedByDescending { it.updatedAt }
+            val used = sessions.flatMap { s -> s.messages.flatMap { m -> m.attachments.map { it.id } } }.toSet()
+            files.deleteOrphans(used + pending.map { it.id }, startedAt)
         }
+        viewModelScope.launch {
+            val cached = catalogStore.load()
+            if (catalog.isEmpty()) catalog = cached
+        }
+        refreshModels()
         viewModelScope.launch {
             while (true) {
                 val rolled = Budget.rollover(usage, today())
@@ -87,7 +145,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 delay(30_000)
             }
         }
-        refreshBalance()
     }
 
     // ---- 설정 / 메모리 ----
@@ -139,6 +196,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteSession(id: String) {
         if (streamingSessionId == id) job?.cancel()
+        sessions.firstOrNull { it.id == id }?.let { s -> files.delete(s.messages.flatMap { it.attachments }) }
         sessions = sessions.filterNot { it.id == id }
         store.delete(id)
         if (currentId == id) newChat()
@@ -148,7 +206,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun send() {
         val text = input.trim()
-        if (text.isEmpty() || streamingSessionId != null) return
+        if ((text.isEmpty() && pending.isEmpty()) || streamingSessionId != null || attaching) return
 
         val memory = parseMemoryCommand(text)
         if (memory != null) {
@@ -156,57 +214,167 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 "사용법: /기억해 <내용> 또는 /memory <내용>"
             } else {
                 updatePersonalization { it.copy(memories = it.memories + MemoryItem(text = memory)) }
-                "🧠 메모리에 저장되었습니다: $memory"
+                "메모리에 저장되었습니다: $memory"
             }
             input = ""
             append(currentId, ChatMessage(role = Role.NOTICE, content = notice))
             return
         }
-        if (!canSpend()) return
+        val message = ChatMessage(role = Role.USER, content = text, attachments = pending)
+        val models = route(settings)
+        val plan = preflight(current.messages + message, models) ?: return
         input = ""
+        pending = emptyList()
         val id = currentId
-        append(id, ChatMessage(role = Role.USER, content = text))
-        generate(id)
+        append(id, message)
+        generate(id, models, plan)
     }
 
     /** 마지막 사용자 메시지 이후를 지우고 다시 생성한다. */
     fun regenerate() {
-        if (streamingSessionId != null || !canSpend()) return
+        if (streamingSessionId != null) return
         val session = current
         val lastUser = session.messages.indexOfLast { it.role == Role.USER }
         if (lastUser < 0) return
-        updateSession(session.id) { it.copy(messages = it.messages.take(lastUser + 1)) }
-        generate(session.id)
+        val kept = session.messages.take(lastUser + 1)
+        val models = route(settings)
+        val plan = preflight(kept, models) ?: return
+        updateSession(session.id) { it.copy(messages = kept) }
+        generate(session.id, models, plan)
     }
 
     fun stop() {
         job?.cancel()
     }
 
-    private fun canSpend(): Boolean {
+    /** 보낼 수 있으면 요청 계획을, 막아야 하면 경고를 띄우고 null을 돌려준다. */
+    private fun preflight(history: List<ChatMessage>, models: List<String>): SpendPlanner.Plan.Send? {
         if (settings.apiKey.isBlank()) {
-            alert = "OpenRouter API 키가 없습니다. 설정에서 키를 먼저 입력해 주세요."
-            return false
+            alert = Alert("OpenRouter API 키를 먼저 입력해 주세요.", AlertAction.SETTINGS)
+            return null
         }
-        if (settings.primaryModel.isBlank()) {
-            alert = "주력 모델이 비어 있습니다. 설정에서 모델을 선택해 주세요."
-            return false
+        if (models.first().isBlank()) {
+            alert = Alert("모델을 먼저 선택해 주세요.", AlertAction.SETTINGS)
+            return null
         }
-        val limit = Budget.reachedLimit(settings, usage, today()) ?: return true
-        alert = "⚠️ 설정한 사용 한도(${formatUsd(limit)})에 도달했습니다. 설정에서 한도를 늘리거나 초기화해 주세요."
-        return false
+        Budget.reachedLimit(settings, usage, today())?.let {
+            alert = Alert(
+                "설정한 사용 한도(${formatUsd(it)})에 도달했습니다. 설정에서 한도를 늘리거나 초기화해 주세요.",
+                AlertAction.SETTINGS,
+            )
+            return null
+        }
+        if (history.sumOf { m -> m.attachments.sumOf { it.size } } > MAX_REQUEST_ATTACHMENT_BYTES) {
+            alert = Alert("이 대화의 첨부 파일이 합계 ${formatSize(MAX_REQUEST_ATTACHMENT_BYTES)}를 넘어 보낼 수 없습니다. 새 대화를 시작해 주세요.")
+            return null
+        }
+        val left = balance?.remaining
+        val limitLeft = Budget.remaining(settings, usage, today())
+        val tokens = systemTokens + history.sumOf(::messageTokens)
+        val plan = SpendPlanner.plan(
+            settings.maxTokens, models.map(catalog::find), tokens, listOfNotNull(left, limitLeft).minOrNull(),
+        )
+        if (plan is SpendPlanner.Plan.Send) return plan
+        alert = if (limitLeft != null && (left == null || limitLeft < left)) {
+            Alert("남은 사용 한도(${formatUsd(limitLeft)})로는 이 요청을 보낼 수 없습니다.", AlertAction.SETTINGS)
+        } else {
+            refreshBalance()
+            Alert(
+                "선불 크레딧이 부족합니다 (잔액 ${formatUsd(left ?: 0.0)}). 충전하거나 더 저렴한 모델을 선택해 주세요.",
+                AlertAction.TOP_UP,
+            )
+        }
+        return null
     }
 
-    private fun generate(sessionId: String) {
-        val config = settings
+    /** 주력 모델과, 자동 전환이 켜져 있고 실제로 존재하는 예비 모델. */
+    private fun route(config: AppSettings): List<String> {
         val primary = config.primaryModel.trim()
-        val fallback = config.fallbackModel.trim()
-            .takeIf { config.autoFallback && it.isNotEmpty() && it != primary }
+        val fallback = config.fallbackModel.trim().takeIf {
+            config.autoFallback && it.isNotEmpty() && it != primary && (catalog.isEmpty() || catalog.find(it)?.chat == true)
+        }
+        return listOfNotNull(primary, fallback)
+    }
+
+    // ---- API 키 / 모델 / 첨부 ----
+
+    fun saveApiKey(input: String) {
+        val key = input.trim()
+        if (key.isEmpty() || checkingKey) return
+        checkingKey = true
+        keyError = null
+        viewModelScope.launch {
+            try {
+                client.checkKey(key)
+                updateSettings { it.copy(apiKey = key) }
+                refreshBalance()
+            } catch (e: IOException) {
+                keyError = if (e is ApiException && e.code == 401) "유효하지 않은 키입니다." else "키를 확인하지 못했습니다. ${describe(e)}"
+            } finally {
+                checkingKey = false
+            }
+        }
+    }
+
+    fun removeApiKey() {
+        updateSettings { it.copy(apiKey = "") }
+        refreshBalance()
+    }
+
+    fun refreshModels() {
+        if (loadingModels) return
+        loadingModels = true
+        viewModelScope.launch {
+            try {
+                val loaded = client.models()
+                catalog = loaded
+                modelsError = null
+                catalogStore.save(loaded)
+            } catch (e: IOException) {
+                modelsError = describe(e)
+            } finally {
+                loadingModels = false
+            }
+        }
+    }
+
+    fun selectModel(id: String) {
+        val target = pickerTarget
+        updateSettings {
+            if (target == PickerTarget.FALLBACK) it.copy(fallbackModel = id) else it.copy(primaryModel = id)
+        }
+        pickerTarget = null
+    }
+
+    fun attach(uri: Uri) {
+        attaching = true
+        viewModelScope.launch {
+            try {
+                pending = pending + files.import(uri)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                alert = Alert(e.message ?: "파일을 읽지 못했습니다.")
+            } finally {
+                attaching = false
+            }
+        }
+    }
+
+    fun detach(attachment: Attachment) {
+        pending = pending - attachment
+        files.delete(listOf(attachment))
+    }
+
+    private fun generate(sessionId: String, models: List<String>, plan: SpendPlanner.Plan.Send) {
+        val config = settings
+        val primary = models.first()
+        val fallback = models.getOrNull(1)
         streamingSessionId = sessionId
         updateSession(sessionId) { it.copy(model = primary) }
         job = viewModelScope.launch {
             try {
-                val first = attempt(config, sessionId, primary, fallback)
+                val first = attempt(config, sessionId, primary, fallback, plan)
                 // models 라우팅으로 이미 예비 모델이 답했다면 다시 시도할 이유가 없다.
                 val servedByFallback = fallback != null && first.model.startsWith(fallback.substringBefore(':'))
                 if (fallback != null && first.refused && !servedByFallback) {
@@ -214,10 +382,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         ChatMessage(
                             id = it.id,
                             role = Role.NOTICE,
-                            content = "🔄 과잉 거부 감지됨 — 예비 모델($fallback)로 자동 전환하여 분석을 이어갑니다...",
+                            content = "과잉 거부 감지됨 — 예비 모델($fallback)로 자동 전환하여 분석을 이어갑니다...",
                         )
                     }
-                    if (canSpend()) attempt(config, sessionId, fallback, null)
+                    // 첫 응답의 비용이 반영된 잔액과 한도로 다시 검사한다.
+                    val history = sessions.firstOrNull { it.id == sessionId }?.messages.orEmpty()
+                    preflight(history, listOf(fallback))?.let { attempt(config, sessionId, fallback, null, it) }
                 }
             } finally {
                 streamingSessionId = null
@@ -235,6 +405,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         sessionId: String,
         model: String,
         fallback: String?,
+        plan: SpendPlanner.Plan.Send,
     ): Outcome {
         val apiKey = config.apiKey.trim()
         val history = sessions.firstOrNull { it.id == sessionId }?.messages.orEmpty()
@@ -265,7 +436,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         suspend fun collect(includeSampling: Boolean) {
-            val body = ChatRequest.build(config, model, fallback, system, history, includeSampling)
+            val body = withContext(Dispatchers.IO) {
+                ChatRequest.build(config, model, fallback, system, history, plan.maxTokens, includeSampling, files::read)
+            }
             client.stream(apiKey, body).collect { event ->
                 when (event) {
                     is StreamEvent.Meta -> {
@@ -302,7 +475,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 collect(includeSampling = false)
             }
             when {
-                finish == "length" -> error = "최대 토큰에 도달해 답변이 잘렸습니다. 설정에서 최대 토큰을 늘려 주세요."
+                finish == "length" && plan.limited ->
+                    error = "남은 크레딧 또는 사용 한도에 맞춰 답변 길이를 ${plan.maxTokens}토큰으로 줄여 잘렸습니다."
+                finish == "length" -> error = "최대 응답 토큰에 도달해 답변이 잘렸습니다. 설정에서 늘릴 수 있습니다."
                 text.isBlank() && finish != "content_filter" && finish != "refusal" -> error = "모델이 빈 응답을 보냈습니다."
             }
         } catch (e: CancellationException) {
@@ -319,15 +494,21 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun recordCost(apiKey: String, sessionId: String, messageId: String, generationId: String?, cost: Double?) {
         if (cost != null) {
-            setUsageRecord(Budget.add(usage, today(), cost))
+            charge(cost)
         } else if (generationId != null) {
             viewModelScope.launch {
                 val late = client.generationCost(apiKey, generationId) ?: return@launch
-                setUsageRecord(Budget.add(usage, today(), late))
+                charge(late)
                 replaceMessage(sessionId, messageId) { it.copy(cost = late) }
                 persist(sessionId)
             }
         }
+    }
+
+    /** 서버의 잔액 갱신이 늦을 수 있어 화면의 잔액에서도 바로 뺀다. */
+    private fun charge(cost: Double) {
+        setUsageRecord(Budget.add(usage, today(), cost))
+        balance = balance?.let { it.copy(remaining = it.remaining - cost) }
     }
 
     // ---- 백업 ----
@@ -336,7 +517,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val snapshot = sessions
         val personal = personalization
         viewModelScope.launch {
-            alert = try {
+            val result = try {
                 withContext(Dispatchers.IO) {
                     val text = if (markdown) Backup.exportMarkdown(snapshot) else Backup.exportJson(snapshot, personal)
                     val out = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
@@ -349,12 +530,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 "내보내기 실패: ${e.message}"
             }
+            alert = Alert(result)
         }
     }
 
     fun importBackup(uri: Uri) {
         viewModelScope.launch {
-            alert = try {
+            val result = try {
                 val data = withContext(Dispatchers.IO) {
                     val stream = getApplication<Application>().contentResolver.openInputStream(uri)
                         ?: throw IOException("파일을 열 수 없습니다.")
@@ -374,6 +556,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 "불러오기 실패: ${e.message}"
             }
+            alert = Alert(result)
         }
     }
 
@@ -419,7 +602,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         sessions.firstOrNull { it.id == id }?.let(store::save)
     }
 
-    private fun setUsageRecord(value: com.nia.studio.data.UsageRecord) {
+    private fun setUsageRecord(value: UsageRecord) {
         usage = value
         prefs.usage = value
     }
@@ -430,8 +613,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (e !is ApiException) return "네트워크 오류: ${e.message ?: e.javaClass.simpleName}"
         val hint = when (e.code) {
             401 -> "API 키가 올바른지 확인해 주세요."
-            402 -> "크레딧이 부족합니다. 충전하거나 설정에서 최대 토큰을 줄여 주세요."
-            403 -> "이 키의 권한 또는 한도를 확인해 주세요."
+            402 -> "선불 크레딧이 부족합니다. 충전하거나 최대 응답 토큰을 줄이거나 더 저렴한 모델을 선택해 주세요."
+            403 -> "키의 권한 또는 키에 걸린 한도를 확인해 주세요."
             404 -> "모델 이름을 확인해 주세요."
             429 -> "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."
             else -> ""

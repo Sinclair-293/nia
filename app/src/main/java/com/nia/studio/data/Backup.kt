@@ -20,7 +20,7 @@ object Backup {
     private val gson = Gson()
     private val pretty = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
-    /** 세션 ID는 파일 이름이 되므로 경로 문자가 섞인 ID를 받아들이지 않는다. */
+    /** 세션과 첨부 ID는 파일 이름이 되므로 경로 문자가 섞인 ID를 받아들이지 않는다. */
     private val safeId = Regex("[A-Za-z0-9-]{1,64}")
 
     fun encodeSession(session: ChatSession): String = gson.toJson(session)
@@ -61,6 +61,7 @@ object Backup {
                     else -> "안내"
                 }
                 append("\n### $who\n\n${message.content}\n")
+                message.attachments.forEach { append("\n첨부: ${it.name}\n") }
                 message.error?.let { append("\n> $it\n") }
                 message.citations.forEach { append("\n- [${it.title}](${it.url})") }
                 if (message.citations.isNotEmpty()) append("\n")
@@ -93,6 +94,17 @@ object Backup {
         citations = o.items("citations").filter { it.isJsonObject }.mapNotNull {
             val c = it.asJsonObject
             c.str("url")?.let { url -> Citation(c.str("title") ?: url, url) }
+        },
+        attachments = o.items("attachments").filter { it.isJsonObject }.mapNotNull {
+            val a = it.asJsonObject
+            val id = a.str("id")?.takeIf(safeId::matches) ?: return@mapNotNull null
+            Attachment(
+                id = id,
+                name = a.str("name").orEmpty(),
+                isPdf = a.str("isPdf") == "true",
+                size = a.dbl("size")?.toLong() ?: 0,
+                tokens = a.dbl("tokens")?.toInt() ?: 0,
+            )
         },
         error = o.str("error"),
         createdAt = o.dbl("createdAt")?.toLong() ?: 0L,

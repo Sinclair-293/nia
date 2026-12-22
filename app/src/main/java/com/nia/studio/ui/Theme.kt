@@ -13,7 +13,7 @@ object Palette {
     val Text = Color(0xFFD4D4D4)
     val Muted = Color(0xFF9D9D9D)
     val Blue = Color(0xFF4FC1FF)
-    val UserBubble = Color(0xFF094771)
+    val Selected = Color(0xFF094771)
     val Error = Color(0xFFF48771)
 
     val Keyword = Color(0xFF569CD6)
@@ -26,11 +26,11 @@ object Palette {
 private val colors = darkColorScheme(
     primary = Palette.Blue,
     onPrimary = Color(0xFF00324A),
-    primaryContainer = Palette.UserBubble,
+    primaryContainer = Palette.Selected,
     onPrimaryContainer = Color.White,
     secondary = Color(0xFF4EC9B0),
     onSecondary = Color(0xFF00382E),
-    secondaryContainer = Palette.UserBubble,
+    secondaryContainer = Palette.Selected,
     onSecondaryContainer = Color.White,
     background = Palette.Background,
     onBackground = Palette.Text,

@@ -1,5 +1,7 @@
 package com.nia.studio.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,29 +20,32 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddComment
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -57,18 +62,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nia.studio.ChatViewModel
+import com.nia.studio.PickerTarget
 import com.nia.studio.Screen
 import com.nia.studio.data.ChatMessage
 import com.nia.studio.data.PresetMode
 import com.nia.studio.data.Role
 import com.nia.studio.logic.Segment
-import com.nia.studio.logic.estimateTokens
+import com.nia.studio.logic.formatSize
 import com.nia.studio.logic.formatUsd
 import com.nia.studio.logic.parseSegments
 
@@ -90,20 +97,28 @@ fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit) {
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Palette.Sidebar),
                 )
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Badge(vm.settings.primaryModel) { vm.screen = Screen.SETTINGS }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton({ vm.pickerTarget = PickerTarget.PRIMARY }, Modifier.weight(1f, fill = false)) {
+                        Text(
+                            vm.settings.primaryModel.ifEmpty { "모델 선택" },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 12.sp,
+                        )
+                    }
                     val balance = vm.balance
                     val left = when {
                         balance == null -> "잔액: -"
                         balance.isKeyLimit -> "키 한도 잔여: ${formatUsd(balance.remaining)}"
                         else -> "잔액: ${formatUsd(balance.remaining)}"
                     }
-                    val locked = if (vm.settings.budgetLock) " 🔒" else ""
-                    Badge("$left | 오늘: ${formatUsd(vm.usage.today)}$locked", vm::refreshBalance)
+                    Text(
+                        "$left | 오늘: ${formatUsd(vm.usage.today)}",
+                        Modifier.clickable(onClick = vm::refreshBalance).padding(8.dp),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        color = if (balance != null && balance.remaining <= 0) Palette.Error else Palette.Text,
+                    )
                 }
             }
         },
@@ -115,28 +130,12 @@ fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit) {
 }
 
 @Composable
-private fun Badge(text: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = Palette.Border, shape = RoundedCornerShape(6.dp)) {
-        Text(text, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 12.sp, maxLines = 1)
-    }
-}
-
-@Composable
 private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
     val session = vm.current
     val messages = session.messages
     if (messages.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(padding).padding(32.dp), Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(PresetMode.of(vm.settings.mode).label, fontSize = 20.sp)
-                Text(
-                    if (vm.settings.apiKey.isBlank()) "설정에서 OpenRouter API 키를 먼저 입력하세요."
-                    else "무엇이든 물어보세요. /기억해 <내용>으로 메모리에 저장할 수 있습니다.",
-                    Modifier.padding(top = 8.dp),
-                    color = Palette.Muted,
-                    fontSize = 13.sp,
-                )
-            }
+        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+            if (vm.settings.apiKey.isBlank()) ApiKeyForm(vm)
         }
         return
     }
@@ -169,7 +168,7 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
         items(messages, key = { it.id }) { message ->
             val streaming = vm.streamingSessionId == session.id && message.id == last.id
             when (message.role) {
-                Role.USER -> UserBubble(message)
+                Role.USER -> UserMessage(message)
                 Role.ASSISTANT -> AssistantMessage(
                     message = message,
                     streaming = streaming,
@@ -185,24 +184,21 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
 }
 
 @Composable
-private fun UserBubble(message: ChatMessage) {
-    Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
-        Surface(Modifier.widthIn(max = 320.dp), color = Palette.UserBubble, shape = RoundedCornerShape(14.dp)) {
-            SelectionContainer {
-                Text(message.content, Modifier.padding(12.dp), color = Color.White, fontSize = 15.sp)
+private fun UserMessage(message: ChatMessage) {
+    Surface(Modifier.fillMaxWidth(), color = Palette.Raised, contentColor = Palette.Text) {
+        Column(Modifier.padding(12.dp)) {
+            message.attachments.forEach {
+                Text("첨부: ${it.name} (${formatSize(it.size)})", fontSize = 12.sp, color = Palette.Muted)
+            }
+            if (message.content.isNotEmpty()) {
+                SelectionContainer { Text(message.content, fontSize = 15.sp) }
             }
         }
     }
 }
 
 @Composable
-private fun Notice(message: ChatMessage) {
-    Box(Modifier.fillMaxWidth(), Alignment.Center) {
-        Surface(color = Palette.Raised, shape = RoundedCornerShape(10.dp)) {
-            Text(message.content, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = 13.sp)
-        }
-    }
-}
+private fun Notice(message: ChatMessage) = Text(message.content, fontSize = 13.sp, color = Palette.Muted)
 
 @Composable
 private fun AssistantMessage(
@@ -251,9 +247,9 @@ private fun AssistantMessage(
 @Composable
 private fun Reasoning(text: String) {
     var open by remember { mutableStateOf(false) }
-    Surface(color = Palette.Sidebar, shape = RoundedCornerShape(8.dp)) {
-        Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(10.dp)) {
-            Text("💭 추론 과정 (${text.length}자) ${if (open) "접기" else "펼치기"}", fontSize = 12.sp, color = Palette.Muted)
+    Surface(color = Palette.Sidebar) {
+        Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(8.dp)) {
+            Text("추론 과정 (${text.length}자) ${if (open) "접기" else "펼치기"}", fontSize = 12.sp, color = Palette.Muted)
             if (open) Text(text, Modifier.padding(top = 6.dp), fontSize = 13.sp, color = Palette.Muted)
         }
     }
@@ -270,10 +266,10 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
         val shown = if (code.closed) lines.take(CARD_LINES) else lines.takeLast(CARD_LINES)
         highlight(shown.joinToString("\n"), code.language) to lines.size
     }
-    Surface(color = Palette.Sidebar, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, Palette.Border)) {
+    Surface(color = Palette.Sidebar, border = BorderStroke(1.dp, Palette.Border)) {
         Column(Modifier.fillMaxWidth()) {
             Row(
-                Modifier.fillMaxWidth().background(Palette.Raised).padding(start = 12.dp),
+                Modifier.fillMaxWidth().padding(start = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -310,6 +306,10 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
 @Composable
 private fun Composer(vm: ChatViewModel) {
     val streaming = vm.streamingSessionId != null
+    // 여러 형식(.c, .py 등)의 MIME 타입이 기기마다 달라 모두 열어 두고 내용으로 판별한다.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
+        if (it != null) vm.attach(it)
+    }
     Column(
         Modifier.background(Palette.Sidebar)
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
@@ -322,7 +322,7 @@ private fun Composer(vm: ChatViewModel) {
             FilterChip(
                 selected = vm.settings.webSearch,
                 onClick = { vm.updateSettings { it.copy(webSearch = !it.webSearch) } },
-                label = { Text("🌐 웹 검색 연동") },
+                label = { Text("웹 검색") },
             )
             PresetMode.entries.forEach { mode ->
                 FilterChip(
@@ -332,28 +332,80 @@ private fun Composer(vm: ChatViewModel) {
                 )
             }
         }
+        if (vm.pending.isNotEmpty() || vm.attaching) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                vm.pending.forEach { file ->
+                    InputChip(
+                        selected = false,
+                        onClick = {},
+                        label = { Text("${file.name} (${formatSize(file.size)})") },
+                        trailingIcon = {
+                            IconButton({ vm.detach(file) }, Modifier.size(24.dp)) {
+                                Icon(Icons.Default.Close, "${file.name} 첨부 삭제", Modifier.size(16.dp))
+                            }
+                        },
+                    )
+                }
+                if (vm.attaching) Text("파일 읽는 중", fontSize = 12.sp, color = Palette.Muted)
+            }
+        }
         Row(verticalAlignment = Alignment.Bottom) {
+            IconButton({ picker.launch("*/*") }, Modifier.padding(bottom = 4.dp), enabled = !vm.attaching) {
+                Icon(Icons.Default.AttachFile, "파일 첨부")
+            }
             OutlinedTextField(
                 value = vm.input,
                 onValueChange = { vm.input = it },
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("메시지 입력") },
                 maxLines = 6,
-                shape = RoundedCornerShape(14.dp),
             )
             FilledIconButton(
                 onClick = { if (streaming) vm.stop() else vm.send() },
-                enabled = streaming || vm.input.isNotBlank(),
+                enabled = streaming || (!vm.attaching && (vm.input.isNotBlank() || vm.pending.isNotEmpty())),
                 modifier = Modifier.padding(start = 8.dp, bottom = 4.dp).size(48.dp),
             ) {
                 if (streaming) Icon(Icons.Default.Stop, "중단") else Icon(Icons.AutoMirrored.Filled.Send, "전송")
             }
         }
-        Text(
-            "${vm.input.length}자 · 약 ${estimateTokens(vm.input)}토큰 (추정)",
-            Modifier.padding(vertical = 4.dp),
-            fontSize = 11.sp,
-            color = Palette.Muted,
+        if (!streaming) {
+            val price = vm.primaryInfo?.promptPrice?.let { " · 입력 비용 약 ${formatUsd(it * vm.requestTokens)}" }.orEmpty()
+            val pdf = if (vm.pending.any { it.isPdf }) " (PDF 제외)" else ""
+            Text(
+                "${vm.input.length}자 · 대화 포함 약 ${vm.requestTokens}토큰$price$pdf",
+                Modifier.padding(vertical = 4.dp),
+                fontSize = 11.sp,
+                color = Palette.Muted,
+            )
+        }
+    }
+}
+
+/** 키를 OpenRouter에 확인한 뒤에만 저장한다. */
+@Composable
+fun ApiKeyForm(vm: ChatViewModel, onSaved: () -> Unit = {}) {
+    var key by remember { mutableStateOf("") }
+    val before = remember { vm.settings.apiKey }
+    LaunchedEffect(vm.settings.apiKey) { if (vm.settings.apiKey != before) onSaved() }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = key,
+            onValueChange = { key = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("OpenRouter API 키") },
+            placeholder = { Text("sk-or-...") },
+            singleLine = true,
+            isError = vm.keyError != null,
+            supportingText = vm.keyError?.let { { Text(it) } },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
+        Button({ vm.saveApiKey(key) }, enabled = key.isNotBlank() && !vm.checkingKey) {
+            Text(if (vm.checkingKey) "확인 중" else "확인 후 저장")
+        }
     }
 }

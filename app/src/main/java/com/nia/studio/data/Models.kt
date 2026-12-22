@@ -12,6 +12,16 @@ object Role {
 
 data class Citation(val title: String = "", val url: String = "")
 
+/** 파일 내용은 filesDir/attachments/<id>에 있고 여기에는 정보만 둔다. */
+data class Attachment(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String = "",
+    val isPdf: Boolean = false,
+    val size: Long = 0,
+    /** 텍스트 파일의 추정 토큰 수. PDF는 처리 전까지 알 수 없어 0이다. */
+    val tokens: Int = 0,
+)
+
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val role: String = Role.USER,
@@ -20,6 +30,7 @@ data class ChatMessage(
     val model: String = "",
     val cost: Double? = null,
     val citations: List<Citation> = emptyList(),
+    val attachments: List<Attachment> = emptyList(),
     val error: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
 )
@@ -33,23 +44,13 @@ data class ChatSession(
     val messages: List<ChatMessage> = emptyList(),
 )
 
-val DEFAULT_MODELS = listOf(
-    "anthropic/claude-sonnet-5.6",
-    "anthropic/claude-opus-5.6",
-    "openai/gpt-4o",
-    "openai/gpt-5",
-    "deepseek/deepseek-r1-0528",
-    "deepseek/deepseek-chat",
-)
-
 data class AppSettings(
     val apiKey: String = "",
-    val primaryModel: String = DEFAULT_MODELS.first(),
+    val primaryModel: String = "anthropic/claude-sonnet-5.6",
     val fallbackModel: String = "deepseek/deepseek-r1-0528",
     val autoFallback: Boolean = true,
-    val customModels: List<String> = emptyList(),
     val temperature: Double = 0.7,
-    /** 0이면 max_tokens를 보내지 않는다. */
+    /** 답변 길이 상한. 0이면 모델과 크레딧이 허용하는 만큼 쓴다. */
     val maxTokens: Int = 16000,
     val mode: String = PresetMode.PWN.name,
     /** 모드 이름 -> 사용자가 고친 기본 프롬프트 */
@@ -57,10 +58,36 @@ data class AppSettings(
     val webSearch: Boolean = false,
     val strictMode: Boolean = false,
     val researchFraming: Boolean = false,
+    val pdfEngine: String = PdfEngine.AUTO.name,
     val budgetLock: Boolean = false,
     /** 한도가 0이면 해당 한도는 검사하지 않는다. */
     val dailyLimit: Double = 1.0,
     val totalLimit: Double = 10.0,
+)
+
+/** slug가 비어 있으면 OpenRouter 기본 동작(모델 자체 지원, 없으면 유료 OCR)을 따른다. */
+enum class PdfEngine(val slug: String, val label: String) {
+    AUTO("", "자동"),
+    TEXT("cloudflare-ai", "무료 텍스트 추출"),
+    OCR("mistral-ocr", "OCR (유료)");
+
+    companion object {
+        fun of(name: String): PdfEngine = entries.firstOrNull { it.name == name } ?: AUTO
+    }
+}
+
+/** 가격은 토큰당 달러다. 라우터처럼 가격이 정해지지 않은 모델은 null이다. */
+data class ModelInfo(
+    val id: String = "",
+    val name: String = "",
+    val contextLength: Int = 0,
+    val promptPrice: Double? = null,
+    val completionPrice: Double? = null,
+    val maxOutput: Int? = null,
+    val chat: Boolean = true,
+    /** 채팅용이 아닐 때 보여줄 용도. 예: images, embeddings */
+    val usage: String = "",
+    val sampling: Boolean = true,
 )
 
 data class MemoryItem(

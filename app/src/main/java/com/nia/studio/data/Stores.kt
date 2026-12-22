@@ -1,11 +1,18 @@
 package com.nia.studio.data
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.AtomicFile
 import android.util.Log
 import androidx.core.content.edit
 import com.google.gson.Gson
+import com.nia.studio.logic.decodeText
+import com.nia.studio.logic.estimateTokens
+import com.nia.studio.logic.isPdf
+import com.nia.studio.logic.readLimited
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,5 +83,83 @@ class SessionStore(context: Context) {
 
     fun delete(id: String) {
         scope.launch { AtomicFile(File(dir, "$id.json")).delete() }
+    }
+}
+
+/** 마지막으로 받은 모델 목록. 오프라인이거나 앱을 막 켰을 때 쓴다. */
+class CatalogStore(context: Context) {
+    private val file = AtomicFile(File(context.filesDir, "models.json"))
+    private val gson = Gson()
+
+    suspend fun load(): List<ModelInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            gson.fromJson(file.readFully().toString(Charsets.UTF_8), Array<ModelInfo>::class.java).toList()
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun save(models: List<ModelInfo>) = withContext(Dispatchers.IO) {
+        runCatching {
+            val out = file.startWrite()
+            try {
+                out.write(gson.toJson(models).toByteArray())
+                file.finishWrite(out)
+            } catch (e: Exception) {
+                file.failWrite(out)
+                throw e
+            }
+        }.onFailure { Log.e("CatalogStore", "모델 목록 저장 실패", it) }
+        Unit
+    }
+}
+
+/** 첨부 파일을 앱 안으로 복사해 둔다. 대화를 이어갈 때마다 파일을 다시 보내야 하기 때문이다. */
+class AttachmentStore(private val context: Context) {
+    private val dir = File(context.filesDir, "attachments")
+
+    /** 실패하면 사용자에게 보여줄 메시지가 담긴 IOException을 던진다. */
+    suspend fun import(uri: Uri): Attachment = withContext(Dispatchers.IO) {
+        val name = displayName(uri)
+        val stream = context.contentResolver.openInputStream(uri) ?: throw IOException("파일을 열 수 없습니다.")
+        val bytes = stream.use { readLimited(it, MAX_PDF_BYTES) }
+            ?: throw IOException("$name: 파일이 너무 큽니다. 최대 ${MAX_PDF_BYTES / 1024 / 1024}MB입니다.")
+        val isPdf = isPdf(bytes)
+        val content = if (isPdf) {
+            bytes
+        } else {
+            if (bytes.size > MAX_TEXT_BYTES) throw IOException("$name: 텍스트 파일은 최대 ${MAX_TEXT_BYTES / 1024}KB입니다.")
+            val text = decodeText(bytes) ?: throw IOException("$name: PDF 또는 텍스트 파일만 첨부할 수 있습니다.")
+            if (text.isBlank()) throw IOException("$name: 내용이 없습니다.")
+            text.toByteArray()
+        }
+        val attachment = Attachment(
+            name = name,
+            isPdf = isPdf,
+            size = bytes.size.toLong(),
+            tokens = if (isPdf) 0 else estimateTokens(content.toString(Charsets.UTF_8)),
+        )
+        dir.mkdirs()
+        File(dir, attachment.id).writeBytes(content)
+        attachment
+    }
+
+    fun read(attachment: Attachment): ByteArray? =
+        runCatching { File(dir, attachment.id).readBytes() }.getOrNull()
+
+    fun delete(attachments: List<Attachment>) = attachments.forEach { File(dir, it.id).delete() }
+
+    /** 보내지 않고 앱이 종료돼 어떤 대화에도 속하지 않는 파일을 지운다. */
+    suspend fun deleteOrphans(used: Set<String>, before: Long): Unit = withContext(Dispatchers.IO) {
+        dir.listFiles().orEmpty().filter { it.name !in used && it.lastModified() < before }.forEach { it.delete() }
+    }
+
+    private fun displayName(uri: Uri): String {
+        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        return name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "파일"
+    }
+
+    companion object {
+        const val MAX_PDF_BYTES = 10 * 1024 * 1024
+        const val MAX_TEXT_BYTES = 512 * 1024
     }
 }

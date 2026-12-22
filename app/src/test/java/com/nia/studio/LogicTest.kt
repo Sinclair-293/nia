@@ -1,10 +1,12 @@
 package com.nia.studio
 
 import com.nia.studio.data.AppSettings
+import com.nia.studio.data.Attachment
 import com.nia.studio.data.Backup
 import com.nia.studio.data.ChatMessage
 import com.nia.studio.data.ChatSession
 import com.nia.studio.data.MemoryItem
+import com.nia.studio.data.ModelInfo
 import com.nia.studio.data.Personalization
 import com.nia.studio.data.PresetMode
 import com.nia.studio.data.Role
@@ -14,9 +16,16 @@ import com.nia.studio.logic.Budget
 import com.nia.studio.logic.PromptBuilder
 import com.nia.studio.logic.RefusalDetector
 import com.nia.studio.logic.Segment
+import com.nia.studio.logic.SpendPlanner
+import com.nia.studio.logic.SpendPlanner.Plan
+import com.nia.studio.logic.decodeText
+import com.nia.studio.logic.fenced
 import com.nia.studio.logic.formatUsd
+import com.nia.studio.logic.isPdf
 import com.nia.studio.logic.parseMemoryCommand
 import com.nia.studio.logic.parseSegments
+import com.nia.studio.logic.readLimited
+import com.nia.studio.logic.searchModels
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -71,6 +80,8 @@ class LogicTest {
         assertEquals("$4.82", formatUsd(4.82))
         assertEquals("$0.0012", formatUsd(0.0012))
         assertEquals("$0.00", formatUsd(0.0))
+        assertEquals("$0.0001 미만", formatUsd(0.00004))
+        assertEquals("-$1.50", formatUsd(-1.5))
     }
 
     @Test
@@ -105,7 +116,7 @@ class LogicTest {
     fun backupRoundTripAndUnsafeId() {
         val session = ChatSession(
             title = "제목", model = "m",
-            messages = listOf(ChatMessage(content = "a"), ChatMessage(role = Role.ASSISTANT, content = "b", cost = 0.1)),
+            messages = listOf(ChatMessage(content = "a", attachments = listOf(Attachment(name = "f.pdf", isPdf = true, size = 9))), ChatMessage(role = Role.ASSISTANT, content = "b", cost = 0.1)),
         )
         val personal = Personalization(memories = listOf(MemoryItem(text = "기억")), preferences = "선호")
         val json = Backup.exportJson(listOf(session), personal)
@@ -131,5 +142,55 @@ class LogicTest {
         assertTrue(js.contains("import * as THREE from 'three'"))
         assertTrue(js.contains("'<\\/script>$1'"))
         assertEquals(1, Regex("import \\* as THREE").findAll(ArtifactPreview.document("js", "import * as THREE from 'three'")!!).count())
+    }
+
+    @Test
+    fun searchesAllModelsByKeywords() {
+        val models = listOf(
+            ModelInfo("x/img-claude", "Img", chat = false),
+            ModelInfo("anthropic/claude-a", "Anthropic: Claude A"),
+            ModelInfo("openai/gpt-mini", "OpenAI: GPT Mini"),
+        )
+        assertEquals(listOf("anthropic/claude-a", "openai/gpt-mini", "x/img-claude"), searchModels(models, " ").map { it.id })
+        assertEquals(listOf("openai/gpt-mini"), searchModels(models, "MINI openai").map { it.id })
+        assertEquals(listOf("anthropic/claude-a", "x/img-claude"), searchModels(models, "claude").map { it.id })
+        assertTrue(searchModels(models, "claude gpt").isEmpty())
+    }
+
+    @Test
+    fun fitsMaxTokensToPrepaidCredit() {
+        val model = ModelInfo("m", contextLength = 100_000, promptPrice = 1e-6, completionPrice = 1e-5, maxOutput = 8000)
+        fun plan(requested: Int, available: Double?, input: Int = 1000, m: ModelInfo? = model) =
+            SpendPlanner.plan(requested, listOf(m), input, available)
+        assertEquals(Plan.Send(8000, false), plan(16000, 10.0))
+        assertEquals(Plan.Send(null, false), plan(0, 10.0))
+        assertEquals(Plan.Send(1880, true), plan(16000, 0.02))
+        assertEquals(Plan.Insufficient, plan(16000, 0.003))
+        assertEquals(Plan.Insufficient, plan(16000, 0.0))
+        assertEquals(Plan.Send(16000, false), plan(16000, 0.0, m = null))
+        assertEquals(Plan.Send(8000, false), plan(16000, null))
+        val free = model.copy(promptPrice = 0.0, completionPrice = 0.0)
+        assertEquals(Plan.Send(8000, false), plan(16000, 0.0, m = free))
+        assertEquals(Plan.Insufficient, plan(16000, -0.01, m = free))
+    }
+
+    @Test
+    fun reportsRemainingBudget() {
+        val s = AppSettings(budgetLock = true, dailyLimit = 1.0, totalLimit = 5.0)
+        assertEquals(0.25, Budget.remaining(s, UsageRecord("d", 0.75, 2.0), "d")!!, 1e-9)
+        assertEquals(1.0, Budget.remaining(s, UsageRecord("d", 0.75, 2.0), "e")!!, 1e-9)
+        assertNull(Budget.remaining(s.copy(budgetLock = false), UsageRecord(), "d"))
+    }
+
+    @Test
+    fun decodesTextAndRejectsBinary() {
+        assertEquals("한글", decodeText("\uFEFF한글".toByteArray()))
+        assertEquals("한글", decodeText("한글".toByteArray(charset("x-windows-949"))))
+        assertNull(decodeText(byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 2, 1, 1, 0)))
+        assertTrue(isPdf("%PDF-1.7".toByteArray()))
+        assertFalse(isPdf("text".toByteArray()))
+        assertNull(readLimited(ByteArray(11).inputStream(), 10))
+        assertEquals(10, readLimited(ByteArray(10).inputStream(), 10)!!.size)
+        assertEquals("````md\n```c\n```\n````", fenced("```c\n```", "a.md"))
     }
 }

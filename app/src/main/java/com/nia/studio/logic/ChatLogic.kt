@@ -37,6 +37,16 @@ object Budget {
     fun add(usage: UsageRecord, today: String, cost: Double): UsageRecord =
         rollover(usage, today).let { it.copy(today = it.today + cost, total = it.total + cost) }
 
+    /** 한도까지 남은 금액. 잠금이 꺼져 있거나 한도가 모두 0이면 null이다. */
+    fun remaining(settings: AppSettings, usage: UsageRecord, today: String): Double? {
+        if (!settings.budgetLock) return null
+        val current = rollover(usage, today)
+        return listOfNotNull(
+            (settings.dailyLimit - current.today).takeIf { settings.dailyLimit > 0 },
+            (settings.totalLimit - current.total).takeIf { settings.totalLimit > 0 },
+        ).minOrNull()
+    }
+
     /** 도달한 한도 금액을 돌려준다. 전송해도 되면 null이다. */
     fun reachedLimit(settings: AppSettings, usage: UsageRecord, today: String): Double? {
         if (!settings.budgetLock) return null
@@ -49,10 +59,13 @@ object Budget {
     }
 }
 
-/** 1센트 미만의 사용액이 $0.00으로 보이지 않게 네 자리까지 표시한다. */
-fun formatUsd(value: Double): String =
-    if (value > 0 && value < 0.01) String.format(Locale.US, "$%.4f", value)
-    else String.format(Locale.US, "$%.2f", value)
+/** 1센트 미만의 금액이 $0.00으로 보이지 않게 네 자리까지 표시한다. */
+fun formatUsd(value: Double): String = when {
+    value < 0 -> "-" + formatUsd(-value)
+    value > 0 && value < 0.0001 -> "$0.0001 미만"
+    value > 0 && value < 0.01 -> String.format(Locale.US, "$%.4f", value)
+    else -> String.format(Locale.US, "$%.2f", value)
+}
 
 /** 실제 토크나이저가 아닌 어림값: ASCII 약 4자, 그 외 문자 약 1.25자를 1토큰으로 본다. */
 fun estimateTokens(text: String): Int {

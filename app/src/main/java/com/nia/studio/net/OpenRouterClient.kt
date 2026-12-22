@@ -5,10 +5,15 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.nia.studio.data.AppSettings
+import com.nia.studio.data.Attachment
 import com.nia.studio.data.ChatMessage
 import com.nia.studio.data.Citation
+import com.nia.studio.data.ModelInfo
+import com.nia.studio.data.PdfEngine
 import com.nia.studio.data.Role
+import com.nia.studio.logic.fenced
 import java.io.IOException
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -54,7 +59,9 @@ object ChatRequest {
         fallback: String?,
         systemPrompt: String,
         history: List<ChatMessage>,
+        maxTokens: Int?,
         includeSampling: Boolean = true,
+        readFile: (Attachment) -> ByteArray? = { null },
     ): JsonObject {
         val slugs = listOfNotNull(model, fallback).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             .map { if (settings.webSearch) online(it) else it }
@@ -66,17 +73,58 @@ object ChatRequest {
             }
             add("messages", JsonArray().apply {
                 add(message("system", systemPrompt))
-                history.filter { it.role != Role.NOTICE && it.content.isNotBlank() }
-                    .forEach { add(message(it.role, it.content)) }
+                history.filter { it.role != Role.NOTICE && (it.content.isNotBlank() || it.attachments.isNotEmpty()) }
+                    .forEach { add(message(it, readFile)) }
             })
             addProperty("stream", true)
             if (includeSampling) {
                 addProperty("temperature", if (settings.strictMode) STRICT_TEMPERATURE else settings.temperature)
                 if (settings.strictMode) addProperty("top_p", STRICT_TOP_P)
             }
-            if (settings.maxTokens > 0) addProperty("max_tokens", settings.maxTokens)
+            if (maxTokens != null) addProperty("max_tokens", maxTokens)
+            val engine = PdfEngine.of(settings.pdfEngine).slug
+            if (engine.isNotEmpty() && history.any { m -> m.attachments.any { it.isPdf } }) {
+                add("plugins", JsonArray().apply {
+                    add(JsonObject().apply {
+                        addProperty("id", "file-parser")
+                        add("pdf", JsonObject().apply { addProperty("engine", engine) })
+                    })
+                })
+            }
             add("usage", JsonObject().apply { addProperty("include", true) })
         }
+    }
+
+    /** 첨부가 있으면 content를 배열로 만든다. PDF는 file 항목, 나머지는 text 항목이다. */
+    private fun message(message: ChatMessage, readFile: (Attachment) -> ByteArray?): JsonObject {
+        if (message.attachments.isEmpty()) return message(message.role, message.content)
+        val parts = JsonArray()
+        if (message.content.isNotBlank()) parts.add(textPart(message.content))
+        for (file in message.attachments) {
+            val bytes = readFile(file)
+            parts.add(
+                when {
+                    bytes == null -> textPart("[첨부 파일 ${file.name}: 이 기기에 파일이 없어 내용을 보내지 못함]")
+                    file.isPdf -> JsonObject().apply {
+                        addProperty("type", "file")
+                        add("file", JsonObject().apply {
+                            addProperty("filename", file.name)
+                            addProperty("file_data", "data:application/pdf;base64," + Base64.getEncoder().encodeToString(bytes))
+                        })
+                    }
+                    else -> textPart("첨부 파일: ${file.name}\n" + fenced(bytes.toString(Charsets.UTF_8), file.name))
+                },
+            )
+        }
+        return JsonObject().apply {
+            addProperty("role", message.role)
+            add("content", parts)
+        }
+    }
+
+    private fun textPart(text: String) = JsonObject().apply {
+        addProperty("type", "text")
+        addProperty("text", text)
     }
 
     private fun message(role: String, content: String) = JsonObject().apply {
@@ -90,6 +138,7 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(180, TimeUnit.SECONDS)
+        .writeTimeout(120, TimeUnit.SECONDS)
         .build()
 
     /** 수집을 취소하면 awaitClose가 HTTP 연결을 끊는다. */
@@ -156,6 +205,19 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
         if (!finished) throw IOException("응답이 끝나기 전에 연결이 끊겼습니다.")
     }
 
+    /** 키가 유효하지 않으면 ApiException(401)을 던진다. */
+    suspend fun checkKey(apiKey: String): Unit = withContext(Dispatchers.IO) { getData(apiKey, "key") }
+
+    /** OpenRouter의 모든 모델. 로그인 없이 조회할 수 있다. */
+    suspend fun models(): List<ModelInfo> = withContext(Dispatchers.IO) {
+        val url = base.newBuilder().addPathSegment("models").addQueryParameter("output_modalities", "all").build()
+        http.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw apiError(response.code, text)
+            parseModels(text).ifEmpty { throw IOException("모델 목록 응답 형식이 다릅니다.") }
+        }
+    }
+
     /**
      * 계정 잔액(/credits)을 조회한다. 키 권한 때문에 401/403이면 /key의 키 한도 잔여액을 쓰고,
      * 키에 한도가 없으면 원래 오류를 던진다.
@@ -207,6 +269,32 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
         val message = error?.str("message") ?: body.take(200).ifBlank { "알 수 없는 오류" }
         return ApiException(code, if (detail == null) message else "$message ($detail)")
     }
+}
+
+private const val CHAT_ENDPOINT = "/api/v1/chat/completions"
+
+fun parseModels(json: String): List<ModelInfo> {
+    val root = runCatching { JsonParser.parseString(json).asJsonObject }.getOrNull() ?: return emptyList()
+    return root.items("data").filter { it.isJsonObject }.mapNotNull { item ->
+        val m = item.asJsonObject
+        val id = m.str("id") ?: return@mapNotNull null
+        val pricing = m.obj("pricing")
+        val endpoints = m.items("endpoints").filter { it.isJsonPrimitive }.map { it.asString }
+        // endpoints 정보가 없으면 막지 않고 채팅 가능으로 본다.
+        val chat = endpoints.isEmpty() || CHAT_ENDPOINT in endpoints
+        ModelInfo(
+            id = id,
+            name = m.str("name") ?: id,
+            contextLength = m.int("context_length") ?: 0,
+            promptPrice = pricing?.dbl("prompt")?.takeIf { it >= 0 },
+            completionPrice = pricing?.dbl("completion")?.takeIf { it >= 0 },
+            maxOutput = m.obj("top_provider")?.int("max_completion_tokens")?.takeIf { it > 0 },
+            chat = chat,
+            usage = if (chat) "" else endpoints.first().substringAfter("/v1/"),
+            sampling = m.get("supported_parameters") == null ||
+                m.items("supported_parameters").any { it.isJsonPrimitive && it.asString == "temperature" },
+        )
+    }.distinctBy { it.id }
 }
 
 private fun JsonElement?.present(): JsonElement? = this?.takeIf { !it.isJsonNull }

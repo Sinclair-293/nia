@@ -1,13 +1,17 @@
 package com.nia.studio
 
 import com.nia.studio.data.AppSettings
+import com.nia.studio.data.Attachment
 import com.nia.studio.data.ChatMessage
+import com.nia.studio.data.ModelInfo
+import com.nia.studio.data.PdfEngine
 import com.nia.studio.data.Role
 import com.nia.studio.net.ApiException
 import com.nia.studio.net.Balance
 import com.nia.studio.net.ChatRequest
 import com.nia.studio.net.OpenRouterClient
 import com.nia.studio.net.StreamEvent
+import com.nia.studio.net.parseModels
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
@@ -26,7 +30,7 @@ import org.junit.Test
 class OpenRouterClientTest {
     private val server = MockWebServer()
     private lateinit var client: OpenRouterClient
-    private val body = ChatRequest.build(AppSettings(), "a/b", null, "sys", emptyList())
+    private val body = ChatRequest.build(AppSettings(), "a/b", null, "sys", emptyList(), null)
 
     @Before
     fun start() {
@@ -99,9 +103,9 @@ class OpenRouterClientTest {
 
     @Test
     fun buildsRequestBody() {
-        val s = AppSettings(webSearch = true, strictMode = true, maxTokens = 0)
+        val s = AppSettings(webSearch = true, strictMode = true, maxTokens = 7)
         val history = listOf(ChatMessage(content = "q"), ChatMessage(role = Role.NOTICE, content = "n"))
-        val json = ChatRequest.build(s, "a/b", "c/d:online", "sys", history)
+        val json = ChatRequest.build(s, "a/b", "c/d:online", "sys", history, null)
         assertEquals("""["a/b:online","c/d:online"]""", json.get("models").toString())
         assertFalse(json.has("model"))
         assertFalse(json.has("max_tokens"))
@@ -109,8 +113,54 @@ class OpenRouterClientTest {
         assertEquals(0.3, json.get("top_p").asDouble, 0.0)
         assertEquals(2, json.getAsJsonArray("messages").size())
 
-        val plain = ChatRequest.build(AppSettings(), "a/b", "a/b", "sys", history, includeSampling = false)
+        val plain = ChatRequest.build(AppSettings(), "a/b", "a/b", "sys", history, 500, includeSampling = false)
         assertEquals("a/b", plain.get("model").asString)
+        assertEquals(500, plain.get("max_tokens").asInt)
         assertFalse(plain.has("models") || plain.has("temperature") || plain.has("top_p"))
+    }
+
+    @Test
+    fun sendsAttachmentsAsContentParts() {
+        val pdf = Attachment(name = "a.pdf", isPdf = true)
+        val code = Attachment(name = "x.c")
+        val gone = Attachment(name = "gone.txt")
+        val history = listOf(ChatMessage(attachments = listOf(pdf, code, gone)), ChatMessage(content = "plain"))
+        val settings = AppSettings(pdfEngine = PdfEngine.TEXT.name)
+        val json = ChatRequest.build(settings, "a/b", null, "sys", history, null) {
+            when (it.id) {
+                pdf.id -> "%PDF-1".toByteArray()
+                code.id -> "int a;".toByteArray()
+                else -> null
+            }
+        }
+        val messages = json.getAsJsonArray("messages")
+        val parts = messages[1].asJsonObject.getAsJsonArray("content")
+        assertEquals(
+            """{"type":"file","file":{"filename":"a.pdf","file_data":"data:application/pdf;base64,JVBERi0x"}}""",
+            parts[0].toString(),
+        )
+        assertEquals("첨부 파일: x.c\n```c\nint a;\n```", parts[1].asJsonObject.get("text").asString)
+        assertTrue(parts[2].asJsonObject.get("text").asString.contains("gone.txt"))
+        assertEquals("plain", messages[2].asJsonObject.get("content").asString)
+        assertEquals("""[{"id":"file-parser","pdf":{"engine":"cloudflare-ai"}}]""", json.get("plugins").toString())
+        assertFalse(ChatRequest.build(AppSettings(), "a/b", null, "s", history, null).has("plugins"))
+    }
+
+    @Test
+    fun parsesModelCatalog() {
+        val models = parseModels(
+            """{"data":[
+            {"id":"a/chat","name":"A","context_length":1000,"pricing":{"prompt":"0.000001","completion":"0.000002"},
+             "top_provider":{"max_completion_tokens":50},"supported_parameters":["max_tokens"],
+             "endpoints":["/api/v1/chat/completions"]},
+            {"id":"a/img","pricing":{"prompt":"0","completion":"0"},"endpoints":["/api/v1/images"]},
+            {"id":"a/auto","name":"R","pricing":{"prompt":"-1","completion":"-1"},"top_provider":{"max_completion_tokens":null}}
+            ]}""",
+        )
+        assertEquals(ModelInfo("a/chat", "A", 1000, 1e-6, 2e-6, 50, true, "", false), models[0])
+        assertFalse(models[1].chat)
+        assertEquals("images", models[1].usage)
+        assertTrue(models[2].chat && models[2].promptPrice == null && models[2].maxOutput == null)
+        assertTrue(parseModels("oops").isEmpty())
     }
 }

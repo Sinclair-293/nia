@@ -3,6 +3,8 @@ package com.nia.studio.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -15,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -44,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nia.studio.AlertAction
 import com.nia.studio.ChatViewModel
 import com.nia.studio.Screen
 import com.nia.studio.data.ChatSession
@@ -63,6 +65,19 @@ fun rememberCopy(): (String) -> Unit {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 Toast.makeText(context, "복사했습니다", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+}
+
+/** 크레딧은 OpenRouter 웹에서만 충전할 수 있다. */
+@Composable
+fun rememberTopUp(): () -> Unit {
+    val context = LocalContext.current
+    return remember(context) {
+        {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/settings/credits")))
+            }.onFailure { Toast.makeText(context, "브라우저를 열 수 없습니다", Toast.LENGTH_SHORT).show() }
         }
     }
 }
@@ -89,21 +104,30 @@ fun NiaApp(vm: ChatViewModel) {
         Screen.SETTINGS -> SettingsScreen(vm)
         Screen.MEMORY -> MemoryScreen(vm)
     }
+    if (vm.pickerTarget != null) ModelPickerScreen(vm)
     vm.artifact?.let { ArtifactScreen(it, onClose = { vm.artifact = null }) }
 
-    vm.alert?.let { message ->
+    val openTopUp = rememberTopUp()
+    vm.alert?.let { alert ->
         AlertDialog(
             onDismissRequest = { vm.alert = null },
             confirmButton = { TextButton({ vm.alert = null }) { Text("확인") } },
             dismissButton = {
-                if (vm.screen != Screen.SETTINGS) {
-                    TextButton({
+                when (alert.action) {
+                    AlertAction.NONE -> Unit
+                    AlertAction.SETTINGS -> if (vm.screen != Screen.SETTINGS) {
+                        TextButton({
+                            vm.alert = null
+                            vm.screen = Screen.SETTINGS
+                        }) { Text("설정 열기") }
+                    }
+                    AlertAction.TOP_UP -> TextButton({
                         vm.alert = null
-                        vm.screen = Screen.SETTINGS
-                    }) { Text("설정 열기") }
+                        openTopUp()
+                    }) { Text("충전 페이지 열기") }
                 }
             },
-            text = { Text(message) },
+            text = { Text(alert.message) },
         )
     }
 }
@@ -139,8 +163,7 @@ private fun HistoryDrawer(vm: ChatViewModel, close: () -> Unit) {
             }
             items(vm.sessions, key = { it.id }) { session ->
                 Surface(
-                    color = if (session.id == vm.current.id) Palette.UserBubble else Color.Transparent,
-                    shape = RoundedCornerShape(8.dp),
+                    color = if (session.id == vm.current.id) Palette.Selected else Color.Transparent,
                 ) {
                     Row(
                         Modifier.fillMaxWidth().clickable {

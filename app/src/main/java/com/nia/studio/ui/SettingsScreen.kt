@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
@@ -42,18 +40,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nia.studio.ChatViewModel
+import com.nia.studio.PickerTarget
 import com.nia.studio.Screen
-import com.nia.studio.data.DEFAULT_MODELS
 import com.nia.studio.data.MemoryItem
+import com.nia.studio.data.PdfEngine
 import com.nia.studio.data.PresetMode
 import com.nia.studio.logic.FORMAT_CHIPS
 import com.nia.studio.logic.PromptBuilder
+import com.nia.studio.logic.find
 import com.nia.studio.logic.formatUsd
+import com.nia.studio.logic.priceLabel
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -114,36 +113,20 @@ private fun NumberField(label: String, value: String, modifier: Modifier = Modif
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ModelPicker(vm: ChatViewModel, label: String, value: String, onChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = { onChange(it.trim()) },
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(label) },
-        supportingText = { Text("provider/model 형식으로 직접 입력할 수 있습니다.") },
-        singleLine = true,
-    )
-    val custom = vm.settings.customModels
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        (DEFAULT_MODELS + custom).forEach { model ->
-            FilterChip(
-                selected = value == model,
-                onClick = { onChange(model) },
-                label = { Text(model, fontSize = 12.sp) },
-                trailingIcon = if (model !in custom) null else ({
-                    IconButton({ vm.updateSettings { it.copy(customModels = it.customModels - model) } }) {
-                        Icon(Icons.Default.Close, "$model 칩 삭제")
-                    }
-                }),
-            )
+private fun ModelRow(vm: ChatViewModel, label: String, slug: String, target: PickerTarget) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Hint(label)
+            Text(slug.ifEmpty { "선택 안 함" })
+            val info = vm.catalog.find(slug)
+            when {
+                info != null -> Hint(priceLabel(info))
+                vm.catalog.isNotEmpty() && slug.isNotEmpty() ->
+                    Text("OpenRouter 목록에 없는 모델입니다.", color = Palette.Error, fontSize = 12.sp)
+            }
         }
-    }
-    if (value.isNotBlank() && value !in DEFAULT_MODELS && value !in custom) {
-        OutlinedButton({ vm.updateSettings { it.copy(customModels = it.customModels + value) } }) {
-            Text("이 모델을 빠른 선택에 추가")
-        }
+        OutlinedButton({ vm.pickerTarget = target }) { Text("변경") }
     }
 }
 
@@ -151,67 +134,59 @@ private fun ModelPicker(vm: ChatViewModel, label: String, value: String, onChang
 @Composable
 fun SettingsScreen(vm: ChatViewModel) {
     val s = vm.settings
-    var showKey by remember { mutableStateOf(false) }
-    val close = {
-        vm.screen = Screen.CHAT
-        vm.refreshBalance()
-    }
+    var changingKey by remember { mutableStateOf(false) }
+    val openTopUp = rememberTopUp()
 
-    FullScreen("설정", close) {
-        Hint("변경한 내용은 바로 저장됩니다.")
-
-        Section("API")
-        OutlinedTextField(
-            value = s.apiKey,
-            onValueChange = { v -> vm.updateSettings { it.copy(apiKey = v.trim()) } },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("OpenRouter API Key") },
-            singleLine = true,
-            visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            trailingIcon = { TextButton({ showKey = !showKey }) { Text(if (showKey) "숨기기" else "보기") } },
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(vm::refreshBalance) { Text("잔액 확인") }
-            Text(
-                vm.balance?.let { (if (it.isKeyLimit) "키 한도 잔여 " else "잔액 ") + formatUsd(it.remaining) }.orEmpty(),
-                Modifier.padding(start = 12.dp),
-            )
+    FullScreen("설정", { vm.screen = Screen.CHAT }) {
+        Section("API 키")
+        if (s.apiKey.isBlank() || changingKey) {
+            ApiKeyForm(vm, onSaved = { changingKey = false })
+        } else {
+            Text("등록됨 (…${s.apiKey.takeLast(4)})")
         }
-        vm.balanceError?.let { Text("잔액 조회 실패 — $it", color = Palette.Error, fontSize = 12.sp) }
-        OutlinedButton({ vm.screen = Screen.MEMORY }) { Text("🧠 메모리 & 맞춤 설정") }
-
-        Section("모델")
-        ModelPicker(vm, "1순위 주력 모델 (Primary)", s.primaryModel) { v ->
-            vm.updateSettings { it.copy(primaryModel = v) }
-        }
-        Toggle(
-            "자동 모델 전환 (Auto-Fallback)",
-            "API 오류나 거절 응답이 나오면 2순위 모델로 자동 전환합니다. 거절 후 재시도하면 두 번 과금될 수 있습니다.",
-            s.autoFallback,
-        ) { v -> vm.updateSettings { it.copy(autoFallback = v) } }
-        if (s.autoFallback) {
-            ModelPicker(vm, "2순위 자동 전환 모델 (Fallback)", s.fallbackModel) { v ->
-                vm.updateSettings { it.copy(fallbackModel = v) }
+        if (s.apiKey.isNotBlank()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ changingKey = !changingKey }) { Text(if (changingKey) "취소" else "변경") }
+                OutlinedButton(vm::removeApiKey) { Text("삭제") }
             }
         }
 
-        Section("사용 한도 (Budget Guard)")
+        Section("선불 크레딧")
+        Text(
+            vm.balance?.let { (if (it.isKeyLimit) "키 한도 잔여 " else "잔액 ") + formatUsd(it.remaining) } ?: "잔액 확인 안 됨",
+        )
+        vm.balanceError?.let { Text("잔액 조회 실패: $it", color = Palette.Error, fontSize = 12.sp) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(vm::refreshBalance) { Text("새로고침") }
+            OutlinedButton(openTopUp) { Text("충전") }
+        }
+        Hint("잔액에 맞춰 답변 길이를 자동으로 제한하고, 잔액이 모자라면 보내지 않습니다.")
+
+        Section("모델")
+        ModelRow(vm, "주력 모델", s.primaryModel, PickerTarget.PRIMARY)
+        Toggle(
+            "자동 모델 전환",
+            "오류나 거절 응답이 나오면 예비 모델로 전환합니다. 거절된 응답도 과금됩니다.",
+            s.autoFallback,
+        ) { v -> vm.updateSettings { it.copy(autoFallback = v) } }
+        if (s.autoFallback) ModelRow(vm, "예비 모델", s.fallbackModel, PickerTarget.FALLBACK)
+
+        Section("사용 한도")
         Text("오늘 ${formatUsd(vm.usage.today)} · 누적 ${formatUsd(vm.usage.total)} (이 앱에서 사용한 금액)")
         Toggle(
             "한도 잠금",
-            "사용액이 한도에 도달하면 전송을 차단합니다. 전송 전에 검사하므로 마지막 답변 하나의 비용만큼은 초과할 수 있습니다.",
+            "한도에 도달하면 전송을 차단하고, 남은 한도에 맞춰 답변 길이를 제한합니다.",
             s.budgetLock,
         ) { v -> vm.updateSettings { it.copy(budgetLock = v) } }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NumberField("일일 최대 사용 한도 ($)", s.dailyLimit.toString(), Modifier.weight(1f)) { text ->
+            NumberField("일일 한도 ($)", s.dailyLimit.toString(), Modifier.weight(1f)) { text ->
                 parseLimit(text)?.let { v -> vm.updateSettings { it.copy(dailyLimit = v) } } != null
             }
-            NumberField("누적 최대 사용 한도 ($)", s.totalLimit.toString(), Modifier.weight(1f)) { text ->
+            NumberField("누적 한도 ($)", s.totalLimit.toString(), Modifier.weight(1f)) { text ->
                 parseLimit(text)?.let { v -> vm.updateSettings { it.copy(totalLimit = v) } } != null
             }
         }
-        Hint("0을 입력하면 그 한도는 검사하지 않습니다. 일일 사용량은 자정에 자동으로 초기화됩니다.")
+        Hint("0이면 검사하지 않습니다. 일일 사용량은 자정에 초기화됩니다.")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(vm::resetTodayUsage) { Text("오늘 사용량 초기화") }
             OutlinedButton(vm::resetTotalUsage) { Text("누적 사용량 초기화") }
@@ -219,30 +194,41 @@ fun SettingsScreen(vm: ChatViewModel) {
 
         Section("답변 품질")
         Toggle(
-            "환각 방지 엄격 모드 (Strict Fact Mode)",
-            "추측 금지 지침을 추가하고 temperature 0.05, top_p 0.3을 강제합니다. Claude 5.6, GPT-5처럼 이 값을 지원하지 않는 모델에는 지침만 적용됩니다.",
+            "환각 방지 엄격 모드",
+            "추측 금지 지침을 추가하고 temperature 0.05, top_p 0.3을 적용합니다." +
+                if (vm.primaryInfo?.sampling == false) " 현재 주력 모델은 이 두 값을 지원하지 않아 지침만 적용됩니다." else "",
             s.strictMode,
         ) { v -> vm.updateSettings { it.copy(strictMode = v) } }
         Toggle(
-            "학술/연구 컨텍스트 자동 래핑 (Research Framing)",
+            "연구 컨텍스트 추가",
             "합법적인 보안 교육과 방어 원리 학습이 목적임을 시스템 프롬프트에 추가합니다.",
             s.researchFraming,
         ) { v -> vm.updateSettings { it.copy(researchFraming = v) } }
         Toggle(
-            "🌐 웹 검색 연동",
-            "모델 이름 뒤에 :online을 붙여 전송합니다. 검색 비용이 추가됩니다.",
+            "웹 검색",
+            "검색 비용이 추가됩니다.",
             s.webSearch,
         ) { v -> vm.updateSettings { it.copy(webSearch = v) } }
-        Text("Temperature: ${String.format(Locale.US, "%.2f", s.temperature)}" + if (s.strictMode) " (엄격 모드에서 0.05 적용)" else "")
+        Text("Temperature: ${String.format(Locale.US, "%.2f", s.temperature)}" + if (s.strictMode) " (엄격 모드: 0.05)" else "")
         Slider(
             value = s.temperature.toFloat(),
             onValueChange = { v -> vm.updateSettings { it.copy(temperature = (v * 20).roundToInt() / 20.0) } },
             valueRange = 0f..2f,
             enabled = !s.strictMode,
         )
-        NumberField("최대 응답 토큰 (0 = 지정 안 함)", s.maxTokens.toString(), Modifier.fillMaxWidth()) { text ->
+        NumberField("최대 응답 토큰 (0 = 제한 없음)", s.maxTokens.toString(), Modifier.fillMaxWidth()) { text ->
             text.toIntOrNull()?.takeIf { it >= 0 }?.let { v -> vm.updateSettings { it.copy(maxTokens = v) } } != null
         }
+
+        Section("PDF 처리")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PdfEngine.entries.forEach { item ->
+                FilterChip(s.pdfEngine == item.name, { vm.updateSettings { it.copy(pdfEngine = item.name) } }, { Text(item.label) })
+            }
+        }
+        Hint("자동: 모델이 PDF를 직접 읽지 못하면 유료 OCR(1,000쪽당 $2)을 씁니다. 스캔한 PDF는 무료 텍스트 추출로 읽을 수 없습니다.")
+
+        OutlinedButton({ vm.screen = Screen.MEMORY }) { Text("메모리 및 맞춤 설정") }
 
         Section("시스템 프롬프트")
         val mode = PresetMode.of(s.mode)
@@ -278,7 +264,7 @@ fun MemoryScreen(vm: ChatViewModel) {
     var editing by remember { mutableStateOf<MemoryItem?>(null) }
     var showPrompt by remember { mutableStateOf(false) }
 
-    FullScreen("🧠 메모리 & 맞춤 설정", { vm.screen = Screen.CHAT }) {
+    FullScreen("메모리 및 맞춤 설정", { vm.screen = Screen.CHAT }) {
         Toggle(
             "맞춤 설정/메모리 전역 적용",
             "아래 내용을 모든 요청의 시스템 프롬프트에 합쳐서 보냅니다.",
@@ -287,7 +273,7 @@ fun MemoryScreen(vm: ChatViewModel) {
 
         Section("장기 메모리")
         p.memories.forEach { item ->
-            Surface(color = Palette.Raised, shape = RoundedCornerShape(8.dp)) {
+            Surface(color = Palette.Raised, contentColor = Palette.Text) {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(item.text, Modifier.weight(1f).padding(vertical = 8.dp), fontSize = 14.sp)
                     IconButton({ editing = item }) { Icon(Icons.Default.Edit, "수정") }
@@ -302,7 +288,7 @@ fun MemoryScreen(vm: ChatViewModel) {
                 value = newItem,
                 onValueChange = { newItem = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("예: 주력 환경: Ubuntu 22.04 x86_64") },
+                placeholder = { Text("기억할 내용") },
             )
             Button(
                 onClick = {
@@ -319,7 +305,7 @@ fun MemoryScreen(vm: ChatViewModel) {
             value = p.preferences,
             onValueChange = { v -> vm.updatePersonalization { it.copy(preferences = v) } },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("수준, 목적, 제약사항을 자유롭게 적으세요.") },
+            placeholder = { Text("수준, 목적, 제약사항") },
             minLines = 3,
         )
 
@@ -342,7 +328,7 @@ fun MemoryScreen(vm: ChatViewModel) {
             value = p.customFormat,
             onValueChange = { v -> vm.updatePersonalization { it.copy(customFormat = v) } },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("직접 작성하는 답변 스타일 규칙") },
+            placeholder = { Text("추가 규칙") },
             minLines = 2,
         )
 
