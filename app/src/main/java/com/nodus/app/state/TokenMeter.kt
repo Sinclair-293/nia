@@ -13,6 +13,7 @@ import com.nodus.app.data.PrefsStore
 import com.nodus.app.data.Role
 import com.nodus.app.data.TokenCalibration
 import com.nodus.app.logic.Bpe
+import com.nodus.app.logic.FollowUp
 import com.nodus.app.logic.MESSAGE_OVERHEAD
 import com.nodus.app.logic.PromptBuilder
 import com.nodus.app.logic.TokenCounter
@@ -43,7 +44,12 @@ class TokenMeter(
 
     /** 토크나이저 사전을 읽으면 값이 바뀌어 아래 토큰 수를 다시 계산하게 한다. */
     private var tokenizerReady by mutableStateOf(false)
-    private var counted by mutableIntStateOf(0)
+
+    /** 시스템 프롬프트와 이전 대화 */
+    private var conversation by mutableIntStateOf(0)
+
+    /** 입력창의 글 */
+    private var typed by mutableIntStateOf(0)
     private val systemTokens by derivedStateOf {
         tokenizerReady
         MESSAGE_OVERHEAD + estimateTokens(PromptBuilder.build(config.settings, config.personalization))
@@ -51,8 +57,11 @@ class TokenMeter(
 
     /** 지금 보낼 요청 전체(시스템 프롬프트 + 이전 대화 + 입력)의 추정 입력 토큰. PDF는 빠져 있다. */
     val requestTokens by derivedStateOf {
-        calibrated(config.settings.primaryModel, counted + composer.pending.sumOf { it.tokens })
+        calibrated(config.settings.primaryModel, conversation + typed + composer.pending.sumOf { it.tokens })
     }
+
+    /** 지금 대화의 마지막 답변을 [model]에 검토시킬 때의 추정 입력 토큰. 입력창의 글은 보내지 않으므로 뺀다. */
+    fun reviewTokens(model: String): Int = calibrated(model, conversation + MESSAGE_OVERHEAD + estimateTokens(FollowUp.ESCALATE))
 
     fun loadTokenizer(context: Context) {
         scope.launch {
@@ -71,9 +80,11 @@ class TokenMeter(
                 tokenizerReady
                 if (busy()) null else Triple(systemTokens, chats.current.messages, composer.input)
             }.filterNotNull().collectLatest { (system, messages, text) ->
-                counted = withContext(Dispatchers.Default) {
-                    system + messages.sumOf(::messageTokens) + MESSAGE_OVERHEAD + estimateTokens(text)
+                val (before, input) = withContext(Dispatchers.Default) {
+                    system + messages.sumOf(::messageTokens) to MESSAGE_OVERHEAD + estimateTokens(text)
                 }
+                conversation = before
+                typed = input
             }
         }
     }

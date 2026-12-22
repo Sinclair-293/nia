@@ -31,6 +31,8 @@ import com.nodus.app.logic.ErrorAnalysis
 import com.nodus.app.logic.FollowUp
 import com.nodus.app.logic.NcCommand
 import com.nodus.app.logic.Netcat
+import com.nodus.app.logic.ReasoningChoice
+import com.nodus.app.logic.ReasoningEffort
 import com.nodus.app.logic.RepoFile
 import com.nodus.app.logic.Segment
 import com.nodus.app.logic.SpendPlanner
@@ -39,6 +41,7 @@ import com.nodus.app.logic.fencedAs
 import com.nodus.app.logic.find
 import com.nodus.app.logic.parseMemoryCommand
 import com.nodus.app.logic.rate
+import com.nodus.app.logic.reasoningFor
 import com.nodus.app.logic.runLocalCommand
 import com.nodus.app.logic.sameLanguage
 import com.nodus.app.net.Balance
@@ -229,7 +232,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 상위 모델에 검토를 맡길 때의 대략적인 입력 비용 */
-    fun escalationCost(model: String): Double? = models.find(model)?.rate(requestTokens)?.let { it.first * requestTokens }
+    fun escalationCost(model: String): Double? {
+        val input = tokens.reviewTokens(model)
+        return models.find(model)?.rate(input)?.let { it.first * input }
+    }
+
+    /** 검토할 때 이 모델에 적용되는 추론 강도. 추론을 조절할 수 없으면 null이다. */
+    fun escalationEffort(model: String): String? {
+        val wanted = ReasoningEffort.of(FollowUp.reviewSettings(settings).reasoningEffort)
+        return (reasoningFor(models.find(model), wanted) as? ReasoningChoice.Effort)?.effort?.label
+    }
+
+    /** 이 모델에 검토를 맡길 수 없는 이유. 목록을 아직 받지 못했으면 막지 않는다. */
+    fun escalationProblem(model: String): String? {
+        if (catalog.isEmpty() || directProvider(model) != null) return null
+        val info = models.find(model) ?: return "목록에 없는 모델 · 설정에서 변경"
+        return if (usable(info)) null else "사용할 수 없는 모델 · 설정에서 변경"
+    }
 
     // ---- 입력창 ----
 
@@ -476,17 +495,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             listOf(answer, ChatMessage(role = Role.USER, content = FollowUp.ESCALATE))
         }
         // 더 약할 수 있는 예비 모델로 넘어가지 않도록 고른 모델 하나에만 보낸다.
-        answerAgain(current.messages.dropLast(1), answer, listOf(model.trim()), review)
+        answerAgain(current.messages.dropLast(1), answer, listOf(model.trim()), review, isReview = true)
     }
 
-    private fun answerAgain(kept: List<ChatMessage>, old: ChatMessage?, route: List<String>, extra: List<ChatMessage> = emptyList()) {
+    private fun answerAgain(
+        kept: List<ChatMessage>,
+        old: ChatMessage?,
+        route: List<String>,
+        extra: List<ChatMessage> = emptyList(),
+        isReview: Boolean = false,
+    ) {
         val session = current
-        val plan = check.plan(kept + extra, route) ?: return
+        val plan = check.plan(kept + extra, route, if (isReview) FollowUp.reviewSettings(settings) else settings) ?: return
         // 아직 목록에 없는 새 갈래에서도 다시 생성할 수 있다.
         chats.moveToFront(session.copy(messages = kept))
         // 내용 없이 오류로 끝난 답변은 남겨 둘 이유가 없다.
         val previous = old?.pages.orEmpty().filter { it.content.isNotBlank() }
-        generate(session.id, route, plan, Turn(previous, extra, shown = old?.id))
+        generate(session.id, route, plan, Turn(previous, extra, shown = old?.id, review = isReview))
     }
 
     /** 길이 제한이나 중단, 연결 끊김으로 잘린 답변을 이어서 받는다. */

@@ -207,17 +207,27 @@ private fun EscalateButton(vm: ChatViewModel) {
         Menu(open, { open = false }) {
             val target = vm.settings.escalationModel
             if (target.isNotBlank()) {
+                val problem = vm.escalationProblem(target)
                 DropdownMenuItem(
                     {
                         Column(Modifier.padding(vertical = 8.dp)) {
                             Text("상위 모델로 검토", fontSize = 14.sp)
-                            Meta(target.substringAfter('/') + vm.escalationCost(target)?.let { " · 입력 약 ${formatUsd(it)}" }.orEmpty())
+                            Meta(target.substringAfter('/'))
+                            if (problem != null) {
+                                ErrorText(problem)
+                            } else {
+                                val effort = vm.escalationEffort(target)?.let { "추론 $it" }
+                                val cost = vm.escalationCost(target)?.let { "입력 약 ${formatUsd(it)}" }
+                                val pdf = "PDF 제외".takeIf { cost != null && vm.current.attachments.any { it.isPdf } }
+                                listOfNotNull(effort, cost, pdf).takeIf { it.isNotEmpty() }?.let { Meta(it.joinToString(" · ")) }
+                            }
                         }
                     },
                     {
                         open = false
                         vm.escalate(target)
                     },
+                    enabled = problem == null,
                 )
             }
             DropdownMenuItem(

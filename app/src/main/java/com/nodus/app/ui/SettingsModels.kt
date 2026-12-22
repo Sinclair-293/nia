@@ -48,7 +48,7 @@ fun ModelsSection(vm: ChatViewModel) {
         ) { v -> vm.updateSettings { it.copy(autoFallback = v) } }
         if (s.autoFallback) ModelRow(vm, "예비 모델", s.fallbackModel) { vm.selectModel(it, asFallback = true) }
         ModelRow(vm, "상위 모델", s.escalationModel) { id -> vm.updateSettings { it.copy(escalationModel = id) } }
-        Hint("답변 아래 상향 아이콘을 누르면 상위 모델이 질문과 이전 답변을 함께 받아 검토하고 다시 답합니다.")
+        Hint("답변 아래 상향 아이콘을 누르면 상위 모델이 질문과 이전 답변을 함께 받아 검토하고 다시 답합니다. 검토할 때는 추론 강도를 '높음' 이상으로, 최대 응답 토큰을 두 배로 올립니다.")
     }
 }
 

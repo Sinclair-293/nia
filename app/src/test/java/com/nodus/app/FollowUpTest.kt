@@ -155,4 +155,17 @@ class FollowUpTest {
         }
         highlight(quotes + "a\n".repeat(40_000), "python") // 닫히지 않은 긴 문자열도 끝나야 한다.
     }
+
+    @Test
+    fun reviewThinksHarder() {
+        fun effort(name: String) = FollowUp.reviewSettings(AppSettings(reasoningEffort = name)).reasoningEffort
+        assertEquals("HIGH", effort("AUTO"))
+        assertEquals("HIGH", effort("NONE"))
+        assertEquals("HIGH", effort("MEDIUM"))
+        assertEquals("MAX", effort("MAX"))
+        fun limit(tokens: Int) = FollowUp.reviewSettings(AppSettings(maxTokens = tokens)).maxTokens
+        assertEquals(32000, limit(16000))
+        assertEquals(0, limit(0)) // 0은 제한 없음
+        assertTrue(limit(Int.MAX_VALUE) > 0)
+    }
 }

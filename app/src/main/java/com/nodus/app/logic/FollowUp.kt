@@ -1,5 +1,6 @@
 package com.nodus.app.logic
 
+import com.nodus.app.data.AppSettings
 import com.nodus.app.data.ChatSession
 
 /** 다른 모델에 이전 답변의 검토를 맡기거나, 끊긴 답변을 이어 쓰게 하는 지시. 대화에는 남기지 않고 요청에만 넣는다. */
@@ -7,6 +8,15 @@ object FollowUp {
     const val ESCALATE =
         "위 답변은 다른 모델이 썼고 부족하거나 틀렸을 수 있다. 근거와 계산을 처음부터 직접 검증한 뒤, 내 원래 질문에 대한 완결된 답변을 새로 써라. " +
             "이전 답변에 틀린 점이 있으면 맨 앞에 무엇이 왜 틀렸는지 짧게 밝히고, 맞는 내용은 그대로 살려라."
+
+    /**
+     * 검토에만 쓰는 설정. 자동으로 두면 상위 모델도 중간 강도로만 추론할 수 있어 '높음' 이상으로 올린다.
+     * 추론 토큰도 응답 상한에 들어가므로, 답변이 잘리지 않게 상한을 두 배로 늘린다.
+     */
+    fun reviewSettings(settings: AppSettings): AppSettings = settings.copy(
+        reasoningEffort = maxOf(ReasoningEffort.of(settings.reasoningEffort), ReasoningEffort.HIGH).name,
+        maxTokens = settings.maxTokens.coerceIn(0, Int.MAX_VALUE / 2) * 2,
+    )
 
     const val CONTINUE =
         "답변이 중간에 끊겼다. 끊긴 바로 다음 글자부터 이어서 써라. 이미 쓴 내용을 반복하거나 안내 문구를 붙이지 말고, " +

@@ -6,6 +6,7 @@ import com.nodus.app.data.AppSettings
 import com.nodus.app.data.AttachmentStore
 import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.Role
+import com.nodus.app.logic.FollowUp
 import com.nodus.app.logic.PromptBuilder
 import com.nodus.app.logic.PromptCache
 import com.nodus.app.logic.ReasoningChoice
@@ -30,6 +31,7 @@ import kotlinx.coroutines.withContext
  * @property previous 새 답변과 함께 버전으로 묶을 이전 답변들
  * @property extra 요청에만 넣고 대화에는 남기지 않는 메시지
  * @property shown 새 답변을 받기 전에 보이던 버전의 ID
+ * @property review 다른 모델에 맡긴 검토인지. 추론 강도와 응답 상한을 높인다.
  * @property base 이어서 쓸 답변. 있으면 새 메시지를 만들지 않고 이 메시지의 뒤에 붙인다.
  */
 class Turn(
@@ -37,6 +39,7 @@ class Turn(
     val extra: List<ChatMessage> = emptyList(),
     val base: ChatMessage? = null,
     val shown: String? = null,
+    val review: Boolean = false,
 )
 
 /** 모델이 거부하면 빼고 다시 보낼 수 있는 요청 항목 */
@@ -90,7 +93,7 @@ class AnswerGenerator(
 
     /** 모델이 거절하고 [models]에 예비 모델이 있으면 그 모델로 한 번 더 받는다. */
     private suspend fun receive(sessionId: String, models: List<String>, plan: SpendPlanner.Plan.Send, turn: Turn) {
-        val settings = config.settings
+        val settings = config.settings.let { if (turn.review) FollowUp.reviewSettings(it) else it }
         val primary = models.first()
         val fallback = models.getOrNull(1)
         val first = Attempt(settings, sessionId, primary, fallback, plan, turn).run()

@@ -2,6 +2,7 @@ package com.nodus.app.state
 
 import com.nodus.app.Alert
 import com.nodus.app.AlertAction
+import com.nodus.app.data.AppSettings
 import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.Role
 import com.nodus.app.logic.FollowUp
@@ -22,14 +23,17 @@ class SendCheck(
     private val tokens: TokenMeter,
     private val alert: (Alert) -> Unit,
 ) {
-    /** 보낼 수 있으면 요청 계획을, 막아야 하면 이유를 알리고 null을 돌려준다. */
-    fun plan(history: List<ChatMessage>, models: List<String>): SpendPlanner.Plan.Send? {
+    /**
+     * 보낼 수 있으면 요청 계획을, 막아야 하면 이유를 알리고 null을 돌려준다.
+     * @param settings 요청에 실제로 쓸 설정
+     */
+    fun plan(history: List<ChatMessage>, models: List<String>, settings: AppSettings = config.settings): SpendPlanner.Plan.Send? {
         val problem = setupProblem(models.first()) ?: contentProblem(history, models.first()) ?: limitProblem(models.first())
         if (problem != null) {
             alert(problem)
             return null
         }
-        return affordable(history, models)
+        return affordable(history, models, settings)
     }
 
     private fun setupProblem(model: String): Alert? {
@@ -74,16 +78,16 @@ class SendCheck(
     }
 
     /** 잔액과 한도에 맞춰 답변 길이를 정한다. */
-    private fun affordable(history: List<ChatMessage>, models: List<String>): SpendPlanner.Plan.Send? {
+    private fun affordable(history: List<ChatMessage>, models: List<String>, settings: AppSettings): SpendPlanner.Plan.Send? {
         val direct = catalog.directProvider(models.first()) != null
         // 직접 연결한 요청의 요금은 제공사가 청구하므로 OpenRouter 잔액과 무관하다.
         val left = if (direct) null else spending.balance?.remaining
         val limitLeft = spending.limitLeft
         val routed = if (direct) models.take(1) else models.filter { catalog.directProvider(it) == null }
-        val inputFactor = if (PromptCache.supports(config.settings, models.first())) PromptCache.WRITE_FACTOR else 1.0
+        val inputFactor = if (PromptCache.supports(settings, models.first())) PromptCache.WRITE_FACTOR else 1.0
         val input = tokens.estimate(models.first(), history)
         fun plan(available: Double?) =
-            SpendPlanner.plan(config.settings.maxTokens, routed.map(catalog::find), input, available, inputFactor)
+            SpendPlanner.plan(settings.maxTokens, routed.map(catalog::find), input, available, inputFactor)
 
         var plan = plan(listOfNotNull(left, limitLeft).minOrNull())
         // 조회에 실패해 옛 잔액만 안다면 그사이 충전했을 수 있으므로 막지 않고 서버의 판단에 맡긴다.
