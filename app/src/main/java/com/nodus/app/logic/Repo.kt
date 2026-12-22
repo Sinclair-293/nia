@@ -40,7 +40,13 @@ fun searchPaths(paths: List<String>, query: String): List<String> {
 
 fun languageOf(path: String): String {
     val name = path.substringAfterLast('/').lowercase()
-    return if (name.startsWith("makefile")) "makefile" else name.substringAfterLast('.', "")
+    return when {
+        name.startsWith("makefile") -> "makefile"
+        name.startsWith("dockerfile") || name == "containerfile" -> "dockerfile"
+        name == "cmakelists.txt" -> "cmake"
+        name == "gemfile" || name == "rakefile" -> "ruby"
+        else -> name.substringAfterLast('.', "")
+    }
 }
 
 fun isAllCrlf(text: String): Boolean = "\r\n" in text && !Regex("(?<!\r)\n|\r(?!\n)").containsMatchIn(text)

@@ -177,7 +177,7 @@ private fun rememberSave(): (String, String) -> Unit {
 
 @Composable
 private fun CodeView(state: ArtifactState) {
-    val lines = remember(state.code) { highlightLines(state.code, state.language) }
+    val lines = remember(state.code) { highlightLines(expandTabs(state.code, state.language), state.language) }
     SelectionContainer {
         LazyColumn(
             Modifier.fillMaxSize().background(Palette.Background).horizontalScroll(rememberScrollState()).padding(vertical = 10.dp),

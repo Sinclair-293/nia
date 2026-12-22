@@ -440,7 +440,7 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
         val lines = code.code.split("\n")
         // 받는 중에는 마지막 줄들을, 다 받은 뒤에는 앞부분을 보여준다.
         val shown = if (code.closed) lines.take(CARD_LINES) else lines.takeLast(CARD_LINES)
-        highlight(shown.joinToString("\n"), code.language) to lines.size
+        highlight(expandTabs(shown.joinToString("\n"), code.language), code.language) to lines.size
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).card()) {
         CardHeader(code.language.ifEmpty { "code" }, if (total > CARD_LINES) "${total}줄 중 ${CARD_LINES}줄" else "") {

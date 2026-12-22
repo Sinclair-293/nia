@@ -75,22 +75,7 @@ fun consoleRuntime(language: String): String? = when (language) {
 }
 
 fun artifactFileName(language: String, now: LocalDateTime): String {
-    val extension = when (language) {
-        "python", "py", "python3" -> "py"
-        "javascript", "js", "mjs", "node", "threejs" -> "js"
-        "typescript", "ts" -> "ts"
-        "html", "htm" -> "html"
-        "c++", "cpp", "cc" -> "cpp"
-        "csharp", "cs" -> "cs"
-        "bash", "sh", "shell", "zsh", "console" -> "sh"
-        "asm", "nasm", "assembly", "x86asm" -> "asm"
-        "kotlin", "kt" -> "kt"
-        "rust", "rs" -> "rs"
-        "markdown", "md" -> "md"
-        "yaml", "yml" -> "yml"
-        else -> language.takeIf { it.matches(Regex("[a-z0-9]{1,8}")) && it != "text" && it != "plaintext" } ?: "txt"
-    }
-    return "artifact_${now.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))}.$extension"
+    return "artifact_${now.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))}.${extensionFor(language)}"
 }
 
 object ErrorAnalysis {
