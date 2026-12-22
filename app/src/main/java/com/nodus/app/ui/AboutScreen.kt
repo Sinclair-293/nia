@@ -83,7 +83,7 @@ private val privacy get() = listOf(
 @Composable
 fun AboutScreen(vm: ChatViewModel) {
     val context = LocalContext.current
-    FullScreen(tr("개인정보·오픈소스 라이선스", "Privacy & open-source licenses"), { vm.screen = Screen.SETTINGS }) {
+    FullScreen(tr("개인정보·오픈소스 라이선스", "Privacy & open-source licenses"), { vm.screen = Screen.SETTINGS }, second = { Licenses() }) {
         val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
         Hint("Nodus $version")
         Section(tr("개인정보", "Privacy")) {
@@ -94,11 +94,16 @@ fun AboutScreen(vm: ChatViewModel) {
                 }
             }
         }
-        val notices by produceState(emptyList<Notice>()) { value = loadNotices(context) }
-        Section(tr("오픈소스 라이선스", "Open-source licenses")) {
-            Hint(tr("이름을 누르면 전문이 표시됩니다.", "Tap a name to see the full text."))
-            Column { notices.forEach { NoticeRow(it) } }
-        }
+    }
+}
+
+@Composable
+private fun Licenses() {
+    val context = LocalContext.current
+    val notices by produceState(emptyList<Notice>()) { value = loadNotices(context) }
+    Section(tr("오픈소스 라이선스", "Open-source licenses")) {
+        Hint(tr("이름을 누르면 전문이 표시됩니다.", "Tap a name to see the full text."))
+        Column { notices.forEach { NoticeRow(it) } }
     }
 }
 

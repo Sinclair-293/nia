@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(vm: ChatViewModel) {
-    FullScreen(tr("설정", "Settings"), { vm.screen = Screen.CHAT }) {
+    FullScreen(tr("설정", "Settings"), { vm.screen = Screen.CHAT }, second = { AnswerSettings(vm) }) {
         LanguageSection(vm)
         OpenRouterKeySection(vm)
         ProviderKeysSection(vm)
@@ -26,16 +26,21 @@ fun SettingsScreen(vm: ChatViewModel) {
         Section(tr("GitHub 연동", "GitHub")) { GitHubForm(vm) }
         ModelsSection(vm)
         NotificationsSection(vm)
-        ReasoningSection(vm)
-        CachingSection(vm)
-        LimitsSection(vm)
-        WebSearchSection(vm)
-        AnswerQualitySection(vm)
-        PdfSection(vm)
-        SoftButton({ vm.screen = Screen.MEMORY }, Modifier.fillMaxWidth()) { Text(tr("메모리·맞춤 설정", "Memory & personalization")) }
-        SystemPromptSection(vm)
-        SoftButton({ vm.screen = Screen.ABOUT }, Modifier.fillMaxWidth()) { Text(tr("개인정보·오픈소스 라이선스", "Privacy & open-source licenses")) }
     }
+}
+
+/** 답변 방식에 관한 설정 */
+@Composable
+private fun AnswerSettings(vm: ChatViewModel) {
+    ReasoningSection(vm)
+    CachingSection(vm)
+    LimitsSection(vm)
+    WebSearchSection(vm)
+    AnswerQualitySection(vm)
+    PdfSection(vm)
+    SoftButton({ vm.screen = Screen.MEMORY }, Modifier.fillMaxWidth()) { Text(tr("메모리·맞춤 설정", "Memory & personalization")) }
+    SystemPromptSection(vm)
+    SoftButton({ vm.screen = Screen.ABOUT }, Modifier.fillMaxWidth()) { Text(tr("개인정보·오픈소스 라이선스", "Privacy & open-source licenses")) }
 }
 
 /** 읽지 못하는 언어로 바꿨을 때도 찾을 수 있게 맨 위에 두고 제목에 두 언어를 함께 적는다. */

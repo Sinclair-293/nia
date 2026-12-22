@@ -32,9 +32,8 @@ fun MemoryScreen(vm: ChatViewModel) {
     val p = vm.personalization
     var newItem by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<MemoryItem?>(null) }
-    var showPrompt by remember { mutableStateOf(false) }
 
-    FullScreen(tr("메모리·맞춤 설정", "Memory & personalization"), { vm.screen = Screen.CHAT }) {
+    FullScreen(tr("메모리·맞춤 설정", "Memory & personalization"), { vm.screen = Screen.CHAT }, second = { FormatSettings(vm) }) {
         Toggle(
             tr("메모리·맞춤 설정 적용", "Use memory & personalization"),
             tr("모든 대화의 시스템 프롬프트에 아래 내용 포함", "Adds the content below to the system prompt of every chat"),
@@ -70,46 +69,6 @@ fun MemoryScreen(vm: ChatViewModel) {
                 ) { Text(tr("추가", "Add")) }
             }
         }
-
-        Section(tr("선호 사항", "Preferences")) {
-            Field(
-                value = p.preferences,
-                onValueChange = { v -> vm.updatePersonalization { it.copy(preferences = v) } },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(tr("수준, 목적, 제약사항", "Your level, goals, and constraints")) },
-                minLines = 3,
-            )
-        }
-
-        Section(tr("답변 형식", "Answer format")) {
-            Choices {
-                FORMAT_CHIPS.forEach { chip ->
-                    val selected = chip.id in p.formatChips
-                    Choice(
-                        selected = selected,
-                        onClick = {
-                            vm.updatePersonalization {
-                                it.copy(formatChips = if (selected) it.formatChips - chip.id else it.formatChips + chip.id)
-                            }
-                        },
-                        label = chip.label,
-                    )
-                }
-            }
-            Field(
-                value = p.customFormat,
-                onValueChange = { v -> vm.updatePersonalization { it.copy(customFormat = v) } },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(tr("추가 규칙", "Additional rules")) },
-                minLines = 2,
-            )
-        }
-
-        TextButton({ showPrompt = !showPrompt }) { Text(if (showPrompt) tr(
-            "최종 프롬프트 숨기기",
-            "Hide final prompt",
-        ) else tr("최종 프롬프트 보기", "Show final prompt")) }
-        if (showPrompt) Hint(PromptBuilder.build(vm.settings, p))
     }
 
     editing?.let { item ->
@@ -122,4 +81,50 @@ fun MemoryScreen(vm: ChatViewModel) {
             Field(value, onChange, Modifier.fillMaxWidth())
         }
     }
+}
+
+@Composable
+private fun FormatSettings(vm: ChatViewModel) {
+    val p = vm.personalization
+    var showPrompt by remember { mutableStateOf(false) }
+
+    Section(tr("선호 사항", "Preferences")) {
+        Field(
+            value = p.preferences,
+            onValueChange = { v -> vm.updatePersonalization { it.copy(preferences = v) } },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text(tr("수준, 목적, 제약사항", "Your level, goals, and constraints")) },
+            minLines = 3,
+        )
+    }
+
+    Section(tr("답변 형식", "Answer format")) {
+        Choices {
+            FORMAT_CHIPS.forEach { chip ->
+                val selected = chip.id in p.formatChips
+                Choice(
+                    selected = selected,
+                    onClick = {
+                        vm.updatePersonalization {
+                            it.copy(formatChips = if (selected) it.formatChips - chip.id else it.formatChips + chip.id)
+                        }
+                    },
+                    label = chip.label,
+                )
+            }
+        }
+        Field(
+            value = p.customFormat,
+            onValueChange = { v -> vm.updatePersonalization { it.copy(customFormat = v) } },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text(tr("추가 규칙", "Additional rules")) },
+            minLines = 2,
+        )
+    }
+
+    TextButton({ showPrompt = !showPrompt }) { Text(if (showPrompt) tr(
+        "최종 프롬프트 숨기기",
+        "Hide final prompt",
+    ) else tr("최종 프롬프트 보기", "Show final prompt")) }
+    if (showPrompt) Hint(PromptBuilder.build(vm.settings, p))
 }
