@@ -59,7 +59,9 @@ import com.nodus.app.data.ChatMessage
 import com.nodus.app.logic.Segment
 import com.nodus.app.logic.formatSize
 import com.nodus.app.logic.formatUsd
+import com.nodus.app.logic.hiddenCount
 import com.nodus.app.logic.parseSegments
+import com.nodus.app.logic.revealHidden
 import com.nodus.app.logic.telemetry
 
 @Composable
@@ -264,13 +266,15 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
         val lines = code.code.split("\n")
         // 받는 중에는 마지막 줄들을, 다 받은 뒤에는 앞부분을 보여준다.
         val shown = if (code.closed) lines.take(CARD_LINES) else lines.takeLast(CARD_LINES)
-        highlight(expandTabs(shown.joinToString("\n"), code.language), code.language) to lines.size
+        highlight(expandTabs(revealHidden(shown.joinToString("\n")), code.language), code.language) to lines.size
     }
+    val hidden = remember(code) { hiddenCount(code.code) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).card()) {
         CardHeader(code.language.ifEmpty { "code" }, if (total > CARD_LINES) "${total}줄 중 ${CARD_LINES}줄" else "") {
             TextAction("복사") { copy(code.code) }
             TextAction("Artifacts 열기", enabled = code.closed) { onOpen(code) }
         }
+        if (hidden > 0) HiddenWarning(hidden, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp))
         Text(
             preview,
             Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
@@ -281,6 +285,11 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
         )
     }
 }
+
+/** 보이지 않는 문자가 섞인 코드에 붙이는 경고 */
+@Composable
+fun HiddenWarning(count: Int, modifier: Modifier = Modifier) =
+    ErrorText("보이지 않는 문자 ${count}개가 섞여 있습니다. 눈에 보이는 것과 다르게 동작할 수 있으니 실행하거나 복사하기 전에 확인하세요.", modifier)
 
 /** /nc의 결과. 열이 맞도록 줄을 바꾸지 않고 가로로 스크롤한다. */
 @Composable

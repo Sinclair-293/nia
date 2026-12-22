@@ -79,7 +79,9 @@ object ArtifactPreview {
 
     private fun wrapScript(code: String): String {
         val import = if (threeImport.containsMatchIn(code)) "" else "import * as THREE from 'three';\n"
-        val safe = closingScript.replace(code) { "<\\/" + it.groupValues[1] }
+        // <!--와 <script가 함께 있으면 HTML 해석기가 마지막 </script>까지 코드로 읽어 아무것도 실행되지 않는다.
+        val opened = if (code.contains("<script", ignoreCase = true)) code.replace("<!--", "<\\!--") else code
+        val safe = closingScript.replace(opened) { "<\\/" + it.groupValues[1] }
         return """<!DOCTYPE html><html><head><meta charset="utf-8">$VIEWPORT
 <style>html,body{margin:0;height:100%;background:#000;color:#f0f1f2}canvas{display:block}</style>
 <script type="importmap">{"imports":{"three":"$THREE/build/three.module.js","three/addons/":"$THREE/examples/jsm/"}}</script>

@@ -39,6 +39,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.OffsetMapping
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.nodus.app.logic.EDITOR_SYMBOLS
 import com.nodus.app.logic.EDITOR_TAB
 import com.nodus.app.logic.lineNumbers
+import com.nodus.app.logic.maskHidden
 import com.nodus.app.state.ArtifactState
 
 /** 글자를 칠 때마다 전체를 다시 강조하므로 큰 파일에서는 끈다. */
@@ -69,7 +71,8 @@ private val editorStyle = TextStyle(
 fun CodeEditor(state: ArtifactState) {
     val coloring = remember(state.language) {
         VisualTransformation { text ->
-            val styled = if (text.length <= HIGHLIGHT_LIMIT) highlight(text.text, state.language) else text
+            val shown = maskHidden(text.text)
+            val styled = if (text.length <= HIGHLIGHT_LIMIT) highlight(shown, state.language) else AnnotatedString(shown)
             TransformedText(styled, OffsetMapping.Identity)
         }
     }

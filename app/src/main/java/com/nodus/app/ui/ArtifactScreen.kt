@@ -61,6 +61,8 @@ import com.nodus.app.logic.ArtifactPreview
 import com.nodus.app.logic.artifactFileName
 import com.nodus.app.logic.codeLines
 import com.nodus.app.logic.hasMachineCode
+import com.nodus.app.logic.hiddenCount
+import com.nodus.app.logic.revealHidden
 import com.nodus.app.logic.sandboxOrigin
 import com.nodus.app.logic.takeWhole
 import com.nodus.app.state.ArtifactState
@@ -145,6 +147,8 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                 }
             }
             HorizontalDivider()
+            val hidden = remember(state.code) { hiddenCount(state.code) }
+            if (hidden > 0) HiddenWarning(hidden, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
             Box(Modifier.weight(1f)) {
                 ConsoleHost(runner)
                 when (tab) {
@@ -196,7 +200,7 @@ private fun CodeView(state: ArtifactState, hideMachineCode: Boolean, onHideMachi
     val hasMachineCode = remember(state.code) { hasMachineCode(state.code) }
     val hide = hasMachineCode && hideMachineCode
     val source = remember(state.code, hide) { codeLines(state.code, hide) }
-    val text = remember(source) { expandTabs(source.joinToString("\n") { it.text }, state.language) }
+    val text = remember(source) { expandTabs(revealHidden(source.joinToString("\n") { it.text }), state.language) }
     var lines by remember(text) {
         mutableStateOf(if (text.length <= COLOR_AT_ONCE) highlightLines(text, state.language) else text.split("\n").map(::AnnotatedString))
     }

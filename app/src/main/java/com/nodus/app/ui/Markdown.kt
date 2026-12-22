@@ -30,6 +30,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.nodus.app.logic.linkText
 import com.nodus.app.logic.renderMath
 
 private sealed interface Block {
@@ -140,7 +141,7 @@ private fun styledText(text: String): AnnotatedString = buildAnnotatedString {
                 withLink(LinkAnnotation.Url(address, linkStyle)) { append(address) }
                 append(bare.removePrefix(address))
             }
-            else -> withLink(LinkAnnotation.Url(url, linkStyle)) { append(label) }
+            else -> withLink(LinkAnnotation.Url(url, linkStyle)) { append(linkText(label, url)) }
         }
         last = match.range.last + 1
     }
