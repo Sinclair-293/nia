@@ -11,6 +11,7 @@ import com.nia.studio.data.Citation
 import com.nia.studio.data.ModelInfo
 import com.nia.studio.data.PdfEngine
 import com.nia.studio.data.Role
+import com.nia.studio.logic.Compression
 import com.nia.studio.logic.fenced
 import java.io.IOException
 import java.util.Base64
@@ -93,6 +94,18 @@ object ChatRequest {
             }
             add("usage", JsonObject().apply { addProperty("include", true) })
         }
+    }
+
+    fun compress(model: String, text: String, maxTokens: Int): JsonObject = JsonObject().apply {
+        addProperty("model", model)
+        add("messages", JsonArray().apply {
+            add(message("system", Compression.INSTRUCTION))
+            add(message("user", "<prompt>\n$text\n</prompt>"))
+        })
+        addProperty("stream", true)
+        addProperty("temperature", 0)
+        addProperty("max_tokens", maxTokens)
+        add("usage", JsonObject().apply { addProperty("include", true) })
     }
 
     /** 첨부가 있으면 content를 배열로 만든다. PDF는 file 항목, 나머지는 text 항목이다. */

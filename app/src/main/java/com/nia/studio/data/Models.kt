@@ -26,6 +26,8 @@ data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val role: String = Role.USER,
     val content: String = "",
+    /** 압축해서 보냈을 때의 원문. 화면에만 쓰고 API로는 보내지 않는다. */
+    val original: String = "",
     val reasoning: String = "",
     val model: String = "",
     val cost: Double? = null,

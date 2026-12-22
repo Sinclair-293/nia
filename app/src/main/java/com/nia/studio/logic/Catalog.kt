@@ -12,6 +12,10 @@ fun searchModels(models: List<ModelInfo>, query: String): List<ModelInfo> {
     }.sortedBy { if (!it.chat) 2 else if (it.restricted) 1 else 0 }
 }
 
+/** 룰렛이 고를 수 있는 모델: 지금 쓸 수 있는 채팅 모델 전부에서 현재 모델만 뺀다. */
+fun rouletteCandidates(models: List<ModelInfo>, current: String): List<ModelInfo> =
+    models.filter { it.chat && !it.restricted && it.id != current }
+
 fun List<ModelInfo>.find(slug: String): ModelInfo? =
     slug.trim().removeSuffix(":online").let { id -> firstOrNull { it.id == id } }
 

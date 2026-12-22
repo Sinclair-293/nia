@@ -88,6 +88,7 @@ object Backup {
         id = o.str("id") ?: UUID.randomUUID().toString(),
         role = o.str("role")?.takeIf { it == Role.USER || it == Role.ASSISTANT } ?: Role.NOTICE,
         content = o.str("content").orEmpty(),
+        original = o.str("original").orEmpty(),
         reasoning = o.str("reasoning").orEmpty(),
         model = o.str("model").orEmpty(),
         cost = o.dbl("cost"),

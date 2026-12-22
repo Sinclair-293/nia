@@ -1,5 +1,6 @@
 package com.nia.studio.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Refresh
@@ -37,10 +39,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,7 +59,10 @@ import com.nia.studio.logic.contextLabel
 import com.nia.studio.logic.find
 import com.nia.studio.logic.formatUsd
 import com.nia.studio.logic.priceLabel
+import com.nia.studio.logic.rouletteCandidates
 import com.nia.studio.logic.searchModels
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -84,13 +92,18 @@ fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
                 Icon(Icons.Rounded.Settings, "설정", Modifier.size(20.dp))
             }
         }
+        // 룰렛이 도는 동안 모델 칩에 보여 줄 이름
+        var spinning by remember { mutableStateOf<String?>(null) }
+        val scope = rememberCoroutineScope()
+        val context = LocalContext.current
         Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(Modifier.weight(1f, fill = false)) {
                 var open by remember { mutableStateOf(false) }
-                QuickChip(vm.settings.primaryModel.substringAfter('/').ifEmpty { "모델 선택" }, "모델 전환") { open = true }
+                val name = spinning ?: vm.settings.primaryModel
+                QuickChip(name.substringAfter('/').ifEmpty { "모델 선택" }, "모델 전환") { open = true }
                 ModelDropdown(vm, open, vm.settings.primaryModel, { open = false }) { vm.selectModel(it) }
             }
             Box {
@@ -110,17 +123,41 @@ fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
                     }
                 }
             }
+            QuickChip("roulette", "모델 룰렛", Icons.Rounded.Casino) {
+                val candidates = rouletteCandidates(vm.catalog, vm.settings.primaryModel)
+                if (spinning != null || candidates.isEmpty()) return@QuickChip
+                scope.launch {
+                    val picked = candidates.random()
+                    try {
+                        repeat(SPIN_STEPS) { step ->
+                            spinning = candidates.random().id
+                            delay(40L + step * step) // 갈수록 느려진다.
+                        }
+                        vm.selectModel(picked.id)
+                    } finally {
+                        spinning = null
+                    }
+                    Toast.makeText(context, "${picked.id}\n${priceLabel(picked)}", Toast.LENGTH_LONG).show()
+                }
+            }
         }
         HorizontalDivider()
     }
 }
 
+private const val SPIN_STEPS = 20
+
 @Composable
-private fun QuickChip(text: String, description: String, onClick: () -> Unit) {
+private fun QuickChip(
+    text: String,
+    description: String,
+    icon: ImageVector = Icons.Rounded.ArrowDropDown,
+    onClick: () -> Unit,
+) {
     Surface(onClick = onClick, color = Palette.Surface, shape = RoundedCornerShape(4.dp), border = BorderStroke(1.dp, Palette.Border)) {
         Row(Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(text, Modifier.weight(1f, fill = false), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Rounded.ArrowDropDown, description, Modifier.size(18.dp), tint = Palette.Muted)
+            Icon(icon, description, Modifier.padding(horizontal = if (icon == Icons.Rounded.ArrowDropDown) 0.dp else 4.dp).size(18.dp), tint = Palette.Muted)
         }
     }
 }

@@ -140,7 +140,7 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
                     message = message,
                     streaming = isLast && vm.streamingSessionId == session.id,
                     onOpen = vm::openArtifact,
-                    onRetry = if (isLast && vm.streamingSessionId == null) vm::regenerate else null,
+                    onRetry = if (isLast && !vm.busy) vm::regenerate else null,
                 )
                 else -> Notice(message)
             }
@@ -161,8 +161,17 @@ private fun UserBubble(message: ChatMessage) {
         ) {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
                 message.attachments.forEach { Text("첨부: ${it.name} (${formatSize(it.size)})", fontSize = 11.sp) }
-                if (message.content.isNotEmpty()) {
-                    SelectionContainer { Text(message.content, fontSize = 14.sp, lineHeight = 19.sp) }
+                var showOriginal by remember { mutableStateOf(false) }
+                if (message.original.isNotEmpty()) {
+                    Text(
+                        if (showOriginal) "원문 · 압축본 보기" else "압축본 · 원문 보기",
+                        Modifier.clickable { showOriginal = !showOriginal }.padding(vertical = 4.dp),
+                        fontSize = 11.sp,
+                    )
+                }
+                val shown = if (showOriginal) message.original else message.content
+                if (shown.isNotEmpty()) {
+                    SelectionContainer { Text(shown, fontSize = 14.sp, lineHeight = 19.sp) }
                 }
             }
         }
@@ -309,7 +318,7 @@ fun TextAction(text: String, enabled: Boolean = true, color: Color = Palette.Blu
 
 @Composable
 private fun Composer(vm: ChatViewModel) {
-    val streaming = vm.streamingSessionId != null
+    val streaming = vm.busy
     // 여러 형식(.c, .py 등)의 MIME 타입이 기기마다 달라 모두 열어 두고 내용으로 판별한다.
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         if (it != null) vm.attach(it)
@@ -340,7 +349,8 @@ private fun Composer(vm: ChatViewModel) {
             vm.input,
             { vm.input = it },
             "메시지, /hex, /offset, /기억해",
-            Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp).onPreviewKeyEvent {
+            readOnly = vm.compressing, // 압축 중에 고친 글이 전송 후 사라지지 않게 한다.
+            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp).onPreviewKeyEvent {
                 // 태블릿 키보드: Ctrl+Enter로 보낸다.
                 val hit = it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.Enter
                 if (hit) vm.send()
@@ -354,16 +364,22 @@ private fun Composer(vm: ChatViewModel) {
                 vm.updateSettings { it.copy(webSearch = !it.webSearch) }
             }
             val price = vm.primaryInfo?.promptPrice?.let { " · ${formatUsd(it * vm.requestTokens)}" }.orEmpty()
+            // 폰에서는 예상 비용이 잘리지 않도록 글자 수를 뺀다.
+            val length = if (LocalLayout.current == Layout.PHONE) "" else "${vm.input.length}자 · 전송 "
             val pdf = if (vm.pending.any { it.isPdf }) " (PDF 제외)" else ""
             Text(
-                if (streaming) "" else "${vm.input.length}자 · 전송 약 ${vm.requestTokens}토큰$price$pdf",
+                if (vm.compressing) "압축 중" else if (streaming) "" else "${length}약 ${vm.requestTokens}토큰$price$pdf",
                 Modifier.weight(1f).padding(horizontal = 4.dp),
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = Palette.Muted,
             )
-            if (!streaming) TextAction("에러 분석", vm.input.isNotBlank() && !vm.attaching, onClick = vm::analyzeInput)
+            if (!streaming) {
+                val typed = vm.input.isNotBlank() && !vm.attaching
+                TextAction("에러 분석", typed, onClick = vm::analyzeInput)
+                TextAction("압축 전송", typed, onClick = vm::compressAndSend)
+            }
             if (streaming) {
                 SmallIcon(Icons.Rounded.Stop, "중단", Palette.Error, onClick = vm::stop)
             } else {
@@ -382,6 +398,7 @@ fun CompactTextField(
     placeholder: String,
     modifier: Modifier = Modifier,
     singleLine: Boolean = false,
+    readOnly: Boolean = false,
 ) {
     BasicTextField(
         value = value,
@@ -390,6 +407,7 @@ fun CompactTextField(
         textStyle = TextStyle(color = Palette.Text, fontSize = 14.sp, lineHeight = 19.sp),
         cursorBrush = SolidColor(Palette.Blue),
         singleLine = singleLine,
+        readOnly = readOnly,
         maxLines = if (singleLine) 1 else 6,
         decorationBox = { field ->
             Box(

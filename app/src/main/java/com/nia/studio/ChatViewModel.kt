@@ -24,6 +24,7 @@ import com.nia.studio.data.Role
 import com.nia.studio.data.SessionStore
 import com.nia.studio.data.UsageRecord
 import com.nia.studio.logic.Budget
+import com.nia.studio.logic.Compression
 import com.nia.studio.logic.ErrorAnalysis
 import com.nia.studio.logic.PromptBuilder
 import com.nia.studio.logic.RefusalDetector
@@ -50,6 +51,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class Screen { CHAT, SETTINGS, MEMORY }
 
@@ -58,6 +60,7 @@ enum class AlertAction { NONE, SETTINGS, TOP_UP }
 data class Alert(val message: String, val action: AlertAction = AlertAction.NONE)
 
 private const val MAX_RECENT_MODELS = 5
+private const val COMPRESS_TIMEOUT_MS = 30_000L
 private const val MAX_REQUEST_ATTACHMENT_BYTES = 20L * 1024 * 1024
 
 private fun messageTokens(message: ChatMessage): Int =
@@ -92,6 +95,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var streamingSessionId by mutableStateOf<String?>(null)
         private set
     private var job: Job? = null
+
+    /** 보내기 전에 프롬프트를 압축하는 중인지. */
+    var compressing by mutableStateOf(false)
+        private set
+    val busy: Boolean get() = streamingSessionId != null || compressing
 
     var screen by mutableStateOf(Screen.CHAT)
     var artifact by mutableStateOf<ArtifactState?>(null)
@@ -214,7 +222,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun send() {
         val text = input.trim()
-        if ((text.isEmpty() && pending.isEmpty()) || streamingSessionId != null || attaching) return
+        if ((text.isEmpty() && pending.isEmpty()) || busy || attaching) return
 
         runLocalCommand(text)?.let {
             input = ""
@@ -244,19 +252,99 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 보냈으면 true. 막혔으면 이유를 경고로 띄우고 false를 돌려준다. */
-    private fun submit(content: String, attachments: List<Attachment>): Boolean {
-        val message = ChatMessage(role = Role.USER, content = content, attachments = attachments)
+    private fun submit(
+        content: String,
+        attachments: List<Attachment>,
+        original: String = "",
+        notice: String? = null,
+    ): Boolean {
+        val message = ChatMessage(role = Role.USER, content = content, original = original, attachments = attachments)
         val models = route(settings)
         val plan = preflight(current.messages + message, models) ?: return false
         val id = currentId
+        if (notice != null) append(id, ChatMessage(role = Role.NOTICE, content = notice))
         append(id, message)
         generate(id, models, plan)
         return true
     }
 
+    /** 입력을 압축한 뒤 보낸다. 중단하거나 막히면 원문이 입력창에 그대로 남는다. */
+    fun compressAndSend() {
+        val text = input.trim()
+        if (text.isEmpty() || busy || attaching) return
+        if (runLocalCommand(text) != null || parseMemoryCommand(text) != null) return send()
+        val sessionId = currentId
+        // 어차피 보낼 수 없는 요청이면 압축에 돈을 쓰지 않는다.
+        preflight(current.messages + ChatMessage(content = text, attachments = pending), route(settings)) ?: return
+        compressing = true
+        job = viewModelScope.launch {
+            val result = try {
+                compress(text)
+            } finally {
+                compressing = false
+            }
+            if (currentId != sessionId) {
+                alert = Alert("압축하는 동안 다른 대화로 이동해 보내지 않았습니다. 입력한 글은 그대로 있습니다.")
+                return@launch
+            }
+            val original = if (result.text == text) "" else text
+            if (submit(result.text, pending, original, result.notice)) {
+                input = ""
+                pending = emptyList()
+            }
+        }
+    }
+
+    private class Compressed(val text: String, val notice: String)
+
+    private suspend fun compress(text: String): Compressed {
+        val tidy = Compression.tidy(text)
+        val before = estimateTokens(text)
+        fun result(output: String, how: String): Compressed {
+            val after = estimateTokens(output)
+            val saved = if (before > 0) (before - after) * 100 / before else 0
+            return Compressed(output, "압축: 약 $before -> ${after}토큰 (-$saved%) · $how")
+        }
+
+        val masked = Compression.mask(tidy) ?: return result(tidy, "공백과 중복만 정리")
+        val available = listOfNotNull(balance?.remaining, Budget.remaining(settings, usage, today())).minOrNull()
+        val model = Compression.chooseModel(catalog, primaryInfo, masked.tokens, available)
+            ?: return result(tidy, "공백과 중복만 정리 (AI 압축은 이득이 없음)")
+        val apiKey = settings.apiKey.trim()
+        val answer = StringBuilder()
+        var finish: String? = null
+        var cost: Double? = null
+        var generationId: String? = null
+        val completed = try {
+            withTimeoutOrNull(COMPRESS_TIMEOUT_MS) {
+                client.stream(apiKey, ChatRequest.compress(model.id, masked.text, masked.tokens + 64)).collect { event ->
+                    when (event) {
+                        is StreamEvent.Meta -> generationId = event.id
+                        is StreamEvent.Text -> answer.append(event.delta)
+                        is StreamEvent.Finish -> finish = event.reason
+                        is StreamEvent.Usage -> cost = event.cost ?: cost
+                        else -> Unit
+                    }
+                }
+                true
+            } ?: false
+        } catch (_: IOException) {
+            false
+        } finally {
+            recordCost(apiKey, null, null, generationId, cost)
+        }
+        val output = if (completed && finish == "stop") masked.restore(answer.toString()) else null
+        val price = cost?.let { " ${formatUsd(it)}" }.orEmpty()
+        return when {
+            output != null -> result(output, "${model.id.substringAfter('/')}$price")
+            completed -> result(tidy, "공백과 중복만 정리 (AI 결과에 빠진 내용이 있어 버림$price)")
+            else -> result(tidy, "공백과 중복만 정리 (AI 압축 실패)")
+        }
+    }
+
     /** 입력창에 붙여 넣은 에러 로그를 분석 지침과 함께 보낸다. */
     fun analyzeInput() {
-        if (input.isBlank() || streamingSessionId != null || attaching) return
+        if (input.isBlank() || busy || attaching) return
         sendInput(ErrorAnalysis.fromLog(input))
     }
 
@@ -282,7 +370,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun analyzeArtifactError(log: String) {
         val state = artifact ?: return
-        if (streamingSessionId != null) {
+        if (busy) {
             alert = Alert("다른 답변을 생성하는 중입니다. 끝난 뒤 다시 눌러 주세요.")
             return
         }
@@ -291,7 +379,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 마지막 사용자 메시지 이후를 지우고 다시 생성한다. */
     fun regenerate() {
-        if (streamingSessionId != null) return
+        if (busy) return
         val session = current
         val lastUser = session.messages.indexOfLast { it.role == Role.USER }
         if (lastUser < 0) return
@@ -565,13 +653,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         return Outcome(message.id, served, error == null && RefusalDetector.isRefusal(text.toString(), finish))
     }
 
-    private fun recordCost(apiKey: String, sessionId: String, messageId: String, generationId: String?, cost: Double?) {
+    private fun recordCost(apiKey: String, sessionId: String?, messageId: String?, generationId: String?, cost: Double?) {
         if (cost != null) {
             charge(cost)
         } else if (generationId != null) {
             viewModelScope.launch {
                 val late = client.generationCost(apiKey, generationId) ?: return@launch
                 charge(late)
+                if (sessionId == null || messageId == null) return@launch
                 replaceMessage(sessionId, messageId) { it.copy(cost = late) }
                 persist(sessionId)
             }
@@ -650,7 +739,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             ?: draft.takeIf { it.id == sessionId }?.copy(model = settings.primaryModel)
             ?: return
         val titled = if (message.role == Role.USER && base.messages.none { it.role == Role.USER }) {
-            base.copy(title = makeTitle(message.content))
+            base.copy(title = makeTitle(message.original.ifEmpty { message.content }))
         } else {
             base
         }

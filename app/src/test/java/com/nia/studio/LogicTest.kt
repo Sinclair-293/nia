@@ -15,6 +15,7 @@ import com.nia.studio.data.Role
 import com.nia.studio.data.UsageRecord
 import com.nia.studio.logic.ArtifactPreview
 import com.nia.studio.logic.Budget
+import com.nia.studio.logic.Compression
 import com.nia.studio.logic.EditHistory
 import com.nia.studio.logic.EditSnapshot
 import com.nia.studio.logic.ErrorAnalysis
@@ -37,6 +38,7 @@ import com.nia.studio.logic.parseMemoryCommand
 import com.nia.studio.logic.parseSegments
 import com.nia.studio.logic.readLimited
 import com.nia.studio.logic.runLocalCommand
+import com.nia.studio.logic.rouletteCandidates
 import com.nia.studio.logic.searchModels
 import com.nia.studio.logic.telemetry
 import com.nia.studio.net.needsApproval
@@ -361,5 +363,47 @@ class LogicTest {
         assertEquals(Layout.PHONE, Layout.of(384.dp))
         assertEquals(Layout.TABLET, Layout.of(800.dp))
         assertEquals(Layout.WIDE, Layout.of(1280.dp))
+    }
+
+    @Test
+    fun tidyKeepsCodeAndCollapsesRepeats() {
+        val code = "```c\nint a;   \n\n\n\nx\nx\nx\n```"
+        assertEquals("a\n\n\nb (같은 줄 4회)\n$code\nend", Compression.tidy("  a  \n\n\n\n\nb\nb\nb\nb\n$code\nend\n\n"))
+        assertEquals("```\nopen   ", Compression.tidy("```\nopen   ").let { it + "   " })
+    }
+
+    @Test
+    fun compressionRestoresCodeAndRejectsLosses() {
+        val text = "안녕하세요, 주소 0x401156 에서 `rip` 를 덮는 과정을 아주 자세하게 부탁드립니다 64비트입니다\n```c\nint x = 77;\n```"
+        val masked = Compression.mask(text)!!
+        assertFalse(masked.text.contains("int x"))
+        assertFalse(masked.text.contains("rip"))
+        assertEquals("0x401156 `rip` 덮기, 64비트\n```c\nint x = 77;\n```", masked.restore("0x401156 [[2]] 덮기, 64비트\n[[1]]"))
+        assertNull(masked.restore("0x401157 [[2]] 덮기, 64비트 [[1]]"))
+        assertNull(masked.restore("0x401156 덮기, 64비트 [[1]]"))
+        assertNull(masked.restore("0x401156 [[2]] [[2]] 64비트 [[1]]"))
+        assertNull(masked.restore(""))
+        assertNull(masked.restore(masked.text + " 더 길어진 글"))
+        assertNull(Compression.mask("a [[1]] b"))
+        assertTrue(Compression.mask("값 \$1 `a\$1b` " + "글 ".repeat(20))!!.restore("[[1]]") == "`a\$1b`")
+    }
+
+    @Test
+    fun compressesWithAiOnlyWhenItPays() {
+        val cheap = ModelInfo("openai/gpt-4o-mini", promptPrice = 0.15e-6, completionPrice = 0.6e-6)
+        val big = ModelInfo("a/big", promptPrice = 2e-6, completionPrice = 10e-6)
+        val all = listOf(cheap, big)
+        assertEquals(cheap, Compression.chooseModel(all, big, 1000, 1.0))
+        assertNull(Compression.chooseModel(all, cheap, 1000, 1.0))
+        assertNull(Compression.chooseModel(all, big, 20, 1.0))
+        assertNull(Compression.chooseModel(all, big, 1000, 0.0001))
+        assertNull(Compression.chooseModel(all, null, 1000, 1.0))
+        assertNull(Compression.chooseModel(listOf(big), big, 1000, 1.0))
+    }
+
+    @Test
+    fun rouletteSkipsUnusableAndCurrentModels() {
+        val list = listOf(ModelInfo("a/now"), ModelInfo("a/ok"), ModelInfo("a/img", chat = false), ModelInfo("a/lock", restricted = true))
+        assertEquals(listOf("a/ok"), rouletteCandidates(list, "a/now").map { it.id })
     }
 }
