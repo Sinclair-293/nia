@@ -105,7 +105,7 @@ private fun inlineText(text: String): AnnotatedString = buildAnnotatedString {
         val (code, bold, italic, label, url) = match.destructured
         when {
             code.isNotEmpty() -> withStyle(
-                SpanStyle(fontFamily = JetBrainsMono, background = Palette.Border, color = Palette.StringLiteral),
+                SpanStyle(fontFamily = JetBrainsMono, color = Palette.StringLiteral),
             ) { append(code) }
             bold.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(inlineText(bold)) }
             italic.isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(italic) }
@@ -169,8 +169,7 @@ private fun MarkdownTable(rows: List<List<String>>) {
     Column(Modifier.horizontalScroll(rememberScrollState()).border(1.dp, Palette.Border)) {
         rows.forEachIndexed { index, row ->
             Row(
-                Modifier.height(IntrinsicSize.Min)
-                    .background(if (index == 0) Palette.Raised else Palette.Surface),
+                Modifier.height(IntrinsicSize.Min),
             ) {
                 widths.forEachIndexed { c, width ->
                     Column(

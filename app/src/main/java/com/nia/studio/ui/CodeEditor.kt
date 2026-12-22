@@ -74,7 +74,7 @@ fun CodeEditor(state: ArtifactState) {
             TransformedText(styled, OffsetMapping.Identity)
         }
     }
-    Column(Modifier.fillMaxSize().background(Palette.Code)) {
+    Column(Modifier.fillMaxSize().background(Palette.Background)) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val viewHeight = maxHeight
             // 줄 번호와 본문이 세로 스크롤 하나를 함께 쓰고, 가로로는 본문만 움직인다.
@@ -121,7 +121,7 @@ fun CodeEditor(state: ArtifactState) {
         HorizontalDivider()
         // 부모가 키보드 높이만큼 여백을 두므로 이 줄은 항상 키보드 바로 위에 온다.
         Row(
-            Modifier.fillMaxWidth().background(Palette.Surface).horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().background(Palette.Background).horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ToolIcon(Icons.AutoMirrored.Rounded.Undo, "실행 취소", state.canUndo, state::undo)

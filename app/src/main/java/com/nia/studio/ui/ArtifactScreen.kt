@@ -165,7 +165,7 @@ private fun CodeView(state: ArtifactState) {
     val lines = remember(state.code) { highlightLines(state.code, state.language) }
     SelectionContainer {
         LazyColumn(
-            Modifier.fillMaxSize().background(Palette.Code).horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+            Modifier.fillMaxSize().background(Palette.Background).horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
         ) {
             itemsIndexed(lines) { index, line ->
                 Row {
@@ -223,8 +223,9 @@ private fun WebPreview(document: String) {
             )
         }
         if (errors.isNotEmpty()) {
+            HorizontalDivider()
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 120.dp).background(Palette.Surface)
+                Modifier.fillMaxWidth().heightIn(max = 120.dp).background(Palette.Background)
                     .verticalScroll(rememberScrollState()).padding(6.dp),
             ) {
                 errors.forEach {

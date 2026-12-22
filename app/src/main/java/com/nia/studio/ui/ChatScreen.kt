@@ -220,12 +220,12 @@ private fun UserBubble(message: ChatMessage, onBranch: (() -> Unit)?) {
 @Composable
 private fun TerminalBox(text: String) {
     val copy = rememberCopy()
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).background(Palette.Code).border(1.dp, Palette.Border)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).background(Palette.Background).border(1.dp, Palette.Border)) {
         Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("TCP", Modifier.weight(1f), fontSize = 11.sp, color = Palette.Muted)
             TextAction("복사") { copy(text) }
         }
-        HorizontalDivider(thickness = 1.dp, color = Palette.Raised)
+        HorizontalDivider()
         SelectionContainer {
             Text(
                 text,
@@ -340,7 +340,7 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
         val shown = if (code.closed) lines.take(CARD_LINES) else lines.takeLast(CARD_LINES)
         highlight(shown.joinToString("\n"), code.language) to lines.size
     }
-    Column(Modifier.fillMaxWidth().background(Palette.Code).border(1.dp, Palette.Border)) {
+    Column(Modifier.fillMaxWidth().background(Palette.Background).border(1.dp, Palette.Border)) {
         Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             val note = if (total > CARD_LINES) " · 전체 ${total}줄 중 ${CARD_LINES}줄" else ""
             Text(
@@ -355,7 +355,7 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
             TextAction("복사") { copy(code.code) }
             TextAction("Artifacts 열기", enabled = code.closed) { onOpen(code) }
         }
-        HorizontalDivider(thickness = 1.dp, color = Palette.Raised)
+        HorizontalDivider()
         Text(
             preview,
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
@@ -458,7 +458,7 @@ private fun Composer(vm: ChatViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 vm.pending.forEach { file ->
-                    Surface(color = Palette.Surface, border = BorderStroke(1.dp, Palette.Border), shape = RoundedCornerShape(4.dp)) {
+                    Surface(color = Palette.Background, border = BorderStroke(1.dp, Palette.Border), shape = RoundedCornerShape(4.dp)) {
                         Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("${file.name} (${formatSize(file.size)})", fontSize = 11.sp, maxLines = 1)
                             SmallIcon(Icons.Rounded.Close, "${file.name} 첨부 삭제") { vm.detach(file) }
@@ -519,8 +519,9 @@ private fun MainButton(icon: ImageVector, description: String, color: Color, ena
         onClick = onClick,
         modifier = Modifier.size(56.dp, 48.dp),
         enabled = enabled,
-        color = if (enabled) color else Palette.Raised,
+        color = if (enabled) color else Palette.Background,
         shape = RoundedCornerShape(4.dp),
+        border = if (enabled) null else BorderStroke(1.dp, Palette.Border),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, description, Modifier.size(26.dp), tint = if (enabled) Palette.OnAccent else Palette.Disabled)
@@ -555,7 +556,7 @@ fun CompactTextField(
         maxLines = if (singleLine) 1 else 6,
         decorationBox = { content ->
             Box(
-                Modifier.background(Palette.Surface, RoundedCornerShape(4.dp))
+                Modifier.background(Palette.Background, RoundedCornerShape(4.dp))
                     .border(1.dp, Palette.Border, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 8.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {

@@ -1,7 +1,9 @@
 package com.nia.studio.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -24,24 +26,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nia.studio.R
 
-/** OLED용 순수 검은색 배경과 진한 초록 강조 */
+/** OLED용. 모든 바탕은 순수 검은색이고, 영역은 색이 아니라 테두리로 구분한다. */
 object Palette {
     val Background = Color(0xFF000000)
-    val Surface = Color(0xFF121315)
-    val Raised = Color(0xFF222427)
     /** 말풍선과 주요 버튼의 바탕. 어두워서 글자색으로는 쓰지 않는다. */
-    val Accent = Color(0xFF15803D)
+    val Accent = Color(0xFF0B5D2A)
     val OnAccent = Color.White
-    val Code = Color(0xFF000000)
-    val Border = Color(0xFF3A3D42)
+    val Border = Color(0xFF45494F)
     val Text = Color(0xFFF0F1F2)
     val Muted = Color(0xFFB4B8BD)
 
     /** 누를 수 없는 아이콘 전용. 글자에는 쓰지 않는다. */
     val Disabled = Color(0xFF757A80)
     /** 링크, 제목, 글자 버튼. Accent를 검은 배경에서 읽히는 밝기로 올린 색 */
-    val Highlight = Color(0xFF3DB46A)
-    val Selected = Color(0xFF173F28)
+    val Highlight = Color(0xFF1B8F47)
+    val Selected = Color(0xFF0A331A)
     val Error = Color(0xFFFF8A80)
 
     val Keyword = Color(0xFFFF7B72)
@@ -53,28 +52,30 @@ object Palette {
 
 private val colors = darkColorScheme(
     primary = Palette.Highlight,
-    onPrimary = Palette.Code,
+    onPrimary = Palette.Background,
     primaryContainer = Palette.Selected,
     onPrimaryContainer = Palette.Text,
     secondary = Palette.Highlight,
-    onSecondary = Palette.Code,
+    onSecondary = Palette.Background,
     secondaryContainer = Palette.Selected,
     onSecondaryContainer = Palette.Text,
     background = Palette.Background,
     onBackground = Palette.Text,
     surface = Palette.Background,
     onSurface = Palette.Text,
-    surfaceVariant = Palette.Raised,
+    surfaceVariant = Palette.Background,
     onSurfaceVariant = Palette.Muted,
     surfaceContainerLowest = Palette.Background,
-    surfaceContainerLow = Palette.Surface,
-    surfaceContainer = Palette.Surface,
-    surfaceContainerHigh = Palette.Surface,
-    surfaceContainerHighest = Palette.Raised,
+    surfaceContainerLow = Palette.Background,
+    surfaceContainer = Palette.Background,
+    surfaceContainerHigh = Palette.Background,
+    surfaceContainerHighest = Palette.Background,
+    // 같은 색이라도 떠 있는 요소에 강조색을 섞어 밝게 만드는 Material 기본 동작을 막는다.
+    surfaceTint = Palette.Background,
     outline = Palette.Border,
     outlineVariant = Palette.Border,
     error = Palette.Error,
-    onError = Palette.Code,
+    onError = Palette.Background,
 )
 
 /** Galaxy S24+와 Galaxy Tab S11에서 나오는 세 가지 화면. 분할 화면에서도 맞도록 기기 이름이 아니라 창 크기로 고른다. */
@@ -127,6 +128,10 @@ private val typography = Typography().run {
         labelLarge = labelLarge.mono(), labelMedium = labelMedium.mono(), labelSmall = labelSmall.mono(),
     )
 }
+
+/** 검은 화면 위의 검은 대화상자가 구분되도록 테두리를 두른다. */
+@Composable
+fun Modifier.dialogBorder() = border(1.dp, Palette.Border, AlertDialogDefaults.shape)
 
 /** 채워진 버튼은 진한 초록 바탕에 흰 글자로 그린다. */
 @Composable

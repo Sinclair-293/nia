@@ -51,7 +51,7 @@ fun StealthScreen(onExit: () -> Unit, onBack: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(Palette.Code)
+        Modifier.fillMaxSize().background(Palette.Background)
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

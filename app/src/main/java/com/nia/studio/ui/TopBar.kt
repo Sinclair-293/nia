@@ -165,7 +165,7 @@ private fun QuickChip(
     icon: ImageVector = Icons.Rounded.ArrowDropDown,
     onClick: () -> Unit,
 ) {
-    Surface(onClick = onClick, color = Palette.Surface, shape = RoundedCornerShape(4.dp), border = BorderStroke(1.dp, Palette.Border)) {
+    Surface(onClick = onClick, color = Palette.Background, shape = RoundedCornerShape(4.dp), border = BorderStroke(1.dp, Palette.Border)) {
         Row(Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(text, Modifier.weight(1f, fill = false), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(icon, description, Modifier.padding(horizontal = if (icon == Icons.Rounded.ArrowDropDown) 0.dp else 4.dp).size(18.dp), tint = Palette.Muted)

@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DrawerDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -112,7 +114,7 @@ fun NiaApp(vm: ChatViewModel) {
             drawerState = drawer,
             gesturesEnabled = !wide,
             drawerContent = {
-                ModalDrawerSheet { if (!wide) HistoryDrawer(vm, closeDrawer) }
+                ModalDrawerSheet(Modifier.border(1.dp, Palette.Border, DrawerDefaults.shape)) { if (!wide) HistoryDrawer(vm, closeDrawer) }
             },
         ) {
             Row(Modifier.fillMaxSize().padding(end = if (wide && artifact != null) pane else 0.dp)) {
@@ -160,6 +162,7 @@ fun NiaApp(vm: ChatViewModel) {
     vm.alert?.let { alert ->
         AlertDialog(
             onDismissRequest = { vm.alert = null },
+            modifier = Modifier.dialogBorder(),
             confirmButton = { TextButton({ vm.alert = null }) { Text("확인") } },
             dismissButton = {
                 when (alert.action) {
@@ -254,6 +257,7 @@ private fun HistoryDrawer(vm: ChatViewModel, close: () -> Unit) {
     deleting?.let { session ->
         AlertDialog(
             onDismissRequest = { deleting = null },
+            modifier = Modifier.dialogBorder(),
             title = { Text("대화를 삭제할까요?") },
             text = { Text("\"${session.title}\" 대화가 영구 삭제됩니다.") },
             confirmButton = {

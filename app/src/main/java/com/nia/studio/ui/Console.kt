@@ -174,7 +174,7 @@ fun ConsoleTab(state: ArtifactState, runner: ConsoleRunner, onAnalyze: (String) 
     val list = rememberLazyListState()
     LaunchedEffect(runner.lines.size) { if (runner.lines.isNotEmpty()) list.scrollToItem(runner.lines.lastIndex) }
 
-    Column(Modifier.fillMaxSize().background(Palette.Code)) {
+    Column(Modifier.fillMaxSize().background(Palette.Background)) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(runner.status, Modifier.weight(1f), fontSize = 11.sp, color = Palette.Muted)
             if (runner.running) {

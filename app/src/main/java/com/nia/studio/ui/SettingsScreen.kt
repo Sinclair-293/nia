@@ -1,6 +1,7 @@
 package com.nia.studio.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -320,7 +321,7 @@ fun MemoryScreen(vm: ChatViewModel) {
 
         Section("장기 메모리")
         p.memories.forEach { item ->
-            Surface(color = Palette.Raised, contentColor = Palette.Text) {
+            Surface(contentColor = Palette.Text, border = BorderStroke(1.dp, Palette.Border)) {
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(item.text, Modifier.weight(1f).padding(vertical = 4.dp), fontSize = 14.sp)
                     IconButton({ editing = item }) { Icon(Icons.Rounded.Edit, "수정") }
@@ -388,7 +389,7 @@ fun MemoryScreen(vm: ChatViewModel) {
         var text by remember(item.id) { mutableStateOf(item.text) }
         AlertDialog(
             onDismissRequest = { editing = null },
-            modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 520.dp).fillMaxWidth(),
+            modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 520.dp).fillMaxWidth().dialogBorder(),
             properties = DialogProperties(usePlatformDefaultWidth = false),
             title = { Text("메모리 수정") },
             text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth()) },

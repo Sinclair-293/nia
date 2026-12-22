@@ -1,6 +1,7 @@
 package com.nia.studio.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -54,11 +55,13 @@ private val buttonShape = RoundedCornerShape(4.dp)
 fun GitHubSheet(vm: ChatViewModel) {
     val github = vm.github
     val s = vm.settings
+    val sheetShape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)
     ModalBottomSheet(
         onDismissRequest = github::closeSheet,
+        modifier = Modifier.border(1.dp, Palette.Border, sheetShape),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp),
-        containerColor = Palette.Surface,
+        shape = sheetShape,
+        containerColor = Palette.Background,
         dragHandle = null,
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding().padding(horizontal = 8.dp)) {
@@ -180,7 +183,7 @@ fun PushDialog(vm: ChatViewModel, draft: PushDraft) {
     AlertDialog(
         onDismissRequest = github::cancelPush,
         // 기본 너비는 폰에서 긴 경로를 보기에 좁다.
-        modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 520.dp).fillMaxWidth(),
+        modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 520.dp).fillMaxWidth().dialogBorder(),
         properties = DialogProperties(usePlatformDefaultWidth = false),
         shape = RoundedCornerShape(6.dp),
         title = { Text("GitHub Push", fontSize = 16.sp) },
