@@ -1,15 +1,41 @@
 package com.nia.studio.logic
 
 import com.nia.studio.data.ModelInfo
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.util.Locale
 
 /** 공백으로 나눈 모든 키워드가 이름이나 ID에 들어 있는 모델만 남긴다. 바로 쓸 수 있는 모델이 먼저 온다. */
-fun searchModels(models: List<ModelInfo>, query: String): List<ModelInfo> {
+fun searchModels(models: List<ModelInfo>, query: String, newest: Boolean = false): List<ModelInfo> {
     val words = query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
     return models.filter { model ->
         val target = "${model.id} ${model.name}".lowercase(Locale.ROOT)
         words.all { it in target }
-    }.sortedBy { if (!it.chat) 2 else if (it.restricted) 1 else 0 }
+    }.let { found -> if (newest) found.sortedByDescending { it.created } else found }
+        .sortedBy { if (!it.chat) 2 else if (it.restricted) 1 else 0 }
+}
+
+/** 입력 길이와 지금 시각에 적용되는 토큰당 가격. 가격이 정해지지 않은 모델은 null이다. */
+fun ModelInfo.rate(inputTokens: Int, now: ZonedDateTime = ZonedDateTime.now()): Pair<Double, Double>? {
+    val utc = now.withZoneSameInstant(ZoneOffset.UTC)
+    val time = utc.hour * 100 + utc.minute
+    val day = utc.dayOfWeek.name.lowercase(Locale.ROOT)
+    val rule = priceRules.filter { rule ->
+        val start = rule.start ?: 0
+        val end = rule.end?.takeIf { it > 0 } ?: 2400
+        val inWindow = if (start < end) time in start until end else time >= start || time < end
+        inputTokens >= rule.minTokens && inWindow && (rule.days.isEmpty() || day in rule.days)
+    }.maxByOrNull { it.minTokens }
+    return if (rule != null) rule.prompt to rule.completion else (promptPrice ?: return null) to (completionPrice ?: return null)
+}
+
+/** 가격이 바뀌는 조건을 알려 준다. 가격이 하나뿐이면 null이다. */
+fun priceRuleLabel(model: ModelInfo): String? {
+    val tiers = model.priceRules.filter { it.minTokens > 0 }.sortedBy { it.minTokens }.map {
+        "입력 ${contextLabel(it.minTokens)} 토큰부터 ${perMillion(it.prompt)} / ${perMillion(it.completion)}"
+    }
+    val timed = if (model.priceRules.any { it.start != null || it.days.isNotEmpty() }) listOf("시간대나 요일에 따라 가격이 다름") else emptyList()
+    return (tiers + timed).joinToString(" · ").ifEmpty { null }
 }
 
 /** 룰렛이 고를 수 있는 모델: 지금 쓸 수 있는 채팅 모델 전부에서 현재 모델과 곧 종료될 모델을 뺀다. */
@@ -19,12 +45,10 @@ fun rouletteCandidates(models: List<ModelInfo>, current: String): List<ModelInfo
 fun List<ModelInfo>.find(slug: String): ModelInfo? =
     slug.trim().removeSuffix(":online").let { id -> firstOrNull { it.id == id } }
 
-/** 100만 토큰당 가격 표시 */
+/** 지금 시각에 짧은 요청에 적용되는 100만 토큰당 가격 */
 fun priceLabel(model: ModelInfo): String {
-    val input = model.promptPrice
-    val output = model.completionPrice
+    val (input, output) = model.rate(0) ?: return "가격 변동"
     return when {
-        input == null || output == null -> "가격 변동"
         input == 0.0 && output == 0.0 -> if (model.chat) "무료" else "토큰 외 단위 과금 또는 무료"
         else -> "입력 ${perMillion(input)} / 출력 ${perMillion(output)} (100만 토큰)"
     }
@@ -34,15 +58,15 @@ fun priceLabel(model: ModelInfo): String {
 fun expiryLabel(model: ModelInfo): String =
     if (model.expires.isEmpty()) "" else "${model.expires.removePrefix("20")} 종료 · "
 
+/** 소수 둘째 자리까지는 항상, 그 아래는 0이 아닐 때만 넷째 자리까지 쓴다. */
 private fun perMillion(price: Double): String {
-    val value = price * 1_000_000
-    return if (value > 0 && value < 0.1) String.format(Locale.US, "$%.3f", value)
-    else String.format(Locale.US, "$%.2f", value)
+    val text = String.format(Locale.US, "%.4f", price * 1_000_000)
+    return "$" + text.dropLast(2) + text.takeLast(2).trimEnd('0')
 }
 
 fun contextLabel(tokens: Int): String = when {
     tokens >= 1_000_000 -> String.format(Locale.US, "%.1fM", tokens / 1_000_000.0).replace(".0M", "M")
-    tokens >= 1000 -> "${tokens / 1000}K"
+    tokens >= 1000 -> String.format(Locale.US, "%.1fK", tokens / 1000.0).replace(".0K", "K")
     else -> "$tokens"
 }
 
@@ -74,8 +98,10 @@ object SpendPlanner {
         val modelMax = (known.mapNotNull { it.maxOutput } + listOfNotNull(room)).minOrNull()
         val wanted = listOfNotNull(requested.takeIf { it > 0 }, modelMax).minOrNull()
         val asIs = Plan.Send(if (requested > 0) wanted else null, limited = false)
-        val price = known.mapNotNull { it.completionPrice }.maxOrNull() ?: return asIs
-        val inputPrice = known.mapNotNull { it.promptPrice }.maxOrNull() ?: return asIs
+        // 실제 토큰이 어림값보다 많아 더 비싼 구간에 들어갈 수도 있다.
+        val rates = known.mapNotNull { it.rate((inputTokens * INPUT_MARGIN).toInt()) }
+        val inputPrice = rates.maxOfOrNull { it.first } ?: return asIs
+        val price = rates.maxOf { it.second }
         if (available == null) return asIs
         val left = available - inputTokens * INPUT_MARGIN * inputPrice
         if (left < 0) return Plan.Insufficient

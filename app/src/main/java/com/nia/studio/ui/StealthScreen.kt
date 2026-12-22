@@ -22,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nia.studio.logic.FakeSystemLog
@@ -79,4 +78,4 @@ private val LOG_GREEN = Color(0xFF3FB950)
 
 @Composable
 private fun LogLine(text: String, color: Color) =
-    Text(text, color = color, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
+    Text(text, color = color, fontFamily = JetBrainsMono, fontSize = 10.sp, lineHeight = 13.sp)

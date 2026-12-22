@@ -29,7 +29,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -198,7 +197,7 @@ fun ConsoleTab(state: ArtifactState, runner: ConsoleRunner, onAnalyze: (String) 
                     Text(
                         line.text,
                         color = if (line.isError) Palette.Error else Palette.Text,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = JetBrainsMono,
                         fontSize = LocalLayout.current.codeSize,
                         lineHeight = LocalLayout.current.codeLine,
                     )

@@ -55,6 +55,7 @@ import com.nia.studio.logic.PromptBuilder
 import com.nia.studio.logic.find
 import com.nia.studio.logic.formatUsd
 import com.nia.studio.logic.priceLabel
+import com.nia.studio.logic.priceRuleLabel
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -127,6 +128,7 @@ private fun ModelRow(vm: ChatViewModel, label: String, slug: String, onSelect: (
             when {
                 info != null -> {
                     Hint(priceLabel(info))
+                    priceRuleLabel(info)?.let { rules -> Hint(rules) }
                     if (info.expires.isNotEmpty()) {
                         Text("${info.expires}에 종료될 모델입니다. 다른 모델로 바꾸세요.", color = Palette.Error, fontSize = 12.sp)
                     }
@@ -179,6 +181,11 @@ fun SettingsScreen(vm: ChatViewModel) {
         GitHubForm(vm)
 
         Section("모델")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton({ vm.refreshModels(manual = true) }, enabled = !vm.loadingModels) { Text("최신 모델 불러오기") }
+            Hint(modelsStatus(vm))
+        }
+        vm.modelsError?.let { Text("목록 갱신 실패. $it", color = Palette.Error, fontSize = 12.sp) }
         ModelRow(vm, "주력 모델", s.primaryModel) { vm.selectModel(it) }
         Toggle(
             "자동 모델 전환",

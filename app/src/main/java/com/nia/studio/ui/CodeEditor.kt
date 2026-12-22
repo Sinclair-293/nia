@@ -41,7 +41,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
@@ -61,7 +60,7 @@ private const val HIGHLIGHT_LIMIT = 20_000
 /** 줄 번호와 본문이 같은 스타일을 써야 모든 줄의 높이가 정확히 맞는다. */
 private val editorStyle = TextStyle(
     color = Palette.Text,
-    fontFamily = FontFamily.Monospace,
+    fontFamily = JetBrainsMono,
     fontSize = 13.sp,
     lineHeight = 18.sp,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
@@ -146,6 +145,6 @@ private fun ToolIcon(icon: ImageVector, description: String, enabled: Boolean, o
 @Composable
 private fun ToolKey(label: String, width: Int, onClick: () -> Unit) {
     Box(Modifier.width(width.dp).height(38.dp).clickable(onClick = onClick), Alignment.Center) {
-        Text(label, fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = Palette.Text)
+        Text(label, fontFamily = JetBrainsMono, fontSize = 14.sp, color = Palette.Text)
     }
 }

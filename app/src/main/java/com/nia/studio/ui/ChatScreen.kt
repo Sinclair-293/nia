@@ -1,6 +1,13 @@
 package com.nia.studio.ui
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -14,6 +21,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -37,14 +45,18 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,10 +83,12 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,10 +96,12 @@ import androidx.compose.ui.unit.sp
 import com.nia.studio.ChatViewModel
 import com.nia.studio.data.ChatMessage
 import com.nia.studio.data.Role
+import com.nia.studio.logic.Netcat
 import com.nia.studio.logic.Segment
 import com.nia.studio.logic.formatSize
 import com.nia.studio.logic.formatUsd
 import com.nia.studio.logic.parseSegments
+import com.nia.studio.logic.rate
 import com.nia.studio.logic.telemetry
 
 @Composable
@@ -142,14 +158,14 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
         items(messages, key = { it.id }) { message ->
             val isLast = message.id == last.id
             when (message.role) {
-                Role.USER -> UserBubble(message)
+                Role.USER -> UserBubble(message, onBranch = if (vm.busy || vm.preparing) null else ({ vm.branchFrom(message) }))
                 Role.ASSISTANT -> AssistantMessage(
                     message = message,
                     streaming = isLast && vm.streamingSessionId == session.id,
                     onOpen = vm::openArtifact,
                     onRetry = if (isLast && !vm.busy) vm::regenerate else null,
                 )
-                else -> Notice(message)
+                else -> if (message.content.startsWith(Netcat.PREFIX)) TerminalBox(message.content) else Notice(message)
             }
         }
         // 자동 스크롤이 마지막 메시지의 끝에 닿게 하는 표식
@@ -158,29 +174,65 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
 }
 
 @Composable
-private fun UserBubble(message: ChatMessage) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp), Alignment.CenterEnd) {
-        Surface(
-            Modifier.widthIn(max = minOf(maxWidth * 0.9f, 640.dp)),
-            color = Palette.UserBubble,
-            contentColor = Color.White,
-            shape = RoundedCornerShape(6.dp),
-        ) {
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
-                message.attachments.forEach { Text("첨부: ${it.name} (${formatSize(it.size)})", fontSize = 11.sp) }
-                var showOriginal by remember { mutableStateOf(false) }
-                if (message.original.isNotEmpty()) {
-                    Text(
-                        if (showOriginal) "원문 · 압축본 보기" else "압축본 · 원문 보기",
-                        Modifier.clickable { showOriginal = !showOriginal }.padding(vertical = 4.dp),
-                        fontSize = 11.sp,
-                    )
-                }
-                val shown = if (showOriginal) message.original else message.content
-                if (shown.isNotEmpty()) {
-                    SelectionContainer { Text(shown, fontSize = 14.sp, lineHeight = 19.sp) }
+private fun UserBubble(message: ChatMessage, onBranch: (() -> Unit)?) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            Surface(
+                Modifier.widthIn(max = minOf(this@BoxWithConstraints.maxWidth * 0.9f, 640.dp)),
+                color = Palette.UserBubble,
+                contentColor = Color.White,
+                shape = RoundedCornerShape(6.dp),
+            ) {
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                    message.attachments.forEach { Text("첨부: ${it.name} (${formatSize(it.size)})", fontSize = 11.sp) }
+                    var showOriginal by remember { mutableStateOf(false) }
+                    if (message.original.isNotEmpty()) {
+                        Text(
+                            if (showOriginal) "원문 · 압축본 보기" else "압축본 · 원문 보기",
+                            Modifier.clickable { showOriginal = !showOriginal }.padding(vertical = 4.dp),
+                            fontSize = 11.sp,
+                        )
+                    }
+                    val shown = if (showOriginal) message.original else message.content
+                    if (shown.isNotEmpty()) {
+                        SelectionContainer { Text(shown, fontSize = 14.sp, lineHeight = 19.sp) }
+                    }
                 }
             }
+            Box(
+                Modifier.size(LocalLayout.current.touch + 8.dp, 24.dp)
+                    .clickable(enabled = onBranch != null, onClickLabel = "수정/분기") { onBranch?.invoke() },
+                Alignment.CenterEnd,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.CallSplit,
+                    "수정/분기",
+                    Modifier.padding(end = 4.dp).size(16.dp),
+                    tint = if (onBranch != null) Palette.Muted else Palette.Disabled,
+                )
+            }
+        }
+    }
+}
+
+/** /nc의 결과. 열이 맞도록 줄을 바꾸지 않고 가로로 스크롤한다. */
+@Composable
+private fun TerminalBox(text: String) {
+    val copy = rememberCopy()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).background(Palette.Code).border(1.dp, Palette.Border)) {
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("TCP", Modifier.weight(1f), fontSize = 11.sp, color = Palette.Muted)
+            TextAction("복사") { copy(text) }
+        }
+        HorizontalDivider(thickness = 1.dp, color = Palette.Raised)
+        SelectionContainer {
+            Text(
+                text,
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
+                fontSize = LocalLayout.current.codeSize,
+                lineHeight = LocalLayout.current.codeLine,
+                softWrap = false,
+            )
         }
     }
 }
@@ -192,7 +244,7 @@ private fun Notice(message: ChatMessage) {
         Text(
             message.content,
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
-            fontFamily = FontFamily.Monospace,
+            fontFamily = JetBrainsMono,
             fontSize = 12.sp,
             lineHeight = 16.sp,
             color = Palette.Muted,
@@ -240,7 +292,7 @@ private fun AssistantMessage(
                         Text(
                             it,
                             Modifier.weight(1f),
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = JetBrainsMono,
                             fontSize = 11.sp,
                             maxLines = 1,
                             textAlign = TextAlign.End,
@@ -293,7 +345,7 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
             Text(
                 code.language.ifEmpty { "code" } + note,
                 Modifier.weight(1f),
-                fontFamily = FontFamily.Monospace,
+                fontFamily = JetBrainsMono,
                 fontSize = 11.sp,
                 color = Palette.Muted,
                 maxLines = 1,
@@ -306,7 +358,7 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
         Text(
             preview,
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
-            fontFamily = FontFamily.Monospace,
+            fontFamily = JetBrainsMono,
             fontSize = LocalLayout.current.codeSize,
             lineHeight = LocalLayout.current.codeLine,
             softWrap = false,
@@ -324,6 +376,68 @@ fun TextAction(text: String, enabled: Boolean = true, color: Color = Palette.Blu
     color = if (enabled) color else Palette.Muted,
 )
 
+/** 다음 요청의 입력 토큰과 입력 비용. 답변 비용은 길이를 미리 알 수 없어 넣지 않는다. */
+@Composable
+private fun Estimate(vm: ChatViewModel, modifier: Modifier) {
+    val tokens = vm.requestTokens
+    val price = vm.primaryInfo?.rate(tokens)?.let { " · ${formatUsd(it.first * tokens)}" }.orEmpty()
+    val missing = listOfNotNull("PDF".takeIf { vm.hasPdf }, "검색".takeIf { vm.settings.webSearch })
+    Text(
+        when {
+            vm.compressing -> "압축 중"
+            vm.ncSessionId != null -> "TCP 연결 중"
+            vm.busy -> "답변 받는 중"
+            else -> "${vm.input.length}자 · 입력 약 ${tokens}토큰$price" + if (missing.isEmpty()) "" else " (${missing.joinToString()} 제외)"
+        },
+        modifier.padding(horizontal = 8.dp),
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        color = Palette.Muted,
+    )
+}
+
+/** 카메라 앱에 파일 하나의 쓰기 권한을 직접 준다. 시스템이 대신 주던 동작은 앞으로 없어질 예정이다. */
+private object CapturePhoto : ActivityResultContracts.TakePicture() {
+    override fun createIntent(context: Context, input: Uri): Intent = super.createIntent(context, input).apply {
+        clipData = ClipData.newRawUri("", input)
+        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+}
+
+/** 사진 속 글자를 기기 안에서 읽어 입력창에 넣는다. 카메라 앱에 맡기므로 카메라 권한이 필요 없다. */
+@Composable
+private fun ScanButton(vm: ChatViewModel) {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    val camera = rememberLauncherForActivityResult(CapturePhoto) { taken ->
+        if (taken) vm.scanText(vm.cameraTarget(), captured = true) else vm.cancelPhoto()
+    }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
+        if (it != null) vm.scanText(it, captured = false)
+    }
+    fun start(launch: () -> Unit) {
+        open = false
+        try {
+            launch()
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "사용할 수 있는 앱이 없습니다", Toast.LENGTH_SHORT).show()
+        }
+    }
+    Box {
+        SmallIcon(Icons.Rounded.DocumentScanner, "OCR 스캔", enabled = !vm.preparing && !vm.compressing) { open = true }
+        DropdownMenu(open, { open = false }, border = BorderStroke(1.dp, Palette.Border)) {
+            DropdownMenuItem({ Text("카메라로 촬영", fontSize = 13.sp) }, { start { camera.launch(vm.cameraTarget()) } }, Modifier.height(40.dp))
+            DropdownMenuItem(
+                { Text("갤러리에서 선택", fontSize = 13.sp) },
+                { start { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
+                Modifier.height(40.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun Composer(vm: ChatViewModel) {
     val streaming = vm.busy
@@ -336,7 +450,7 @@ private fun Composer(vm: ChatViewModel) {
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
     ) {
         HorizontalDivider()
-        if (vm.pending.isNotEmpty() || vm.attaching) {
+        if (vm.pending.isNotEmpty() || vm.preparing) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(start = 6.dp, top = 4.dp, end = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -351,13 +465,15 @@ private fun Composer(vm: ChatViewModel) {
                     }
                 }
                 if (vm.attaching) Text("파일 읽는 중", fontSize = 11.sp, color = Palette.Muted)
+                if (vm.scanning) Text("사진에서 글자 읽는 중", fontSize = 11.sp, color = Palette.Muted)
             }
         }
+        if (LocalLayout.current == Layout.PHONE) Estimate(vm, Modifier.fillMaxWidth().padding(top = 3.dp))
         CompactTextField(
             vm.input,
             { vm.input = it },
-            "메시지, /hex, /offset, /기억해",
-            readOnly = vm.compressing, // 압축 중에 고친 글이 전송 후 사라지지 않게 한다.
+            "메시지, /hex, /offset, /nc, /기억해",
+            readOnly = vm.compressing || vm.scanning, // 압축 중에 고친 글이 전송 후 사라지지 않게 한다.
             modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp).onPreviewKeyEvent {
                 // 태블릿 키보드: Ctrl+Enter로 보낸다.
                 val hit = it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.Enter
@@ -366,32 +482,23 @@ private fun Composer(vm: ChatViewModel) {
             },
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            SmallIcon(Icons.Rounded.AttachFile, "파일 첨부", enabled = !vm.attaching) { picker.launch("*/*") }
+            SmallIcon(Icons.Rounded.AttachFile, "파일 첨부", enabled = !vm.preparing) { picker.launch("*/*") }
+            ScanButton(vm)
             val web = vm.settings.webSearch
             SmallIcon(Icons.Rounded.TravelExplore, if (web) "웹 검색 켜짐" else "웹 검색 꺼짐", if (web) Palette.Blue else Palette.Muted) {
                 vm.updateSettings { it.copy(webSearch = !it.webSearch) }
             }
-            val price = vm.primaryInfo?.promptPrice?.let { " · ${formatUsd(it * vm.requestTokens)}" }.orEmpty()
-            // 폰에서는 예상 비용이 잘리지 않도록 글자 수를 뺀다.
-            val length = if (LocalLayout.current == Layout.PHONE) "" else "${vm.input.length}자 · 전송 "
-            val pdf = if (vm.pending.any { it.isPdf }) " (PDF 제외)" else ""
-            Text(
-                if (vm.compressing) "압축 중" else if (streaming) "" else "${length}약 ${vm.requestTokens}토큰$price$pdf",
-                Modifier.weight(1f).padding(horizontal = 4.dp),
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = Palette.Muted,
-            )
+            // 폰에서는 버튼 옆에 다 들어가지 않아 입력창 위에 따로 보여 준다.
+            if (LocalLayout.current == Layout.PHONE) Spacer(Modifier.weight(1f)) else Estimate(vm, Modifier.weight(1f))
             if (!streaming) {
-                val typed = vm.input.isNotBlank() && !vm.attaching
+                val typed = vm.input.isNotBlank() && !vm.preparing
                 TextAction("에러 분석", typed, onClick = vm::analyzeInput)
                 TextAction("압축 전송", typed, onClick = vm::compressAndSend)
             }
             if (streaming) {
                 SmallIcon(Icons.Rounded.Stop, "중단", Palette.Error, onClick = vm::stop)
             } else {
-                val ready = !vm.attaching && (vm.input.isNotBlank() || vm.pending.isNotEmpty())
+                val ready = !vm.preparing && (vm.input.isNotBlank() || vm.pending.isNotEmpty())
                 SmallIcon(Icons.AutoMirrored.Rounded.Send, "전송", Palette.Blue, ready, vm::send)
             }
         }
@@ -408,22 +515,28 @@ fun CompactTextField(
     singleLine: Boolean = false,
     readOnly: Boolean = false,
 ) {
+    // 앱이 글을 넣었을 때(분기, OCR, 코드 첨부) 이어서 쓸 수 있게 커서를 끝에 둔다.
+    var state by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    val field = if (state.text == value) state else TextFieldValue(value, TextRange(value.length))
     BasicTextField(
-        value = value,
-        onValueChange = onChange,
+        value = field,
+        onValueChange = {
+            state = it
+            if (it.text != value) onChange(it.text)
+        },
         modifier = modifier,
-        textStyle = TextStyle(color = Palette.Text, fontSize = 14.sp, lineHeight = 19.sp),
+        textStyle = TextStyle(color = Palette.Text, fontFamily = JetBrainsMono, fontSize = 14.sp, lineHeight = 19.sp),
         cursorBrush = SolidColor(Palette.Blue),
         singleLine = singleLine,
         readOnly = readOnly,
         maxLines = if (singleLine) 1 else 6,
-        decorationBox = { field ->
+        decorationBox = { content ->
             Box(
                 Modifier.background(Palette.Surface, RoundedCornerShape(4.dp))
                     .border(1.dp, Palette.Border, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 8.dp),
             ) {
                 if (value.isEmpty()) Text(placeholder, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 1, color = Palette.Muted)
-                field()
+                content()
             }
         },
     )

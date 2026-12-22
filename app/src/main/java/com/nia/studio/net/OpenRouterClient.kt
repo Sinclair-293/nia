@@ -10,6 +10,7 @@ import com.nia.studio.data.ChatMessage
 import com.nia.studio.data.Citation
 import com.nia.studio.data.ModelInfo
 import com.nia.studio.data.PdfEngine
+import com.nia.studio.data.PriceRule
 import com.nia.studio.data.Role
 import com.nia.studio.logic.Compression
 import com.nia.studio.logic.fenced
@@ -39,7 +40,12 @@ sealed interface StreamEvent {
     data class Reasoning(val delta: String) : StreamEvent
     data class Cite(val citation: Citation) : StreamEvent
     data class Finish(val reason: String) : StreamEvent
-    data class Usage(val cost: Double?, val outputTokens: Int?) : StreamEvent
+    data class Usage(
+        val cost: Double?,
+        val outputTokens: Int?,
+        val promptTokens: Int? = null,
+        val reasoningTokens: Int = 0,
+    ) : StreamEvent
 }
 
 class ApiException(val code: Int, message: String) : IOException(message)
@@ -214,7 +220,10 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
                 finished = true
                 if (!emit(StreamEvent.Finish(it))) return
             }
-            chunk.obj("usage")?.let { if (!emit(StreamEvent.Usage(it.dbl("cost"), it.int("completion_tokens")))) return }
+            chunk.obj("usage")?.let {
+                val reasoning = it.obj("completion_tokens_details")?.int("reasoning_tokens") ?: 0
+                if (!emit(StreamEvent.Usage(it.dbl("cost"), it.int("completion_tokens"), it.int("prompt_tokens"), reasoning))) return
+            }
         }
         if (!finished) throw IOException("응답이 끝나기 전에 연결이 끊겼습니다.")
     }
@@ -324,6 +333,18 @@ fun parseModels(json: String): List<ModelInfo> {
                 m.items("supported_parameters").any { it.isJsonPrimitive && it.asString == "temperature" },
             restricted = needsApproval(m.str("description").orEmpty()),
             expires = m.str("expiration_date").orEmpty().take(10),
+            created = m.dbl("created")?.toLong() ?: 0,
+            priceRules = pricing?.items("overrides").orEmpty().filter { it.isJsonObject }.mapNotNull {
+                val rule = it.asJsonObject
+                PriceRule(
+                    minTokens = rule.int("min_prompt_tokens") ?: 0,
+                    days = rule.items("utc_days").filter { day -> day.isJsonPrimitive }.map { day -> day.asString.lowercase() },
+                    start = rule.int("utc_start"),
+                    end = rule.int("utc_end"),
+                    prompt = rule.dbl("prompt") ?: return@mapNotNull null,
+                    completion = rule.dbl("completion") ?: return@mapNotNull null,
+                )
+            },
         )
     }.distinctBy { it.id }
 }

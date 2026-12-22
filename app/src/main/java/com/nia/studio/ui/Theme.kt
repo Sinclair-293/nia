@@ -3,6 +3,7 @@ package com.nia.studio.ui
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,11 +11,17 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nia.studio.R
 
 /** Cyber Deep Dark */
 object Palette {
@@ -94,10 +101,33 @@ enum class Layout(
     }
 }
 
+/**
+ * != 나 -> 를 한 글자로 합쳐 그리지 않는 JetBrains Mono NL. 코드와 바이트가 실제 글자 그대로 보인다.
+ * 한글 글리프는 이 글꼴에 없어 시스템 글꼴로 표시된다.
+ */
+val JetBrainsMono = FontFamily(
+    Font(R.font.jetbrains_mono_regular),
+    Font(R.font.jetbrains_mono_medium, FontWeight.Medium),
+    Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
+    Font(R.font.jetbrains_mono_italic, style = FontStyle.Italic),
+)
+
+private val typography = Typography().run {
+    // 고정폭 글꼴은 이미 넓으므로 Material 기본 자간을 없앤다.
+    fun TextStyle.mono() = copy(fontFamily = JetBrainsMono, letterSpacing = 0.sp)
+    copy(
+        displayLarge = displayLarge.mono(), displayMedium = displayMedium.mono(), displaySmall = displaySmall.mono(),
+        headlineLarge = headlineLarge.mono(), headlineMedium = headlineMedium.mono(), headlineSmall = headlineSmall.mono(),
+        titleLarge = titleLarge.mono(), titleMedium = titleMedium.mono(), titleSmall = titleSmall.mono(),
+        bodyLarge = bodyLarge.mono(), bodyMedium = bodyMedium.mono(), bodySmall = bodySmall.mono(),
+        labelLarge = labelLarge.mono(), labelMedium = labelMedium.mono(), labelSmall = labelSmall.mono(),
+    )
+}
+
 val LocalLayout = staticCompositionLocalOf { Layout.PHONE }
 
 @Composable
-fun NiaTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = colors) {
+fun NiaTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = colors, typography = typography) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val layout = Layout.of(maxWidth, maxHeight)
         val density = LocalDensity.current

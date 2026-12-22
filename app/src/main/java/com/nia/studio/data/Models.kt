@@ -37,6 +37,10 @@ data class ChatMessage(
     /** 생성 토큰 수. outputEstimated이면 서버 값이 없어 글자 수로 추정한 값이다. */
     val outputTokens: Int? = null,
     val outputEstimated: Boolean = false,
+    /** 서버가 센 입력 토큰 수. 시스템 프롬프트와 이전 대화를 모두 포함한다. */
+    val promptTokens: Int? = null,
+    /** 출력 토큰 중 추론에 쓰인 수. 본문을 받는 속도를 계산할 때 뺀다. */
+    val hiddenTokens: Int = 0,
     /** 첫 토큰부터 마지막 토큰까지 걸린 시간(초). */
     val seconds: Double? = null,
     val citations: List<Citation> = emptyList(),
@@ -92,6 +96,19 @@ enum class PdfEngine(val slug: String, val label: String) {
     }
 }
 
+/** 조건에 맞을 때 기본 가격을 대신하는 가격. 시각은 UTC 기준 HHMM이고, 조건이 없으면 null이나 빈 목록이다. */
+data class PriceRule(
+    val minTokens: Int = 0,
+    val days: List<String> = emptyList(),
+    val start: Int? = null,
+    val end: Int? = null,
+    val prompt: Double = 0.0,
+    val completion: Double = 0.0,
+)
+
+/** 모델별로 서버의 실제 입력 토큰 수를 앱이 센 값으로 나눈 비율. */
+data class TokenCalibration(val ratios: Map<String, Double> = emptyMap())
+
 /** 가격은 토큰당 달러다. 라우터처럼 가격이 정해지지 않은 모델은 null이다. */
 data class ModelInfo(
     val id: String = "",
@@ -108,6 +125,10 @@ data class ModelInfo(
     val restricted: Boolean = false,
     /** 서비스 종료 예정일(yyyy-MM-dd). 없으면 비어 있다. */
     val expires: String = "",
+    /** OpenRouter에 등록된 시각(유닉스 초). 모르면 0이다. */
+    val created: Long = 0,
+    /** 입력 길이나 시간대에 따라 달라지는 가격 */
+    val priceRules: List<PriceRule> = emptyList(),
 )
 
 data class MemoryItem(

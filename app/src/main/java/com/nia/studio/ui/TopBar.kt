@@ -47,7 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +62,9 @@ import com.nia.studio.logic.formatUsd
 import com.nia.studio.logic.priceLabel
 import com.nia.studio.logic.rouletteCandidates
 import com.nia.studio.logic.searchModels
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -75,16 +77,20 @@ fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
             Text(
                 "api_connection",
                 Modifier.combinedClickable(onClick = {}, onLongClick = { vm.stealth = true }).padding(vertical = 8.dp),
-                fontFamily = FontFamily.Monospace,
+                fontFamily = JetBrainsMono,
                 fontSize = 13.sp,
                 maxLines = 1,
             )
             val balance = vm.balance
             Text(
-                (balance?.let { formatUsd(it.remaining) } ?: "$ -") + " / 오늘 ${formatUsd(vm.usage.today)}",
+                when {
+                    balance == null -> "$ - / "
+                    balance.isKeyLimit -> "한도 ${formatUsd(balance.remaining)}/"
+                    else -> "${formatUsd(balance.remaining)} / "
+                } + "오늘 ${formatUsd(vm.usage.today)}",
                 Modifier.weight(1f).clickable(onClick = vm::refreshBalance).padding(horizontal = 4.dp, vertical = 8.dp),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
+                fontFamily = JetBrainsMono,
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.End,
@@ -180,19 +186,23 @@ fun ModelDropdown(
         val phone = LocalLayout.current == Layout.PHONE
         val width = if (phone) 340.dp else 440.dp
         var query by remember { mutableStateOf("") }
-        val results = remember(vm.catalog, query) { searchModels(vm.catalog, query) }
+        val results = remember(vm.catalog, query, vm.newestFirst) { searchModels(vm.catalog, query, vm.newestFirst) }
         val recent = remember(vm.catalog) { vm.settings.recentModels.mapNotNull { vm.catalog.find(it) } }
         val list = rememberLazyListState()
-        LaunchedEffect(query) { list.scrollToItem(0) }
+        LaunchedEffect(query, vm.newestFirst) { list.scrollToItem(0) }
         val pick: (String) -> Unit = {
             onSelect(it)
             onDismiss()
         }
         Row(Modifier.width(width).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             CompactTextField(query, { query = it }, "모델 검색 (${results.size}/${vm.catalog.size})", Modifier.weight(1f), singleLine = true)
-            IconButton(vm::refreshModels, Modifier.size(36.dp), enabled = !vm.loadingModels) {
+            IconButton({ vm.refreshModels(manual = true) }, Modifier.size(36.dp), enabled = !vm.loadingModels) {
                 Icon(Icons.Rounded.Refresh, "목록 새로고침", Modifier.size(18.dp))
             }
+        }
+        Row(Modifier.width(width).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(modelsStatus(vm), Modifier.weight(1f), fontSize = 11.sp, maxLines = 1, color = Palette.Muted)
+            TextAction(if (vm.newestFirst) "기본순으로" else "최신순으로") { vm.newestFirst = !vm.newestFirst }
         }
         vm.modelsError?.let {
             Text("목록 갱신 실패. $it", Modifier.width(width).padding(8.dp), color = Palette.Error, fontSize = 11.sp)
@@ -216,18 +226,26 @@ fun ModelDropdown(
                     items(recent, key = { "recent:${it.id}" }) { ModelRow(it, it.id == selected) { pick(it.id) } }
                     item { GroupLabel("전체") }
                 }
-                items(results, key = { it.id }) { ModelRow(it, it.id == selected) { pick(it.id) } }
+                items(results, key = { it.id }) { ModelRow(it, it.id == selected, showDate = vm.newestFirst) { pick(it.id) } }
             }
         }
     }
 }
+
+fun modelsStatus(vm: ChatViewModel): String = when {
+    vm.loadingModels -> "불러오는 중"
+    vm.modelsUpdatedAt == 0L -> "모델 ${vm.catalog.size}개"
+    else -> "${vm.catalog.size}개 · " + SimpleDateFormat("M/d HH:mm", Locale.KOREA).format(Date(vm.modelsUpdatedAt)) + " 갱신"
+}
+
+private fun registeredOn(model: ModelInfo) = SimpleDateFormat("yy-MM-dd", Locale.KOREA).format(Date(model.created * 1000))
 
 @Composable
 private fun GroupLabel(text: String) =
     Text(text, Modifier.padding(start = 8.dp, top = 6.dp, bottom = 2.dp), fontSize = 11.sp, color = Palette.Blue)
 
 @Composable
-private fun ModelRow(model: ModelInfo, selected: Boolean, onClick: () -> Unit) {
+private fun ModelRow(model: ModelInfo, selected: Boolean, showDate: Boolean = false, onClick: () -> Unit) {
     val usable = model.chat && !model.restricted
     Column(
         Modifier.fillMaxWidth().background(if (selected) Palette.Selected else Color.Transparent)
@@ -252,11 +270,11 @@ private fun ModelRow(model: ModelInfo, selected: Boolean, onClick: () -> Unit) {
             when {
                 !model.chat -> "채팅 불가 (${model.usage} 전용)"
                 model.restricted -> "승인된 조직의 자체 키 필요"
-                else -> expiryLabel(model) + priceLabel(model) + context
-            },
+                else -> expiryLabel(model) + priceLabel(model) + (if (model.priceRules.isEmpty()) "" else " · 변동 요금") + context
+            }.let { if (showDate && model.created > 0) "${registeredOn(model)} · $it" else it },
             fontSize = 11.sp,
             lineHeight = 14.sp,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             color = Palette.Muted,
         )

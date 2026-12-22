@@ -44,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,7 +86,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                 Text(
                     state.title + if (state.modified) " (수정됨)" else "",
                     Modifier.weight(1f).padding(start = 4.dp),
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = JetBrainsMono,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -174,7 +173,7 @@ private fun CodeView(state: ArtifactState) {
                         "${index + 1}",
                         Modifier.width(40.dp).padding(end = 6.dp),
                         color = Palette.Muted,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = JetBrainsMono,
                         fontSize = LocalLayout.current.codeSize,
                         lineHeight = LocalLayout.current.codeLine,
                         textAlign = TextAlign.End,
@@ -182,7 +181,7 @@ private fun CodeView(state: ArtifactState) {
                     Text(
                         line,
                         Modifier.padding(end = 16.dp),
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = JetBrainsMono,
                         fontSize = LocalLayout.current.codeSize,
                         lineHeight = LocalLayout.current.codeLine,
                         softWrap = false,
@@ -229,7 +228,7 @@ private fun WebPreview(document: String) {
                     .verticalScroll(rememberScrollState()).padding(6.dp),
             ) {
                 errors.forEach {
-                    Text(it, color = Palette.Error, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
+                    Text(it, color = Palette.Error, fontFamily = JetBrainsMono, fontSize = 11.sp, lineHeight = 14.sp)
                 }
             }
         }

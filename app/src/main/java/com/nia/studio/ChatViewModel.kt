@@ -2,9 +2,12 @@ package com.nia.studio
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -26,17 +29,25 @@ import com.nia.studio.data.Personalization
 import com.nia.studio.data.PrefsStore
 import com.nia.studio.data.Role
 import com.nia.studio.data.SessionStore
+import com.nia.studio.data.TextScanner
+import com.nia.studio.data.TokenCalibration
 import com.nia.studio.data.UsageRecord
+import com.nia.studio.logic.Bpe
 import com.nia.studio.logic.Budget
 import com.nia.studio.logic.Compression
 import com.nia.studio.logic.ErrorAnalysis
+import com.nia.studio.logic.MESSAGE_OVERHEAD
+import com.nia.studio.logic.NcCommand
+import com.nia.studio.logic.Netcat
 import com.nia.studio.logic.PromptBuilder
 import com.nia.studio.logic.RefusalDetector
 import com.nia.studio.logic.RepoFile
 import com.nia.studio.logic.RepoLink
 import com.nia.studio.logic.Segment
 import com.nia.studio.logic.SpendPlanner
+import com.nia.studio.logic.TokenCounter
 import com.nia.studio.logic.artifactFileName
+import com.nia.studio.logic.calibrate
 import com.nia.studio.logic.estimateTokens
 import com.nia.studio.logic.fencedAs
 import com.nia.studio.logic.find
@@ -51,13 +62,19 @@ import com.nia.studio.net.Balance
 import com.nia.studio.net.ChatRequest
 import com.nia.studio.net.OpenRouterClient
 import com.nia.studio.net.StreamEvent
+import com.nia.studio.net.TcpClient
+import com.nia.studio.net.TcpEvent
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -75,8 +92,13 @@ private const val MODELS_MAX_AGE_MS = 12 * 60 * 60 * 1000L
 private const val COMPRESS_TIMEOUT_MS = 30_000L
 private const val MAX_REQUEST_ATTACHMENT_BYTES = 20L * 1024 * 1024
 
+/** OpenRouter의 잔액은 사용 직후 잠시 이전 값을 돌려줄 수 있다. */
+private const val BALANCE_LAG_MS = 60_000L
+
+private const val BRANCH_SUFFIX = " (분기)"
+
 private fun messageTokens(message: ChatMessage): Int =
-    if (message.role == Role.NOTICE) 0 else estimateTokens(message.content) + message.attachments.sumOf { it.tokens }
+    if (message.role == Role.NOTICE) 0 else MESSAGE_OVERHEAD + estimateTokens(message.content) + message.attachments.sumOf { it.tokens }
 
 class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = PrefsStore(app)
@@ -85,8 +107,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val files = AttachmentStore(app)
     private val draftStore = DraftStore(app)
     private var draftsLoaded = false
-    private var modelsLoadedAt = 0L
     private val client = OpenRouterClient()
+    private val tcp = TcpClient()
+    private val scanner = TextScanner(app)
     private val startedAt = System.currentTimeMillis()
 
     var settings by mutableStateOf(prefs.settings)
@@ -114,7 +137,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 보내기 전에 프롬프트를 압축하는 중인지. */
     var compressing by mutableStateOf(false)
         private set
-    val busy: Boolean get() = streamingSessionId != null || compressing
+    /** /nc로 연결하고 있는 대화. */
+    var ncSessionId by mutableStateOf<String?>(null)
+        private set
+    val busy: Boolean get() = streamingSessionId != null || compressing || ncSessionId != null
 
     var screen by mutableStateOf(Screen.CHAT)
     var artifact by mutableStateOf<ArtifactState?>(null)
@@ -125,9 +151,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val openedRepoFiles = mutableMapOf<String, ArtifactState>()
 
     // 위장 화면 위에는 알림도 띄우지 않는다.
-    val github = GitHubState(viewModelScope, { settings }) {
-        if (!stealth) Toast.makeText(getApplication(), it, Toast.LENGTH_LONG).show()
-    }
+    val github = GitHubState(viewModelScope, { settings }, ::toast)
     var input by mutableStateOf("")
 
     /** 위장 화면이 켜져 있는지. 켜져 있어도 생성과 저장은 계속된다. */
@@ -143,6 +167,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var modelsError by mutableStateOf<String?>(null)
         private set
 
+    /** 지금 목록을 서버에서 받은 시각(밀리초). 모르면 0이다. */
+    var modelsUpdatedAt by mutableLongStateOf(0L)
+        private set
+    var newestFirst by mutableStateOf(false)
+
     var checkingKey by mutableStateOf(false)
         private set
     var keyError by mutableStateOf<String?>(null)
@@ -154,13 +183,28 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var attaching by mutableStateOf(false)
         private set
 
-    private val systemTokens by derivedStateOf { estimateTokens(PromptBuilder.build(settings, personalization)) }
-    private val historyTokens by derivedStateOf { current.messages.sumOf(::messageTokens) }
+    /** 사진에서 글자를 읽는 중인지. 끝나면 입력창이 바뀌므로 그동안 보내지 않는다. */
+    var scanning by mutableStateOf(false)
+        private set
+    val preparing: Boolean get() = attaching || scanning
+
+    private var calibration by mutableStateOf(prefs.calibration)
+
+    /** 토크나이저 사전을 읽으면 값이 바뀌어 아래 토큰 수를 다시 계산하게 한다. */
+    private var tokenizerReady by mutableStateOf(false)
+    private var countedTokens by mutableIntStateOf(0)
+    private val systemTokens by derivedStateOf {
+        tokenizerReady
+        MESSAGE_OVERHEAD + estimateTokens(PromptBuilder.build(settings, personalization))
+    }
 
     /** 지금 보낼 요청 전체(시스템 프롬프트 + 이전 대화 + 입력)의 추정 입력 토큰. PDF는 빠져 있다. */
     val requestTokens by derivedStateOf {
-        systemTokens + historyTokens + estimateTokens(input) + pending.sumOf { it.tokens }
+        calibrated(settings.primaryModel, countedTokens + pending.sumOf { it.tokens })
     }
+
+    /** 대화나 첨부에 PDF가 있어 토큰 수에서 빠진 부분이 있는지. */
+    val hasPdf by derivedStateOf { (pending + current.messages.flatMap { it.attachments }).any { it.isPdf } }
     val primaryInfo by derivedStateOf { catalog.find(settings.primaryModel) }
 
     init {
@@ -168,12 +212,34 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val loaded = store.loadAll().map(::markInterrupted)
             sessions = (sessions + loaded).distinctBy { it.id }.sortedByDescending { it.updatedAt }
             val used = sessions.flatMap { s -> s.messages.flatMap { m -> m.attachments.map { it.id } } }.toSet()
-            restoreDrafts(draftStore.load(), used)
+            restoreDrafts(draftStore.load())
             files.deleteOrphans(used + pending.map { it.id }, startedAt)
         }
         viewModelScope.launch {
             val cached = catalogStore.load()
-            if (catalog.isEmpty()) catalog = cached
+            val savedAt = catalogStore.savedAt()
+            if (catalog.isEmpty()) {
+                catalog = cached
+                modelsUpdatedAt = savedAt
+            }
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { TokenCounter.install(Bpe(app.assets.open("o200k_base.bin").use { it.readBytes() })) }
+                    .onFailure { Log.e("ChatViewModel", "토크나이저를 읽지 못함", it) }
+            }
+            tokenizerReady = true
+        }
+        viewModelScope.launch {
+            // 긴 글을 붙여 넣거나 긴 대화를 열어도 화면이 멈추지 않게 다른 스레드에서 센다. 답변을 받는 동안은 쉰다.
+            snapshotFlow {
+                tokenizerReady
+                if (busy) null else Triple(systemTokens, current.messages, input)
+            }.filterNotNull().collectLatest { (system, messages, text) ->
+                countedTokens = withContext(Dispatchers.Default) {
+                    system + messages.sumOf(::messageTokens) + MESSAGE_OVERHEAD + estimateTokens(text)
+                }
+            }
         }
         refreshModels()
         viewModelScope.launch { snapshotFlow { busy }.collect { GenerationService.setActive(app, it) } }
@@ -191,7 +257,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 충전하고 돌아왔을 때 잔액이 바로 바뀌게 하고, 오프라인이었거나 오래된 모델 목록을 다시 받는다. */
     fun onResume() {
         refreshBalance()
-        if (modelsError != null || System.currentTimeMillis() - modelsLoadedAt > MODELS_MAX_AGE_MS) refreshModels()
+        if (modelsError != null || System.currentTimeMillis() - modelsUpdatedAt > MODELS_MAX_AGE_MS) refreshModels()
     }
 
     // ---- 작업 중이던 내용 ----
@@ -204,9 +270,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         draftStore.save(Drafts(input, pending, artifacts))
     }
 
-    private fun restoreDrafts(saved: Drafts, sent: Set<String>) {
-        if (input.isEmpty()) input = saved.input
-        pending = saved.pending.filter { it.id !in sent && files.exists(it) } + pending
+    private fun restoreDrafts(saved: Drafts) {
+        // 카메라에서 돌아오는 사이 앱이 다시 시작됐다면 인식한 글이 먼저 들어와 있을 수 있다.
+        input = listOf(saved.input, input).filter { it.isNotEmpty() }.joinToString("\n")
+        // 갈래로 불러온 첨부는 원래 대화에도 있으므로, 이미 보낸 적이 있는지는 따지지 않는다.
+        pending = saved.pending.filter(files::exists) + pending
         saved.artifacts.map(ArtifactState::restore).forEach { state ->
             val link = state.link
             if (state.fromRepo && link != null) openedRepoFiles.putIfAbsent(link.key, state)
@@ -219,7 +287,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun markInterrupted(session: ChatSession) = session.copy(
         messages = session.messages.map {
             val cut = it.role == Role.ASSISTANT && it.error == null && it.outputTokens == null && it.cost == null
-            if (cut) it.copy(error = "답변을 받는 도중 앱이 종료되어 중단되었습니다.") else it
+            when {
+                cut -> it.copy(error = "답변을 받는 도중 앱이 종료되어 중단되었습니다.")
+                it.role == Role.NOTICE && it.content.startsWith(Netcat.PREFIX) && it.content.endsWith(Netcat.RUNNING) ->
+                    it.copy(content = it.content.removeSuffix(Netcat.RUNNING) + "앱이 종료되어 중단됨")
+                else -> it
+            }
         },
     )
 
@@ -235,21 +308,33 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         prefs.personalization = personalization
     }
 
+    private var balanceJob: Job? = null
+    private var lastChargeAt = 0L
+
     fun resetTodayUsage() = setUsageRecord(usage.copy(date = today(), today = 0.0))
 
     fun resetTotalUsage() = setUsageRecord(usage.copy(total = 0.0))
 
     fun refreshBalance() {
+        balanceJob?.cancel()
         val key = settings.apiKey.trim()
         if (key.isEmpty()) {
             balance = null
             balanceError = null
             return
         }
-        viewModelScope.launch {
+        balanceJob = viewModelScope.launch {
             try {
-                balance = client.balance(key)
-                balanceError = null
+                while (true) {
+                    val loaded = client.balance(key)
+                    val shown = balance?.takeIf { it.isKeyLimit == loaded.isKeyLimit }
+                    // 방금 쓴 금액이 서버 잔액에 아직 반영되지 않았으면 이미 뺀 값을 유지하고 나중에 다시 확인한다.
+                    val lag = lastChargeAt + BALANCE_LAG_MS - System.currentTimeMillis()
+                    balance = if (lag > 0 && shown != null && shown.remaining < loaded.remaining) shown else loaded
+                    balanceError = null
+                    if (lag <= 0) break
+                    delay(lag + 1000)
+                }
             } catch (e: IOException) {
                 balance = null
                 balanceError = describe(e)
@@ -271,22 +356,113 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteSession(id: String) {
-        if (streamingSessionId == id) job?.cancel()
-        sessions.firstOrNull { it.id == id }?.let { s -> files.delete(s.messages.flatMap { it.attachments }) }
+        if (streamingSessionId == id || ncSessionId == id) job?.cancel()
+        val attachments = sessions.firstOrNull { it.id == id }?.messages.orEmpty().flatMap { it.attachments }
         sessions = sessions.filterNot { it.id == id }
         store.delete(id)
         if (currentId == id) newChat()
+        deleteUnused(attachments)
+    }
+
+    /** 분기한 대화들은 첨부 파일을 함께 쓰므로 아무 데서도 쓰지 않을 때만 지운다. */
+    private fun deleteUnused(attachments: List<Attachment>) {
+        val used = (sessions + draft).flatMap { s -> s.messages.flatMap { it.attachments } } + pending
+        val ids = used.map { it.id }.toSet()
+        files.delete(attachments.filter { it.id !in ids })
+    }
+
+    private var branched: Pair<String, List<Attachment>>? = null
+
+    /**
+     * 사용자의 이전 메시지로 되돌아간다. 그 메시지부터 뒤를 뺀 새 갈래를 열고 원래 글과 첨부를 입력창에 되돌린다.
+     * 뒤에 답변이나 다른 기록이 있으면 원래 대화는 목록에 그대로 남고, 잃을 내용이 없으면 그 자리에서 잘라 낸다.
+     */
+    fun branchFrom(message: ChatMessage) {
+        if (busy || preparing) return
+        val session = current
+        val index = session.messages.indexOfFirst { it.id == message.id }
+        if (index < 0) return
+        val kept = session.messages.take(index)
+        val stored = sessions.any { it.id == session.id }
+        val answered = session.messages.drop(index + 1).any { it.content.isNotBlank() }
+        val text = message.original.ifEmpty { message.content }
+
+        // 연달아 되돌아갈 때는 앞서 불러온 글을 바꾸고, 직접 쓰던 글은 뒤에 남긴다.
+        val last = branched
+        val typed = if (input.isBlank() || input == last?.first) "" else input
+        val own = pending.filter { file -> last == null || last.second.none { it.id == file.id } }
+        val removed = session.messages.drop(index).flatMap { it.attachments } + pending
+        input = if (typed.isEmpty()) text else "$text\n\n$typed"
+        pending = (message.attachments + own).distinctBy { it.id }
+        branched = text to message.attachments
+
+        if (stored && answered || kept.isEmpty()) {
+            if (stored && !answered) {
+                sessions = sessions.filterNot { it.id == session.id }
+                store.delete(session.id)
+            }
+            draft = ChatSession(title = session.title.removeSuffix(BRANCH_SUFFIX) + BRANCH_SUFFIX, messages = kept)
+            currentId = draft.id
+        } else if (stored) {
+            updateSession(session.id) { it.copy(messages = kept, updatedAt = System.currentTimeMillis()) }
+            persist(session.id)
+        } else {
+            draft = draft.copy(messages = kept)
+        }
+        deleteUnused(removed)
+        saveDrafts()
+        if (stored && answered) toast("새 갈래를 열었습니다. 원래 대화는 목록에 남아 있습니다.")
+    }
+
+    private fun toast(message: String) {
+        if (!stealth) Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
+    }
+
+    // ---- OCR ----
+
+    fun cameraTarget(): Uri = scanner.cameraTarget()
+
+    fun cancelPhoto() = scanner.deletePhoto()
+
+    /** 사진은 기기 안에서만 처리하고 읽은 글자만 입력창에 넣는다. */
+    fun scanText(uri: Uri, captured: Boolean) {
+        if (scanning) return
+        scanning = true
+        viewModelScope.launch {
+            try {
+                val text = scanner.scan(uri)
+                if (text.isBlank()) {
+                    alert = Alert("사진에서 글자를 찾지 못했습니다. 더 가까이, 기울지 않게 찍어 보세요.")
+                } else {
+                    input = if (input.isBlank()) text else input.trimEnd() + "\n" + text
+                    toast("${text.lines().size}줄을 읽었습니다. 0과 O, 1과 l을 확인하세요.")
+                }
+            } catch (e: IOException) {
+                alert = Alert(e.message ?: "사진을 읽지 못했습니다.")
+            } finally {
+                scanning = false
+                if (captured) scanner.deletePhoto()
+            }
+        }
     }
 
     // ---- 전송 ----
 
     fun send() {
         val text = input.trim()
-        if ((text.isEmpty() && pending.isEmpty()) || busy || attaching) return
+        if ((text.isEmpty() && pending.isEmpty()) || busy || preparing) return
 
         runLocalCommand(text)?.let {
             input = ""
             append(currentId, ChatMessage(role = Role.NOTICE, content = it))
+            return
+        }
+        Netcat.parse(text)?.let { command ->
+            input = ""
+            when (command) {
+                is NcCommand.Invalid -> append(currentId, ChatMessage(role = Role.NOTICE, content = "> $text\n${command.message}"))
+                is NcCommand.Request -> connect(text, command)
+            }
             return
         }
         val memory = parseMemoryCommand(text)
@@ -302,6 +478,55 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         sendInput(text)
+    }
+
+    /** API를 쓰지 않고 기기에서 바로 연결한다. 받는 대로 화면에 보여 준다. */
+    private fun connect(text: String, request: NcCommand.Request) {
+        val sessionId = currentId
+        val message = ChatMessage(role = Role.NOTICE, content = Netcat.report(text, null, null, ByteArray(0), Netcat.RUNNING))
+        append(sessionId, message)
+        ncSessionId = sessionId
+        job = viewModelScope.launch {
+            val received = ByteArrayOutputStream()
+            var connection: String? = null
+            var sent: ByteArray? = null
+            var status = Netcat.RUNNING
+            var changed = false
+            fun show() {
+                changed = false
+                val content = Netcat.report(text, connection, sent, received.toByteArray(), status)
+                replaceMessage(sessionId, message.id) { it.copy(content = content) }
+            }
+            // 서버가 한 바이트씩 보내도 화면은 0.1초에 한 번만 다시 그린다.
+            val painter = launch {
+                while (true) {
+                    delay(100)
+                    if (changed) show()
+                }
+            }
+            try {
+                tcp.exchange(request.host, request.port, request.payload).collect { event ->
+                    when (event) {
+                        is TcpEvent.Connected -> connection = "${event.address} (${event.millis}ms)"
+                        is TcpEvent.Sent -> sent = request.payload
+                        is TcpEvent.Data -> received.write(event.bytes)
+                        is TcpEvent.End -> status = event.reason
+                    }
+                    changed = event !is TcpEvent.End
+                }
+                if (status == Netcat.RUNNING) status = "연결을 닫음"
+            } catch (e: CancellationException) {
+                status = "사용자가 중단함"
+                throw e
+            } catch (e: IOException) {
+                status = "오류: ${TcpClient.describe(e)}"
+            } finally {
+                painter.cancel()
+                show()
+                ncSessionId = null
+                persist(sessionId)
+            }
+        }
     }
 
     private fun sendInput(content: String) {
@@ -332,8 +557,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 입력을 압축한 뒤 보낸다. 중단하거나 막히면 원문이 입력창에 그대로 남는다. */
     fun compressAndSend() {
         val text = input.trim()
-        if (text.isEmpty() || busy || attaching) return
-        if (runLocalCommand(text) != null || parseMemoryCommand(text) != null) return send()
+        if (text.isEmpty() || busy || preparing) return
+        if (runLocalCommand(text) != null || Netcat.parse(text) != null || parseMemoryCommand(text) != null) return send()
         val sessionId = currentId
         // 어차피 보낼 수 없는 요청이면 압축에 돈을 쓰지 않는다.
         preflight(current.messages + ChatMessage(content = text, attachments = pending), route(settings)) ?: return
@@ -406,7 +631,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 입력창에 붙여 넣은 에러 로그를 분석 지침과 함께 보낸다. */
     fun analyzeInput() {
-        if (input.isBlank() || busy || attaching) return
+        if (input.isBlank() || busy || preparing) return
         sendInput(ErrorAnalysis.fromLog(input))
     }
 
@@ -461,8 +686,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val added = files.import(name, text, link)
                 val old = pending.filter { link != null && it.repoPath == link.path }
-                files.delete(old)
                 pending = pending - old.toSet() + added
+                deleteUnused(old)
                 onDone()
             } catch (e: IOException) {
                 alert = Alert(e.message ?: "파일을 첨부하지 못했습니다.")
@@ -516,7 +741,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val kept = session.messages.take(lastUser + 1)
         val models = route(settings)
         val plan = preflight(kept, models) ?: return
-        updateSession(session.id) { it.copy(messages = kept) }
+        // 아직 목록에 없는 새 갈래에서도 다시 생성할 수 있다.
+        sessions = listOf(session.copy(messages = kept)) + sessions.filterNot { it.id == session.id }
         generate(session.id, models, plan)
     }
 
@@ -547,13 +773,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
         val left = balance?.remaining
         val limitLeft = Budget.remaining(settings, usage, today())
-        val tokens = systemTokens + history.sumOf(::messageTokens)
+        val tokens = calibrated(models.first(), systemTokens + history.sumOf(::messageTokens))
         val plan = SpendPlanner.plan(
             settings.maxTokens, models.map(catalog::find), tokens, listOfNotNull(left, limitLeft).minOrNull(),
         )
         if (plan is SpendPlanner.Plan.Send) return plan
         alert = if (limitLeft != null && (left == null || limitLeft < left)) {
             Alert("남은 사용 한도(${formatUsd(limitLeft)})로는 이 요청을 보낼 수 없습니다.", AlertAction.SETTINGS)
+        } else if (balance?.isKeyLimit == true) {
+            refreshBalance()
+            Alert("이 API 키에 걸린 한도가 부족합니다 (잔여 ${formatUsd(left ?: 0.0)}). OpenRouter의 키 설정에서 한도를 늘려 주세요.")
         } else {
             refreshBalance()
             Alert(
@@ -584,6 +813,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 client.checkKey(key)
                 updateSettings { it.copy(apiKey = key) }
+                balance = null // 다른 계정의 잔액과 비교하지 않는다.
+                lastChargeAt = 0
                 refreshBalance()
             } catch (e: IOException) {
                 keyError = if (e is ApiException && e.code == 401) "유효하지 않은 키입니다." else "키를 확인하지 못했습니다. ${describe(e)}"
@@ -598,18 +829,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         refreshBalance()
     }
 
-    fun refreshModels() {
+    /** @param manual 사용자가 직접 눌렀으면 결과를 알려 준다. */
+    fun refreshModels(manual: Boolean = false) {
         if (loadingModels) return
         loadingModels = true
         viewModelScope.launch {
             try {
                 val loaded = client.models()
+                val known = catalog.map { it.id }.toSet()
+                val added = loaded.count { it.id !in known }
                 catalog = loaded
+                if (manual) toast("모델 ${loaded.size}개" + if (known.isEmpty()) "" else " · 새로 추가 ${added}개")
                 modelsError = null
-                modelsLoadedAt = System.currentTimeMillis()
+                modelsUpdatedAt = System.currentTimeMillis()
                 catalogStore.save(loaded)
             } catch (e: IOException) {
                 modelsError = describe(e)
+                if (manual) toast("모델 목록을 받지 못했습니다. $modelsError")
             } finally {
                 loadingModels = false
             }
@@ -639,7 +875,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun detach(attachment: Attachment) {
         pending = pending - attachment
-        files.delete(listOf(attachment))
+        deleteUnused(listOf(attachment))
     }
 
     private fun generate(sessionId: String, models: List<String>, plan: SpendPlanner.Plan.Send) {
@@ -697,7 +933,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         var finish: String? = null
         var cost: Double? = null
         var outputTokens: Int? = null
+        var promptTokens: Int? = null
+        var reasoningTokens = 0
         var firstDeltaAt = 0L
+        var firstTextAt = 0L
         var lastDeltaAt = 0L
         var ended = false
         var error: String? = null
@@ -705,11 +944,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         var lastSave = System.currentTimeMillis()
 
         fun flush() = replaceMessage(sessionId, message.id) {
-            val estimated = estimateTokens(text.toString()) + estimateTokens(reasoning.toString())
+            // 서버 값이 없을 때만, 다 받은 뒤 한 번 센다.
+            fun estimated() = (estimateTokens(text.toString()) + estimateTokens(reasoning.toString())).takeIf { n -> n > 0 }
+            // 추론은 요약만 오거나 아예 오지 않기도 해서, 추론 토큰 수를 알면 본문이 온 시간만 잰다.
+            val startedAt = if (reasoningTokens > 0) firstTextAt else firstDeltaAt
             it.copy(
-                outputTokens = if (ended) outputTokens ?: estimated.takeIf { n -> n > 0 } else null,
+                outputTokens = if (ended) outputTokens ?: estimated() else null,
+                promptTokens = promptTokens,
+                hiddenTokens = reasoningTokens,
                 outputEstimated = ended && outputTokens == null,
-                seconds = ((lastDeltaAt - firstDeltaAt) / 1e9).takeIf { ended && firstDeltaAt != 0L },
+                seconds = ((lastDeltaAt - startedAt) / 1e9).takeIf { ended && startedAt != 0L },
                 content = text.toString(),
                 reasoning = reasoning.toString(),
                 citations = citations.values.toList(),
@@ -733,13 +977,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         generationId = event.id
                         if (event.model.isNotEmpty()) served = event.model
                     }
-                    is StreamEvent.Text -> text.append(event.delta)
+                    is StreamEvent.Text -> {
+                        if (firstTextAt == 0L) firstTextAt = lastDeltaAt
+                        text.append(event.delta)
+                    }
                     is StreamEvent.Reasoning -> reasoning.append(event.delta)
                     is StreamEvent.Cite -> citations[event.citation.url] = event.citation
                     is StreamEvent.Finish -> finish = event.reason
                     is StreamEvent.Usage -> {
                         cost = event.cost ?: cost
                         outputTokens = event.outputTokens ?: outputTokens
+                        promptTokens = event.promptTokens ?: promptTokens
+                        reasoningTokens = event.reasoningTokens
                     }
                 }
                 val now = System.currentTimeMillis()
@@ -781,9 +1030,35 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             ended = true
             flush()
             recordCost(apiKey, sessionId, message.id, generationId, cost)
+            // 검색 결과와 PDF는 앱이 셀 수 없으므로 그런 요청으로는 보정하지 않는다.
+            val countable = !config.webSearch && history.none { m -> m.attachments.any { it.isPdf } }
+            val actual = promptTokens
+            if (actual != null && countable && sameModel(served, model)) learn(model, system, history, actual)
         }
         return Outcome(message.id, served, error == null && RefusalDetector.isRefusal(text.toString(), finish))
     }
+
+    /** 모델마다 토크나이저가 다르므로 서버가 알려 준 실제 입력 토큰 수로 다음 추정을 보정한다. */
+    private fun learn(model: String, system: String, history: List<ChatMessage>, actual: Int) {
+        viewModelScope.launch {
+            val counted = withContext(Dispatchers.Default) {
+                MESSAGE_OVERHEAD + estimateTokens(system) + history.sumOf(::messageTokens)
+            }
+            val key = modelKey(model)
+            val ratio = calibrate(calibration.ratios[key], counted, actual) ?: return@launch
+            calibration = TokenCalibration(calibration.ratios + (key to ratio))
+            prefs.calibration = calibration
+        }
+    }
+
+    /** 서버는 별칭 대신 날짜가 붙은 이름(gpt-4o-2024-08-06)을 돌려주기도 한다. */
+    private fun sameModel(served: String, asked: String): Boolean =
+        Regex(Regex.escape(modelKey(asked)) + """(-\d{4,}.*)?""").matches(modelKey(served))
+
+    private fun modelKey(slug: String) = slug.trim().substringBefore(':')
+
+    private fun calibrated(model: String, counted: Int): Int =
+        (counted * (calibration.ratios[modelKey(model)] ?: 1.0)).roundToInt()
 
     private fun recordCost(apiKey: String, sessionId: String?, messageId: String?, generationId: String?, cost: Double?) {
         if (cost != null) {
@@ -793,14 +1068,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 val late = client.generationCost(apiKey, generationId) ?: return@launch
                 charge(late)
                 if (sessionId == null || messageId == null) return@launch
-                replaceMessage(sessionId, messageId) { it.copy(cost = late) }
-                persist(sessionId)
+                // 그사이 이 답변을 포함한 갈래가 생겼을 수 있다.
+                (sessions + draft).filter { s -> s.messages.any { it.id == messageId } }.forEach { s ->
+                    replaceMessage(s.id, messageId) { it.copy(cost = late) }
+                    persist(s.id)
+                }
             }
         }
     }
 
     /** 서버의 잔액 갱신이 늦을 수 있어 화면의 잔액에서도 바로 뺀다. */
     private fun charge(cost: Double) {
+        if (cost > 0) lastChargeAt = System.currentTimeMillis()
         setUsageRecord(Budget.add(usage, today(), cost))
         balance = balance?.let { it.copy(remaining = it.remaining - cost) }
     }
@@ -839,7 +1118,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 // 같은 대화가 있으면 더 최근에 수정된 쪽을 남긴다. 생성 중인 대화는 건드리지 않는다.
                 val existing = sessions.associateBy { it.id }
                 val incoming = data.sessions.distinctBy { it.id }.filter { s ->
-                    s.id != streamingSessionId && (existing[s.id]?.let { it.updatedAt < s.updatedAt } ?: true)
+                    s.id != streamingSessionId && s.id != ncSessionId && (existing[s.id]?.let { it.updatedAt < s.updatedAt } ?: true)
                 }
                 sessions = (incoming + sessions).distinctBy { it.id }.sortedByDescending { it.updatedAt }
                 incoming.forEach(store::save)
@@ -871,7 +1150,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             ?: draft.takeIf { it.id == sessionId }?.copy(model = settings.primaryModel)
             ?: return
         val titled = if (message.role == Role.USER && base.messages.none { it.role == Role.USER }) {
-            base.copy(title = makeTitle(message.original.ifEmpty { message.content }))
+            val suffix = if (base.title.endsWith(BRANCH_SUFFIX)) BRANCH_SUFFIX else ""
+            base.copy(title = makeTitle(message.original.ifEmpty { message.content }) + suffix)
         } else {
             base
         }
@@ -882,6 +1162,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun updateSession(id: String, change: (ChatSession) -> ChatSession) {
         sessions = sessions.map { if (it.id == id) change(it) else it }
+        if (draft.id == id && draft.messages.isNotEmpty()) draft = change(draft)
     }
 
     private fun replaceMessage(sessionId: String, messageId: String, change: (ChatMessage) -> ChatMessage) =

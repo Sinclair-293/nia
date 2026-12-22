@@ -3,7 +3,6 @@ package com.nia.studio.logic
 import com.nia.studio.data.AppSettings
 import com.nia.studio.data.UsageRecord
 import java.util.Locale
-import kotlin.math.ceil
 
 object RefusalDetector {
     private const val MAX_LENGTH = 500
@@ -59,18 +58,12 @@ object Budget {
     }
 }
 
-/** 1센트 미만의 금액이 $0.00으로 보이지 않게 네 자리까지 표시한다. */
+/** 1달러 미만은 반올림으로 값이 달라 보이지 않게 네 자리까지 표시한다. */
 fun formatUsd(value: Double): String = when {
     value < 0 -> "-" + formatUsd(-value)
-    value > 0 && value < 0.0001 -> "$0.0001 미만"
-    value > 0 && value < 0.01 -> String.format(Locale.US, "$%.4f", value)
+    value > 0 && value < 0.0001 -> "<$0.0001"
+    value > 0 && value < 1 -> String.format(Locale.US, "$%.4f", value)
     else -> String.format(Locale.US, "$%.2f", value)
-}
-
-/** 실제 토크나이저가 아닌 어림값: ASCII 약 4자, 그 외 문자 약 1.25자를 1토큰으로 본다. */
-fun estimateTokens(text: String): Int {
-    val ascii = text.count { it.code < 128 }
-    return ceil(ascii / 4.0 + (text.length - ascii) * 0.8).toInt()
 }
 
 private val memoryCommand =

@@ -22,7 +22,6 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -106,7 +105,7 @@ private fun inlineText(text: String): AnnotatedString = buildAnnotatedString {
         val (code, bold, italic, label, url) = match.destructured
         when {
             code.isNotEmpty() -> withStyle(
-                SpanStyle(fontFamily = FontFamily.Monospace, background = Palette.Border, color = Palette.StringLiteral),
+                SpanStyle(fontFamily = JetBrainsMono, background = Palette.Border, color = Palette.StringLiteral),
             ) { append(code) }
             bold.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(inlineText(bold)) }
             italic.isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(italic) }

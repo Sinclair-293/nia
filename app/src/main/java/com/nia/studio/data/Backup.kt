@@ -94,6 +94,8 @@ object Backup {
         cost = o.dbl("cost"),
         outputTokens = o.dbl("outputTokens")?.toInt(),
         outputEstimated = o.str("outputEstimated") == "true",
+        promptTokens = o.dbl("promptTokens")?.toInt(),
+        hiddenTokens = o.dbl("hiddenTokens")?.toInt() ?: 0,
         seconds = o.dbl("seconds"),
         citations = o.items("citations").filter { it.isJsonObject }.mapNotNull {
             val c = it.asJsonObject

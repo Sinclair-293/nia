@@ -37,6 +37,10 @@ class PrefsStore(context: Context) {
         get() = read("usage", UsageRecord())
         set(value) = write("usage", value)
 
+    var calibration: TokenCalibration
+        get() = read("calibration", TokenCalibration())
+        set(value) = write("calibration", value)
+
     private inline fun <reified T : Any> read(key: String, default: T): T {
         val json = prefs.getString(key, null) ?: return default
         return runCatching { gson.fromJson(json, T::class.java) }.getOrNull() ?: default
@@ -91,6 +95,9 @@ class SessionStore(context: Context) {
 class CatalogStore(context: Context) {
     private val file = AtomicFile(File(context.filesDir, "models.json"))
     private val gson = Gson()
+
+    /** 마지막으로 저장한 시각(밀리초). 없으면 0이다. */
+    suspend fun savedAt(): Long = withContext(Dispatchers.IO) { file.baseFile.lastModified() }
 
     suspend fun load(): List<ModelInfo> = withContext(Dispatchers.IO) {
         runCatching {

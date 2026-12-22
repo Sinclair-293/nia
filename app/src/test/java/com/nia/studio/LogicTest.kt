@@ -100,7 +100,8 @@ class LogicTest {
         assertEquals("$4.82", formatUsd(4.82))
         assertEquals("$0.0012", formatUsd(0.0012))
         assertEquals("$0.00", formatUsd(0.0))
-        assertEquals("$0.0001 미만", formatUsd(0.00004))
+        assertEquals("<$0.0001", formatUsd(0.00004))
+        assertEquals("$0.6543", formatUsd(0.65432))
         assertEquals("-$1.50", formatUsd(-1.5))
     }
 
@@ -243,9 +244,10 @@ class LogicTest {
     @Test
     fun formatsTelemetry() {
         val message = ChatMessage(role = Role.ASSISTANT, outputTokens = 512, seconds = 10.0, cost = 0.0031)
-        assertEquals("[512 tok | 51.2 t/s | $0.0031]", telemetry(message))
-        assertEquals("[~512 tok | ~51.2 t/s | $ -]", telemetry(message.copy(outputEstimated = true, cost = null)))
-        assertEquals("[512 tok | - t/s | $0.0031]", telemetry(message.copy(seconds = 0.0)))
+        assertEquals("[↓512 tok | 51.2 t/s | $0.0031]", telemetry(message))
+        assertEquals("[↑1234 ↓512 tok | 31.2 t/s | $0.0031]", telemetry(message.copy(promptTokens = 1234, hiddenTokens = 200)))
+        assertEquals("[↓~512 tok | ~51.2 t/s | $ -]", telemetry(message.copy(outputEstimated = true, cost = null)))
+        assertEquals("[↓512 tok | - t/s | $0.0031]", telemetry(message.copy(seconds = 0.0)))
         assertNull(telemetry(ChatMessage(role = Role.ASSISTANT)))
     }
 

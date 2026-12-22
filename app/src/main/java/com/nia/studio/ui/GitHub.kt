@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,7 +74,7 @@ fun GitHubSheet(vm: ChatViewModel) {
                 Text(
                     "${s.githubRepo} @ ${s.githubBranch}",
                     Modifier.weight(1f),
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = JetBrainsMono,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -154,7 +153,7 @@ private fun RepoRow(vm: ChatViewModel, path: String) {
                 else -> "읽는 중"
             },
             Modifier.padding(horizontal = 6.dp),
-            fontFamily = FontFamily.Monospace,
+            fontFamily = JetBrainsMono,
             fontSize = 11.sp,
             color = if (error != null) Palette.Error else Palette.Muted,
         )
@@ -187,7 +186,7 @@ fun PushDialog(vm: ChatViewModel, draft: PushDraft) {
         title = { Text("GitHub Push", fontSize = 16.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("${draft.repo} @ ${draft.branch}", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                Text("${draft.repo} @ ${draft.branch}", fontFamily = JetBrainsMono, fontSize = 12.sp)
                 // 저장소에서 연 파일은 sha가 그 경로에 묶여 있어 바꿀 수 없다.
                 val fixed = draft.artifact.link != null
                 DialogField(if (fixed) "파일 경로 (고정)" else "파일 경로", draft.path, draft::changePath, draft.busy || fixed, singleLine = true)
