@@ -9,6 +9,8 @@ import com.nodus.app.data.ChatSession
 import com.nodus.app.data.Role
 import com.nodus.app.data.splitSpeech
 import com.nodus.app.logic.FollowUp
+import com.nodus.app.logic.Notice
+import com.nodus.app.logic.parseNotices
 import com.nodus.app.logic.renderMath
 import com.nodus.app.logic.sameModel
 import com.nodus.app.logic.searchSessions
@@ -23,6 +25,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class FollowUpTest {
     private fun answer(id: String) = ChatMessage(id = id, role = Role.ASSISTANT, content = "답 $id", cost = 0.1)
@@ -167,5 +170,31 @@ class FollowUpTest {
         assertEquals(32000, limit(16000))
         assertEquals(0, limit(0)) // 0은 제한 없음
         assertTrue(limit(Int.MAX_VALUE) > 0)
+    }
+
+    @Test
+    fun hidesModelsThatMakeMedia() {
+        fun model(id: String, outputs: String) = """{"id":"$id","architecture":{"output_modalities":[$outputs]}}"""
+        val models = parseModels(
+            """{"data":[${model("a/text", "\"text\"")},${model("google/nano-banana", "\"image\",\"text\"")},""" +
+                """${model("a/audio", "\"text\",\"audio\"")},${model("a/embed", "\"embeddings\"")},""" +
+                """${model("openrouter/auto", "\"text\",\"image\"")},{"id":"a/unknown"}]}""",
+        )
+        assertEquals(listOf("google/nano-banana", "a/audio"), models.filter { it.media }.map { it.id })
+        assertTrue(models.none { it.media && it.chat })
+        assertTrue(models.first { it.id == "openrouter/auto" }.chat)
+    }
+
+    @Test
+    fun readsLicenseNotices() {
+        val text = File("src/main/assets/licenses/notices.txt").readText()
+        val notices = parseNotices(text)
+        assertTrue(notices.size > 100)
+        assertTrue(notices.all { it.name.isNotBlank() && it.parts.first().isNotBlank() })
+        for (name in listOf("OkHttp", "JetBrains Mono", "Pretendard", "o200k_base", "TensorFlow")) {
+            assertTrue(name, notices.any { name in it.name })
+        }
+        val long = Notice("a", listOf((1..60).joinToString("\n"), "61"))
+        assertEquals(listOf(long), parseNotices("a\n" + (1..61).joinToString("\n")))
     }
 }

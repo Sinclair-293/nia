@@ -6,9 +6,12 @@ import java.util.Locale
 
 private val command = Regex("""^/(hex|offset)(?:\s+(.*))?$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val decimal = Regex("""[+-]?[0-9]+""")
+private val prefixedHex = Regex("""([+-]?)0[xX]([0-9a-fA-F]+)""")
 private val hexadecimal = Regex("""(?:0[xX])?[0-9a-fA-F]{1,16}""")
 private val maxUnsigned = BigInteger.ONE.shiftLeft(64) - BigInteger.ONE
 private val minSigned = -BigInteger.ONE.shiftLeft(63)
+private val maxUnsigned32 = BigInteger.ONE.shiftLeft(32) - BigInteger.ONE
+private val minSigned32 = -BigInteger.ONE.shiftLeft(31)
 
 /** /hex, /offset을 기기 안에서 계산한다. 이 명령이 아니면 null이다. */
 fun runLocalCommand(input: String): String? {
@@ -19,18 +22,31 @@ fun runLocalCommand(input: String): String? {
 }
 
 private fun hex(args: List<String>): String {
-    val text = args.singleOrNull()?.takeIf { decimal.matches(it) } ?: return "오류: 10진수 정수 하나를 입력하세요.\n사용법: /hex <10진수>"
-    val value = BigInteger(text)
+    val value = args.singleOrNull()?.let(::parseInteger)
+        ?: return "오류: 정수 하나를 입력하세요. 16진수는 0x를 붙입니다.\n사용법: /hex <10진수 또는 0x 16진수>"
     if (value < minSigned || value > maxUnsigned) return "오류: 64비트 범위 초과 (-2^63 ~ 2^64-1)"
     // 음수는 2의 보수 비트열로 바꾼다.
-    val digits = value.and(maxUnsigned).toString(16).padStart(16, '0')
+    val unsigned = value.and(maxUnsigned)
+    val digits = unsigned.toString(16).padStart(16, '0')
     val bytes = digits.chunked(2).reversed()
-    return """
-        hex  0x${digits.trimStart('0').ifEmpty { "0" }}
-        u64  0x$digits
-        LE   ${bytes.joinToString(" ")}
-        esc  ${bytes.joinToString("") { "\\x$it" }}
-    """.trimIndent()
+    val signed = if (unsigned.testBit(63)) " (부호 있음 ${unsigned - maxUnsigned - BigInteger.ONE})" else ""
+    fun escaped(count: Int) = bytes.take(count).joinToString("") { "\\x$it" }
+    return listOfNotNull(
+        "hex  0x${digits.trimStart('0').ifEmpty { "0" }}",
+        "dec  $unsigned$signed",
+        "u64  0x$digits",
+        "LE   ${bytes.joinToString(" ")}",
+        "p64  ${escaped(8)}",
+        // 32비트에 들어가는 값만 4바이트로 줄일 수 있다.
+        "p32  ${escaped(4)}".takeIf { value in minSigned32..maxUnsigned32 },
+    ).joinToString("\n")
+}
+
+/** 10진수나 0x로 시작하는 16진수. 0x 없는 16진수는 10진수와 구별할 수 없어 받지 않는다. */
+private fun parseInteger(text: String): BigInteger? {
+    if (decimal.matches(text)) return BigInteger(text)
+    val (sign, digits) = prefixedHex.matchEntire(text)?.destructured ?: return null
+    return BigInteger(sign + digits, 16)
 }
 
 private fun offset(args: List<String>): String {

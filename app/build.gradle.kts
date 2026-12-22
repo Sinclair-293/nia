@@ -17,10 +17,10 @@ android {
 
     defaultConfig {
         applicationId = "com.nodus.app"
-        minSdk = 34 // Galaxy S24+(출시 Android 14)와 Galaxy Tab S11(출시 Android 16)만 대상으로 한다.
+        minSdk = 34 // Galaxy S24+의 출시 버전(Android 14)부터 지원한다.
         targetSdk = 36
-        versionCode = 28
-        versionName = "1.16.2"
+        versionCode = 29
+        versionName = "1.17.0"
 
         // 두 기기 모두 64비트 ARM이다. ML Kit의 다른 CPU용 라이브러리(약 30MB)를 뺀다.
         ndk { abiFilters += "arm64-v8a" }

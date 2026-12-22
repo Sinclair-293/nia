@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.ArrowDropDown
@@ -92,9 +93,9 @@ private fun BalanceText(vm: ChatViewModel, modifier: Modifier) {
         } + "오늘 ${formatUsd(vm.usage.today)}",
         modifier.clickable(onClick = vm::refreshBalance).padding(horizontal = 8.dp, vertical = 10.dp),
         fontFamily = JetBrainsMono,
-        fontSize = 11.sp,
+        // 좁은 화면이나 큰 글씨에서 금액이 잘리지 않게 줄인다.
+        autoSize = TextAutoSize.StepBased(7.sp, 11.sp, 0.5.sp),
         maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.End,
         color = if (vm.balanceError != null || balance != null && balance.remaining <= 0) Palette.Error else Palette.Faint,
     )

@@ -41,6 +41,8 @@ class SendCheck(
         return when {
             direct == null && config.settings.apiKey.isBlank() -> Alert("OpenRouter API 키를 먼저 등록하세요.", AlertAction.SETTINGS)
             model.isBlank() -> Alert("모델을 먼저 선택하세요.", AlertAction.SETTINGS)
+            catalog.find(model)?.media == true ->
+                Alert("$model 모델은 그림·음성·영상을 만드는 모델이라 지원하지 않습니다. 다른 모델을 선택하세요.", AlertAction.SETTINGS)
             direct != null && config.settings.webSearch ->
                 Alert("${direct.label}에 직접 연결하는 모델은 웹 검색을 지원하지 않습니다. 웹 검색을 끄고 다시 보내세요.")
             else -> null

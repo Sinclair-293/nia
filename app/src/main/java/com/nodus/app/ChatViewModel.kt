@@ -213,7 +213,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- 모델 ----
 
-    val catalog: List<ModelInfo> get() = models.models
+    val catalog: List<ModelInfo> get() = models.listed
+
+    fun modelInfo(slug: String): ModelInfo? = models.find(slug)
     val loadingModels: Boolean get() = models.loading
     val modelsError: String? get() = models.error
     val modelsUpdatedAt: Long get() = models.updatedAt

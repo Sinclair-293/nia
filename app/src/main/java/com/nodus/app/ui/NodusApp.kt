@@ -50,6 +50,7 @@ fun NodusApp(vm: ChatViewModel) {
             Screen.CHAT -> Unit
             Screen.SETTINGS -> SettingsScreen(vm)
             Screen.MEMORY -> MemoryScreen(vm)
+            Screen.ABOUT -> AboutScreen(vm)
         }
         // 창과 경고가 위장 화면 위에 뜨지 않게 한다. 원래 화면으로 돌아가면 표시된다.
         if (vm.stealth) Stealth(vm) else Dialogs(vm)

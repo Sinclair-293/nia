@@ -107,7 +107,7 @@ fun ModelDropdown(
         Box(Modifier.size(width, if (phone) 320.dp else 480.dp)) {
             LazyColumn(state = list) {
                 val typed = query.trim()
-                if ('/' in typed && vm.catalog.none { it.id == typed && vm.usable(it) }) {
+                if ('/' in typed && vm.modelInfo(typed)?.let { it.media || vm.usable(it) } != true) {
                     item {
                         Text(
                             "'$typed' 직접 사용",
@@ -121,6 +121,9 @@ fun ModelDropdown(
                     item { GroupLabel("최근 사용") }
                     items(recent, key = { "recent:${it.id}" }) { ModelRow(vm, it, it.id == selected) { pick(it.id) } }
                     item { GroupLabel("전체") }
+                }
+                if (results.isEmpty() && vm.catalog.isNotEmpty()) {
+                    item { Hint("검색 결과 없음 · 그림·음성·영상을 만드는 모델은 표시하지 않습니다.", Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
                 }
                 items(results, key = { it.id }) { ModelRow(vm, it, it.id == selected, showDate = vm.newestFirst) { pick(it.id) } }
             }

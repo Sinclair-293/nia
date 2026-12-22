@@ -1,5 +1,6 @@
 package com.nodus.app.state
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,9 +26,12 @@ class ModelCatalog(
     private val config: SettingsState,
     private val toast: (String) -> Unit,
 ) {
-    /** 모든 OpenRouter 모델 */
+    /** 모든 OpenRouter 모델. 목록에서 뺀 모델도 있어야 골라 둔 모델이 무엇인지 알 수 있다. */
     var models by mutableStateOf<List<ModelInfo>>(emptyList())
         private set
+
+    /** 화면에 보여 줄 모델 */
+    val listed by derivedStateOf { models.filter { !it.media } }
     var loading by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -57,9 +61,10 @@ class ModelCatalog(
             try {
                 val loaded = client.models()
                 val known = models.map { it.id }.toSet()
-                val added = loaded.count { it.id !in known }
+                val shown = loaded.filter { !it.media }
+                val added = shown.count { it.id !in known }
                 models = loaded
-                if (manual) toast("모델 ${loaded.size}개" + if (known.isEmpty()) "" else " · 새로 추가 ${added}개")
+                if (manual) toast("모델 ${shown.size}개" + if (known.isEmpty()) "" else " · 새로 추가 ${added}개")
                 error = null
                 updatedAt = System.currentTimeMillis()
                 store.save(loaded)

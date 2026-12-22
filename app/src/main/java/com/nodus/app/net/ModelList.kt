@@ -18,6 +18,12 @@ fun needsApproval(description: String): Boolean = approvalPattern.containsMatchI
 
 private const val CHAT_ENDPOINT = "/api/v1/chat/completions"
 
+private val mediaOutputs = setOf("image", "audio", "speech", "video")
+
+/** openrouter/auto 같은 자동 선택은 그림도 낼 수 있다고 적혀 있지만 주로 글로 답하므로 남긴다. */
+private fun makesMedia(id: String, model: JsonObject): Boolean = !id.startsWith("openrouter/") &&
+    model.obj("architecture")?.items("output_modalities").orEmpty().any { it.isJsonPrimitive && it.asString in mediaOutputs }
+
 fun parseModels(json: String): List<ModelInfo> {
     val root = runCatching { JsonParser.parseString(json).asJsonObject }.getOrNull() ?: return emptyList()
     return root.items("data").filter { it.isJsonObject }.mapNotNull { item ->
@@ -26,7 +32,8 @@ fun parseModels(json: String): List<ModelInfo> {
         val pricing = m.obj("pricing")
         val endpoints = m.items("endpoints").filter { it.isJsonPrimitive }.map { it.asString }
         // endpoints 정보가 없으면 막지 않고 채팅 가능으로 본다.
-        val chat = endpoints.isEmpty() || CHAT_ENDPOINT in endpoints
+        val media = makesMedia(id, m)
+        val chat = !media && (endpoints.isEmpty() || CHAT_ENDPOINT in endpoints)
         ModelInfo(
             id = id,
             name = m.str("name") ?: id,
@@ -37,8 +44,9 @@ fun parseModels(json: String): List<ModelInfo> {
             cacheWritePrice = pricing?.money("input_cache_write"),
             maxOutput = m.obj("top_provider")?.int("max_completion_tokens")?.takeIf { it > 0 },
             chat = chat,
+            media = media,
             vision = m.obj("architecture")?.arr("input_modalities")?.any { it.isJsonPrimitive && it.asString == "image" } ?: true,
-            usage = if (chat) "" else endpoints.first().substringAfter("/v1/"),
+            usage = if (chat || media) "" else endpoints.first().substringAfter("/v1/"),
             sampling = m.get("supported_parameters") == null ||
                 m.items("supported_parameters").any { it.isJsonPrimitive && it.asString == "temperature" },
             restricted = needsApproval(m.str("description").orEmpty()),

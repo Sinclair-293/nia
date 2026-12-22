@@ -216,15 +216,25 @@ class LogicTest {
     @Test
     fun convertsDecimalToHexAndLittleEndian() {
         assertEquals(
-            "> /hex 4198742\nhex  0x401156\nu64  0x0000000000401156\nLE   56 11 40 00 00 00 00 00\n" +
-                "esc  \\x56\\x11\\x40\\x00\\x00\\x00\\x00\\x00",
+            "> /hex 4198742\nhex  0x401156\ndec  4198742\nu64  0x0000000000401156\nLE   56 11 40 00 00 00 00 00\n" +
+                "p64  \\x56\\x11\\x40\\x00\\x00\\x00\\x00\\x00\np32  \\x56\\x11\\x40\\x00",
             runLocalCommand(" /hex 4198742 "),
         )
         assertTrue(runLocalCommand("/hex 0")!!.contains("hex  0x0\n"))
         assertTrue(runLocalCommand("/hex -1")!!.contains("LE   ff ff ff ff ff ff ff ff"))
         assertTrue(runLocalCommand("/hex 18446744073709551615")!!.contains("0xffffffffffffffff"))
         assertTrue(runLocalCommand("/hex 18446744073709551616")!!.contains("범위"))
-        assertTrue(runLocalCommand("/hex 0x10")!!.contains("사용법"))
+        fun result(input: String) = runLocalCommand("/hex $input")!!.substringAfter('\n')
+        assertEquals(result("4198742"), result("0x401156"))
+        assertEquals(result("-16"), result("-0x10"))
+        assertTrue(result("0xffffffffffffffff").contains("dec  18446744073709551615 (부호 있음 -1)"))
+        // p32는 32비트에 들어가는 값에만 나온다.
+        assertTrue(result("4294967295").endsWith("p32  \\xff\\xff\\xff\\xff"))
+        assertFalse(result("4294967296").contains("p32"))
+        assertTrue(result("-2147483648").endsWith("p32  \\x00\\x00\\x00\\x80"))
+        assertFalse(result("-2147483649").contains("p32"))
+        for (wrong in listOf("0x", "0xzz", "7fff", "1 2")) assertTrue(wrong, result(wrong).contains("사용법"))
+        assertTrue(result("0x10000000000000000").contains("범위"))
         assertTrue(runLocalCommand("/hex")!!.contains("사용법"))
         assertNull(runLocalCommand("/hexdump 1"))
         assertNull(runLocalCommand("hex 1"))

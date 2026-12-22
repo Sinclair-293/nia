@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -132,8 +133,8 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                     Column(Modifier.weight(1f).clickable { tab = item }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             item.label,
-                            Modifier.padding(vertical = 12.dp),
-                            fontSize = LocalLayout.current.actionSize,
+                            Modifier.padding(horizontal = 2.dp, vertical = 12.dp),
+                            autoSize = TextAutoSize.StepBased(8.sp, LocalLayout.current.actionSize, 0.5.sp),
                             lineHeight = 16.sp,
                             fontWeight = if (item == tab) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,

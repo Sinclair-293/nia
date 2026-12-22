@@ -185,6 +185,8 @@ data class ModelInfo(
     /** 캐시에서 읽을 때와 캐시에 저장할 때의 입력 가격. 모르면 null이다. */
     val cacheReadPrice: Double? = null,
     val cacheWritePrice: Double? = null,
+    /** 그림·음성·영상을 만드는 모델. 앱이 결과를 보여 줄 수 없어 목록에서 뺀다. */
+    val media: Boolean = false,
 )
 
 /** efforts가 비어 있으면 강도를 고를 수 없는 모델이다. mandatory면 추론을 끌 수 없다. */

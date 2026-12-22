@@ -57,7 +57,7 @@ fun FullScreen(title: String, onClose: () -> Unit, content: @Composable ColumnSc
 }
 
 @Composable
-fun Hint(text: String) = Text(text, fontSize = 12.sp, lineHeight = 18.sp, color = Palette.Faint)
+fun Hint(text: String, modifier: Modifier = Modifier) = Text(text, modifier, fontSize = 12.sp, lineHeight = 18.sp, color = Palette.Faint)
 
 @Composable
 fun Toggle(title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {

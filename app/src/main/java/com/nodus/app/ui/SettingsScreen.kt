@@ -29,6 +29,7 @@ fun SettingsScreen(vm: ChatViewModel) {
         PdfSection(vm)
         SoftButton({ vm.screen = Screen.MEMORY }, Modifier.fillMaxWidth()) { Text("메모리·맞춤 설정") }
         SystemPromptSection(vm)
+        SoftButton({ vm.screen = Screen.ABOUT }, Modifier.fillMaxWidth()) { Text("개인정보·오픈소스 라이선스") }
     }
 }
 

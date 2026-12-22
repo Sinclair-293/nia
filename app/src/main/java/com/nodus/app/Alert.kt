@@ -1,6 +1,6 @@
 package com.nodus.app
 
-enum class Screen { CHAT, SETTINGS, MEMORY }
+enum class Screen { CHAT, SETTINGS, MEMORY, ABOUT }
 
 enum class AlertAction { NONE, SETTINGS, TOP_UP }
 

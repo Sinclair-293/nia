@@ -134,8 +134,9 @@ private fun ModelRow(vm: ChatViewModel, label: String, slug: String, onSelect: (
         Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Hint(label)
             ModelName(slug.ifEmpty { "선택 안 함" }, size = 15.sp)
-            val info = vm.catalog.find(slug)
+            val info = vm.modelInfo(slug)
             when {
+                info?.media == true -> ErrorText("그림·음성·영상을 만드는 모델은 지원하지 않습니다.")
                 info != null -> {
                     Meta(priceLabel(info), maxLines = 2)
                     priceRuleLabel(info)?.let { rules -> Meta(rules, maxLines = 6) }
