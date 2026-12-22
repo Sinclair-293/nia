@@ -1,0 +1,441 @@
+package com.nia.studio
+
+import android.app.Application
+import android.net.Uri
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.nia.studio.data.AppSettings
+import com.nia.studio.data.Backup
+import com.nia.studio.data.ChatMessage
+import com.nia.studio.data.ChatSession
+import com.nia.studio.data.Citation
+import com.nia.studio.data.MemoryItem
+import com.nia.studio.data.Personalization
+import com.nia.studio.data.PrefsStore
+import com.nia.studio.data.Role
+import com.nia.studio.data.SessionStore
+import com.nia.studio.logic.Budget
+import com.nia.studio.logic.PromptBuilder
+import com.nia.studio.logic.RefusalDetector
+import com.nia.studio.logic.Segment
+import com.nia.studio.logic.formatUsd
+import com.nia.studio.logic.makeTitle
+import com.nia.studio.logic.parseMemoryCommand
+import com.nia.studio.net.ApiException
+import com.nia.studio.net.Balance
+import com.nia.studio.net.ChatRequest
+import com.nia.studio.net.OpenRouterClient
+import com.nia.studio.net.StreamEvent
+import java.io.IOException
+import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class Screen { CHAT, SETTINGS, MEMORY }
+
+class ChatViewModel(app: Application) : AndroidViewModel(app) {
+    private val prefs = PrefsStore(app)
+    private val store = SessionStore(app)
+    private val client = OpenRouterClient()
+
+    var settings by mutableStateOf(prefs.settings)
+        private set
+    var personalization by mutableStateOf(prefs.personalization)
+        private set
+    var usage by mutableStateOf(Budget.rollover(prefs.usage, today()))
+        private set
+    var balance by mutableStateOf<Balance?>(null)
+        private set
+    var balanceError by mutableStateOf<String?>(null)
+        private set
+
+    /** 최근 수정 순. 아직 메시지가 없는 새 대화는 포함하지 않는다. */
+    var sessions by mutableStateOf<List<ChatSession>>(emptyList())
+        private set
+    private var draft by mutableStateOf(ChatSession())
+    private var currentId by mutableStateOf(draft.id)
+    val current: ChatSession by derivedStateOf { sessions.firstOrNull { it.id == currentId } ?: draft }
+
+    var streamingSessionId by mutableStateOf<String?>(null)
+        private set
+    private var job: Job? = null
+
+    var screen by mutableStateOf(Screen.CHAT)
+    var artifact by mutableStateOf<Segment.Code?>(null)
+    var input by mutableStateOf("")
+
+    /** 경고 다이얼로그 문구. */
+    var alert by mutableStateOf<String?>(null)
+
+    init {
+        viewModelScope.launch {
+            val loaded = store.loadAll()
+            sessions = (sessions + loaded).distinctBy { it.id }.sortedByDescending { it.updatedAt }
+        }
+        viewModelScope.launch {
+            while (true) {
+                val rolled = Budget.rollover(usage, today())
+                if (rolled != usage) setUsageRecord(rolled)
+                delay(30_000)
+            }
+        }
+        refreshBalance()
+    }
+
+    // ---- 설정 / 메모리 ----
+
+    fun updateSettings(change: (AppSettings) -> AppSettings) {
+        settings = change(settings)
+        prefs.settings = settings
+    }
+
+    fun updatePersonalization(change: (Personalization) -> Personalization) {
+        personalization = change(personalization)
+        prefs.personalization = personalization
+    }
+
+    fun resetTodayUsage() = setUsageRecord(usage.copy(date = today(), today = 0.0))
+
+    fun resetTotalUsage() = setUsageRecord(usage.copy(total = 0.0))
+
+    fun refreshBalance() {
+        val key = settings.apiKey.trim()
+        if (key.isEmpty()) {
+            balance = null
+            balanceError = null
+            return
+        }
+        viewModelScope.launch {
+            try {
+                balance = client.balance(key)
+                balanceError = null
+            } catch (e: IOException) {
+                balance = null
+                balanceError = describe(e)
+            }
+        }
+    }
+
+    // ---- 세션 ----
+
+    fun newChat() {
+        draft = ChatSession()
+        currentId = draft.id
+        screen = Screen.CHAT
+    }
+
+    fun openSession(id: String) {
+        currentId = id
+        screen = Screen.CHAT
+    }
+
+    fun deleteSession(id: String) {
+        if (streamingSessionId == id) job?.cancel()
+        sessions = sessions.filterNot { it.id == id }
+        store.delete(id)
+        if (currentId == id) newChat()
+    }
+
+    // ---- 전송 ----
+
+    fun send() {
+        val text = input.trim()
+        if (text.isEmpty() || streamingSessionId != null) return
+
+        val memory = parseMemoryCommand(text)
+        if (memory != null) {
+            val notice = if (memory.isEmpty()) {
+                "사용법: /기억해 <내용> 또는 /memory <내용>"
+            } else {
+                updatePersonalization { it.copy(memories = it.memories + MemoryItem(text = memory)) }
+                "🧠 메모리에 저장되었습니다: $memory"
+            }
+            input = ""
+            append(currentId, ChatMessage(role = Role.NOTICE, content = notice))
+            return
+        }
+        if (!canSpend()) return
+        input = ""
+        val id = currentId
+        append(id, ChatMessage(role = Role.USER, content = text))
+        generate(id)
+    }
+
+    /** 마지막 사용자 메시지 이후를 지우고 다시 생성한다. */
+    fun regenerate() {
+        if (streamingSessionId != null || !canSpend()) return
+        val session = current
+        val lastUser = session.messages.indexOfLast { it.role == Role.USER }
+        if (lastUser < 0) return
+        updateSession(session.id) { it.copy(messages = it.messages.take(lastUser + 1)) }
+        generate(session.id)
+    }
+
+    fun stop() {
+        job?.cancel()
+    }
+
+    private fun canSpend(): Boolean {
+        if (settings.apiKey.isBlank()) {
+            alert = "OpenRouter API 키가 없습니다. 설정에서 키를 먼저 입력해 주세요."
+            return false
+        }
+        if (settings.primaryModel.isBlank()) {
+            alert = "주력 모델이 비어 있습니다. 설정에서 모델을 선택해 주세요."
+            return false
+        }
+        val limit = Budget.reachedLimit(settings, usage, today()) ?: return true
+        alert = "⚠️ 설정한 사용 한도(${formatUsd(limit)})에 도달했습니다. 설정에서 한도를 늘리거나 초기화해 주세요."
+        return false
+    }
+
+    private fun generate(sessionId: String) {
+        val config = settings
+        val primary = config.primaryModel.trim()
+        val fallback = config.fallbackModel.trim()
+            .takeIf { config.autoFallback && it.isNotEmpty() && it != primary }
+        streamingSessionId = sessionId
+        updateSession(sessionId) { it.copy(model = primary) }
+        job = viewModelScope.launch {
+            try {
+                val first = attempt(config, sessionId, primary, fallback)
+                // models 라우팅으로 이미 예비 모델이 답했다면 다시 시도할 이유가 없다.
+                val servedByFallback = fallback != null && first.model.startsWith(fallback.substringBefore(':'))
+                if (fallback != null && first.refused && !servedByFallback) {
+                    replaceMessage(sessionId, first.messageId) {
+                        ChatMessage(
+                            id = it.id,
+                            role = Role.NOTICE,
+                            content = "🔄 과잉 거부 감지됨 — 예비 모델($fallback)로 자동 전환하여 분석을 이어갑니다...",
+                        )
+                    }
+                    if (canSpend()) attempt(config, sessionId, fallback, null)
+                }
+            } finally {
+                streamingSessionId = null
+                persist(sessionId)
+                refreshBalance()
+            }
+        }
+    }
+
+    private class Outcome(val messageId: String, val model: String, val refused: Boolean)
+
+    /** 한 번의 API 호출을 어시스턴트 메시지 하나로 스트리밍한다. 네트워크 오류는 메시지에 기록한다. */
+    private suspend fun attempt(
+        config: AppSettings,
+        sessionId: String,
+        model: String,
+        fallback: String?,
+    ): Outcome {
+        val apiKey = config.apiKey.trim()
+        val history = sessions.firstOrNull { it.id == sessionId }?.messages.orEmpty()
+        val system = PromptBuilder.build(config, personalization)
+        val message = ChatMessage(role = Role.ASSISTANT, model = model)
+        append(sessionId, message)
+
+        val text = StringBuilder()
+        val reasoning = StringBuilder()
+        val citations = LinkedHashMap<String, Citation>()
+        var served = model
+        var generationId: String? = null
+        var finish: String? = null
+        var cost: Double? = null
+        var error: String? = null
+        var lastFlush = 0L
+        var lastSave = System.currentTimeMillis()
+
+        fun flush() = replaceMessage(sessionId, message.id) {
+            it.copy(
+                content = text.toString(),
+                reasoning = reasoning.toString(),
+                citations = citations.values.toList(),
+                model = served,
+                cost = cost,
+                error = error,
+            )
+        }
+
+        suspend fun collect(includeSampling: Boolean) {
+            val body = ChatRequest.build(config, model, fallback, system, history, includeSampling)
+            client.stream(apiKey, body).collect { event ->
+                when (event) {
+                    is StreamEvent.Meta -> {
+                        generationId = event.id
+                        if (event.model.isNotEmpty()) served = event.model
+                    }
+                    is StreamEvent.Text -> text.append(event.delta)
+                    is StreamEvent.Reasoning -> reasoning.append(event.delta)
+                    is StreamEvent.Cite -> citations[event.citation.url] = event.citation
+                    is StreamEvent.Finish -> finish = event.reason
+                    is StreamEvent.Cost -> cost = event.usd
+                }
+                val now = System.currentTimeMillis()
+                if (now - lastFlush >= 60) {
+                    lastFlush = now
+                    flush()
+                }
+                // 생성 도중 앱이 종료돼도 받은 내용은 남도록 주기적으로 저장한다.
+                if (now - lastSave >= 3000) {
+                    lastSave = now
+                    persist(sessionId)
+                }
+            }
+        }
+
+        try {
+            try {
+                collect(includeSampling = true)
+            } catch (e: ApiException) {
+                // 일부 모델은 temperature/top_p(또는 둘의 동시 지정)를 거부하므로 빼고 한 번만 재시도한다.
+                val samplingRejected = e.code == 400 && text.isEmpty() &&
+                    Regex("temperature|top_p|sampling", RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())
+                if (!samplingRejected) throw e
+                collect(includeSampling = false)
+            }
+            when {
+                finish == "length" -> error = "최대 토큰에 도달해 답변이 잘렸습니다. 설정에서 최대 토큰을 늘려 주세요."
+                text.isBlank() && finish != "content_filter" && finish != "refusal" -> error = "모델이 빈 응답을 보냈습니다."
+            }
+        } catch (e: CancellationException) {
+            error = "사용자가 중단함"
+            throw e
+        } catch (e: IOException) {
+            error = describe(e)
+        } finally {
+            flush()
+            recordCost(apiKey, sessionId, message.id, generationId, cost)
+        }
+        return Outcome(message.id, served, error == null && RefusalDetector.isRefusal(text.toString(), finish))
+    }
+
+    private fun recordCost(apiKey: String, sessionId: String, messageId: String, generationId: String?, cost: Double?) {
+        if (cost != null) {
+            setUsageRecord(Budget.add(usage, today(), cost))
+        } else if (generationId != null) {
+            viewModelScope.launch {
+                val late = client.generationCost(apiKey, generationId) ?: return@launch
+                setUsageRecord(Budget.add(usage, today(), late))
+                replaceMessage(sessionId, messageId) { it.copy(cost = late) }
+                persist(sessionId)
+            }
+        }
+    }
+
+    // ---- 백업 ----
+
+    fun exportBackup(uri: Uri, markdown: Boolean) {
+        val snapshot = sessions
+        val personal = personalization
+        viewModelScope.launch {
+            alert = try {
+                withContext(Dispatchers.IO) {
+                    val text = if (markdown) Backup.exportMarkdown(snapshot) else Backup.exportJson(snapshot, personal)
+                    val out = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
+                        ?: throw IOException("파일을 열 수 없습니다.")
+                    out.use { it.write(text.toByteArray()) }
+                }
+                "대화 ${snapshot.size}개를 내보냈습니다."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "내보내기 실패: ${e.message}"
+            }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            alert = try {
+                val data = withContext(Dispatchers.IO) {
+                    val stream = getApplication<Application>().contentResolver.openInputStream(uri)
+                        ?: throw IOException("파일을 열 수 없습니다.")
+                    Backup.importJson(stream.use { it.readBytes() }.toString(Charsets.UTF_8))
+                }
+                // 같은 대화가 있으면 더 최근에 수정된 쪽을 남긴다. 생성 중인 대화는 건드리지 않는다.
+                val existing = sessions.associateBy { it.id }
+                val incoming = data.sessions.distinctBy { it.id }.filter { s ->
+                    s.id != streamingSessionId && (existing[s.id]?.let { it.updatedAt < s.updatedAt } ?: true)
+                }
+                sessions = (incoming + sessions).distinctBy { it.id }.sortedByDescending { it.updatedAt }
+                incoming.forEach(store::save)
+                data.personalization?.let(::mergePersonalization)
+                "대화 ${incoming.size}개를 불러왔습니다. (이미 최신인 대화 ${data.sessions.size - incoming.size}개 제외)"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "불러오기 실패: ${e.message}"
+            }
+        }
+    }
+
+    private fun mergePersonalization(incoming: Personalization) = updatePersonalization { mine ->
+        val known = mine.memories.map { it.text }.toSet()
+        mine.copy(
+            memories = mine.memories + incoming.memories.filter { it.text !in known },
+            preferences = mine.preferences.ifBlank { incoming.preferences },
+            formatChips = mine.formatChips.ifEmpty { incoming.formatChips },
+            customFormat = mine.customFormat.ifBlank { incoming.customFormat },
+        )
+    }
+
+    // ---- 내부 도우미 ----
+
+    private fun append(sessionId: String, message: ChatMessage) {
+        val base = sessions.firstOrNull { it.id == sessionId }
+            ?: draft.takeIf { it.id == sessionId }?.copy(model = settings.primaryModel)
+            ?: return
+        val titled = if (message.role == Role.USER && base.messages.none { it.role == Role.USER }) {
+            base.copy(title = makeTitle(message.content))
+        } else {
+            base
+        }
+        val updated = titled.copy(messages = titled.messages + message, updatedAt = System.currentTimeMillis())
+        sessions = listOf(updated) + sessions.filterNot { it.id == sessionId }
+        persist(sessionId)
+    }
+
+    private fun updateSession(id: String, change: (ChatSession) -> ChatSession) {
+        sessions = sessions.map { if (it.id == id) change(it) else it }
+    }
+
+    private fun replaceMessage(sessionId: String, messageId: String, change: (ChatMessage) -> ChatMessage) =
+        updateSession(sessionId) { session ->
+            session.copy(
+                messages = session.messages.map { if (it.id == messageId) change(it) else it },
+                updatedAt = System.currentTimeMillis(),
+            )
+        }
+
+    private fun persist(id: String) {
+        sessions.firstOrNull { it.id == id }?.let(store::save)
+    }
+
+    private fun setUsageRecord(value: com.nia.studio.data.UsageRecord) {
+        usage = value
+        prefs.usage = value
+    }
+
+    private fun today(): String = LocalDate.now().toString()
+
+    private fun describe(e: IOException): String {
+        if (e !is ApiException) return "네트워크 오류: ${e.message ?: e.javaClass.simpleName}"
+        val hint = when (e.code) {
+            401 -> "API 키가 올바른지 확인해 주세요."
+            402 -> "크레딧이 부족합니다. 충전하거나 설정에서 최대 토큰을 줄여 주세요."
+            403 -> "이 키의 권한 또는 한도를 확인해 주세요."
+            404 -> "모델 이름을 확인해 주세요."
+            429 -> "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."
+            else -> ""
+        }
+        return "오류 ${e.code}: ${e.message} $hint".trim()
+    }
+}

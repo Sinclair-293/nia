@@ -1,0 +1,135 @@
+package com.nia.studio
+
+import com.nia.studio.data.AppSettings
+import com.nia.studio.data.Backup
+import com.nia.studio.data.ChatMessage
+import com.nia.studio.data.ChatSession
+import com.nia.studio.data.MemoryItem
+import com.nia.studio.data.Personalization
+import com.nia.studio.data.PresetMode
+import com.nia.studio.data.Role
+import com.nia.studio.data.UsageRecord
+import com.nia.studio.logic.ArtifactPreview
+import com.nia.studio.logic.Budget
+import com.nia.studio.logic.PromptBuilder
+import com.nia.studio.logic.RefusalDetector
+import com.nia.studio.logic.Segment
+import com.nia.studio.logic.formatUsd
+import com.nia.studio.logic.parseMemoryCommand
+import com.nia.studio.logic.parseSegments
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LogicTest {
+    @Test
+    fun splitsCodeFromText() {
+        val parts = parseSegments("앞\n```C title=x\nint a;\n\nint b;\n```\n뒤")
+        assertEquals(
+            listOf(Segment.Text("앞"), Segment.Code("c", "int a;\n\nint b;", true), Segment.Text("뒤")),
+            parts,
+        )
+    }
+
+    @Test
+    fun handlesOpenNestedAndIndentedFences() {
+        assertEquals(listOf(Segment.Code("html", "<p>", false)), parseSegments("```html\n<p>"))
+        assertEquals(listOf(Segment.Code("md", "```c\nx\n```", true)), parseSegments("````md\n```c\nx\n```\n````"))
+        assertEquals(listOf(Segment.Code("py", "a\n  b", true)), parseSegments("   ```py\n   a\n     b\n   ```"))
+        assertEquals(listOf(Segment.Text("인라인 ```x``` 코드")), parseSegments("인라인 ```x``` 코드"))
+    }
+
+    @Test
+    fun detectsRefusalOnlyInShortReplies() {
+        assertTrue(RefusalDetector.isRefusal("I apologize, but I cannot help.", "stop"))
+        assertTrue(RefusalDetector.isRefusal("I’m sorry, but I can’t assist with that.", "stop"))
+        assertTrue(RefusalDetector.isRefusal("죄송하지만 해당 요청에는 응답할 수 없습니다.", "stop"))
+        assertTrue(RefusalDetector.isRefusal("", "content_filter"))
+        assertFalse(RefusalDetector.isRefusal("", "stop"))
+        assertFalse(RefusalDetector.isRefusal("힙은 동적 메모리 영역입니다.", "stop"))
+        assertFalse(RefusalDetector.isRefusal("도와드릴 수 없습니다" + "가".repeat(600), "stop"))
+    }
+
+    @Test
+    fun enforcesLimitsAndResetsDaily() {
+        val s = AppSettings(budgetLock = true, dailyLimit = 1.0, totalLimit = 5.0)
+        val used = Budget.add(UsageRecord("2026-01-01", 0.4, 3.0), "2026-01-01", 0.6)
+        assertEquals(1.0, Budget.reachedLimit(s, used, "2026-01-01")!!, 0.0)
+        assertNull(Budget.reachedLimit(s, used, "2026-01-02"))
+        assertNull(Budget.reachedLimit(s.copy(budgetLock = false), used, "2026-01-01"))
+        assertEquals(5.0, Budget.reachedLimit(s, UsageRecord("2026-01-01", 0.0, 5.0), "2026-01-02")!!, 0.0)
+        assertNull(Budget.reachedLimit(s.copy(totalLimit = 0.0), UsageRecord("x", 0.0, 9.0), "2026-01-02"))
+        assertEquals(3.6, Budget.rollover(used, "2026-01-02").total, 1e-9)
+    }
+
+    @Test
+    fun formatsUsd() {
+        assertEquals("$4.82", formatUsd(4.82))
+        assertEquals("$0.0012", formatUsd(0.0012))
+        assertEquals("$0.00", formatUsd(0.0))
+    }
+
+    @Test
+    fun parsesMemoryCommand() {
+        assertEquals("관심: Heap", parseMemoryCommand(" /기억해 관심: Heap "))
+        assertEquals("a\nb", parseMemoryCommand("/memory a\nb"))
+        assertEquals("", parseMemoryCommand("/memory"))
+        assertNull(parseMemoryCommand("/memoryx a"))
+        assertNull(parseMemoryCommand("기억해 a"))
+    }
+
+    @Test
+    fun mergesPromptInOrder() {
+        val s = AppSettings(strictMode = true, researchFraming = true)
+        val p = Personalization(
+            memories = listOf(MemoryItem(text = "MEM")),
+            preferences = "PREF",
+            formatChips = listOf("서론/인사말 생략"),
+            customFormat = "FMT",
+        )
+        val full = PromptBuilder.build(s, p)
+        val order = listOf(PresetMode.PWN.prompt, "MEM", "PREF", "본론으로", "FMT", PromptBuilder.STRICT_RULE)
+            .map { full.indexOf(it) }
+        assertTrue(order.all { it >= 0 })
+        assertEquals(order.sorted(), order)
+        assertTrue(full.contains(PromptBuilder.RESEARCH_RULE))
+        assertEquals(PresetMode.PWN.prompt, PromptBuilder.build(AppSettings(), p.copy(enabled = false)))
+        assertEquals("X", PromptBuilder.build(AppSettings(promptOverrides = mapOf("PWN" to "X")), Personalization()))
+    }
+
+    @Test
+    fun backupRoundTripAndUnsafeId() {
+        val session = ChatSession(
+            title = "제목", model = "m",
+            messages = listOf(ChatMessage(content = "a"), ChatMessage(role = Role.ASSISTANT, content = "b", cost = 0.1)),
+        )
+        val personal = Personalization(memories = listOf(MemoryItem(text = "기억")), preferences = "선호")
+        val json = Backup.exportJson(listOf(session), personal)
+        val data = Backup.importJson(json)
+        assertEquals(listOf(session), data.sessions)
+        assertEquals("기억", data.personalization!!.memories.single().text)
+
+        val evil = Backup.importJson(json.replace(session.id, "../../shared_prefs/x")).sessions.single()
+        assertNotEquals("../../shared_prefs/x", evil.id)
+        val partial = Backup.importJson("""{"format":"nia-studio-backup","sessions":[{"title":null,"messages":[{"content":null}]}]}""")
+        assertEquals("", partial.sessions.single().messages.single().content)
+        assertThrows(IllegalArgumentException::class.java) { Backup.importJson("not json") }
+        assertThrows(IllegalArgumentException::class.java) { Backup.importJson("""{"sessions":[]}""") }
+    }
+
+    @Test
+    fun buildsPreviewDocument() {
+        val html = "<!DOCTYPE html><html></html>"
+        assertEquals(html, ArtifactPreview.document("", html))
+        assertNull(ArtifactPreview.document("c", "int main(){}"))
+        assertTrue(ArtifactPreview.document("svg", "<svg/>")!!.contains("<body><svg/></body>"))
+        val js = ArtifactPreview.document("js", "const s = '</script>$1';")!!
+        assertTrue(js.contains("import * as THREE from 'three'"))
+        assertTrue(js.contains("'<\\/script>$1'"))
+        assertEquals(1, Regex("import \\* as THREE").findAll(ArtifactPreview.document("js", "import * as THREE from 'three'")!!).count())
+    }
+}

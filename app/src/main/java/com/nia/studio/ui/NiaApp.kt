@@ -1,0 +1,193 @@
+package com.nia.studio.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nia.studio.ChatViewModel
+import com.nia.studio.Screen
+import com.nia.studio.data.ChatSession
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.launch
+
+@Composable
+fun rememberCopy(): (String) -> Unit {
+    val context = LocalContext.current
+    return remember(context) {
+        { text ->
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("NIA Studio", text))
+            // Android 13부터는 시스템이 복사 알림을 직접 띄운다.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                Toast.makeText(context, "복사했습니다", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}
+
+@Composable
+fun NiaApp(vm: ChatViewModel) {
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val closeDrawer: () -> Unit = { scope.launch { drawer.close() } }
+
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            ModalDrawerSheet { HistoryDrawer(vm, closeDrawer) }
+        },
+    ) {
+        ChatScreen(vm, onMenu = { scope.launch { drawer.open() } })
+    }
+    BackHandler(enabled = drawer.isOpen, onBack = closeDrawer)
+
+    // 같은 창 위에 전체 화면으로 덮는다. Surface가 아래 화면으로 가는 터치를 막는다.
+    when (vm.screen) {
+        Screen.CHAT -> Unit
+        Screen.SETTINGS -> SettingsScreen(vm)
+        Screen.MEMORY -> MemoryScreen(vm)
+    }
+    vm.artifact?.let { ArtifactScreen(it, onClose = { vm.artifact = null }) }
+
+    vm.alert?.let { message ->
+        AlertDialog(
+            onDismissRequest = { vm.alert = null },
+            confirmButton = { TextButton({ vm.alert = null }) { Text("확인") } },
+            dismissButton = {
+                if (vm.screen != Screen.SETTINGS) {
+                    TextButton({
+                        vm.alert = null
+                        vm.screen = Screen.SETTINGS
+                    }) { Text("설정 열기") }
+                }
+            },
+            text = { Text(message) },
+        )
+    }
+}
+
+@Composable
+private fun HistoryDrawer(vm: ChatViewModel, close: () -> Unit) {
+    var deleting by remember { mutableStateOf<ChatSession?>(null) }
+    val exportJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
+        if (it != null) vm.exportBackup(it, markdown = false)
+    }
+    val exportMarkdown = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) {
+        if (it != null) vm.exportBackup(it, markdown = true)
+    }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        if (it != null) vm.importBackup(it)
+    }
+    val time = remember { SimpleDateFormat("M/d HH:mm", Locale.KOREA) }
+
+    Column(Modifier.padding(12.dp)) {
+        Button(
+            onClick = {
+                vm.newChat()
+                close()
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Default.Add, null)
+            Text("새 대화 시작", Modifier.padding(start = 6.dp))
+        }
+        LazyColumn(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            if (vm.sessions.isEmpty()) {
+                item { Text("저장된 대화가 없습니다.", Modifier.padding(12.dp), color = Palette.Muted) }
+            }
+            items(vm.sessions, key = { it.id }) { session ->
+                Surface(
+                    color = if (session.id == vm.current.id) Palette.UserBubble else Color.Transparent,
+                    shape = RoundedCornerShape(8.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            vm.openSession(session.id)
+                            close()
+                        }.padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                            Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                            Text(
+                                "${time.format(Date(session.updatedAt))} · ${session.model.substringAfter('/')}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 11.sp,
+                                color = Palette.Muted,
+                            )
+                        }
+                        IconButton({ deleting = session }) {
+                            Icon(Icons.Default.Delete, "대화 삭제", tint = Palette.Muted)
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalDivider()
+        Text("전체 백업 내보내기", Modifier.padding(top = 8.dp, start = 12.dp), fontSize = 12.sp, color = Palette.Muted)
+        Row {
+            TextButton({ exportJson.launch("nia-backup.json") }) { Text("JSON") }
+            TextButton({ exportMarkdown.launch("nia-backup.md") }) { Text("Markdown") }
+        }
+        // 파일 관리자마다 JSON의 MIME 타입을 다르게 보고하므로 모든 파일을 허용하고 내용으로 검증한다.
+        TextButton({ import.launch(arrayOf("*/*")) }) { Text("백업 불러오기 (JSON)") }
+    }
+
+    deleting?.let { session ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("대화를 삭제할까요?") },
+            text = { Text("\"${session.title}\" 대화가 영구 삭제됩니다.") },
+            confirmButton = {
+                TextButton({
+                    vm.deleteSession(session.id)
+                    deleting = null
+                }) { Text("삭제", color = Palette.Error) }
+            },
+            dismissButton = { TextButton({ deleting = null }) { Text("취소") } },
+        )
+    }
+}
