@@ -150,7 +150,7 @@ fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
                     } finally {
                         spinning = null
                     }
-                    Toast.makeText(context, "${picked.id}\n${priceLabel(picked)}", Toast.LENGTH_LONG).show()
+                    if (!vm.stealth) Toast.makeText(context, "${picked.id}\n${priceLabel(picked)}", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -225,7 +225,7 @@ fun ModelDropdown(
             onDismiss()
         }
         Row(Modifier.width(width).padding(start = 12.dp, end = 6.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            CompactTextField(query, { query = it }, "모델 검색 (${results.size}/${vm.catalog.size})", Modifier.weight(1f), singleLine = true, color = Palette.Control)
+            CompactTextField(query, { query = it }, "모델 검색 (${results.size}/${vm.catalog.size})", Modifier.weight(1f), singleLine = true, color = Palette.Button)
             IconButton({ vm.refreshModels(manual = true) }, Modifier.size(44.dp), enabled = !vm.loadingModels) {
                 Icon(Icons.Rounded.Refresh, "목록 새로고침", Modifier.size(18.dp))
             }

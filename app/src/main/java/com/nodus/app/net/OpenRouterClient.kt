@@ -73,6 +73,7 @@ object ChatRequest {
         maxTokens: Int?,
         includeSampling: Boolean = true,
         reasoning: ReasoningChoice = ReasoningChoice.Default,
+        vision: Boolean = true,
         readFile: (Attachment) -> ByteArray? = { null },
     ): JsonObject {
         val slugs = listOfNotNull(model, fallback).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -86,7 +87,7 @@ object ChatRequest {
             add("messages", JsonArray().apply {
                 add(message("system", systemPrompt))
                 history.filter { it.role != Role.NOTICE && (it.content.isNotBlank() || it.attachments.isNotEmpty()) }
-                    .forEach { add(message(it, readFile)) }
+                    .forEach { add(message(it, vision, readFile)) }
             })
             addProperty("stream", true)
             if (includeSampling) {
@@ -123,15 +124,25 @@ object ChatRequest {
     }
 
     /** 첨부가 있으면 content를 배열로 만든다. PDF는 file 항목, 나머지는 text 항목이다. */
-    private fun message(message: ChatMessage, readFile: (Attachment) -> ByteArray?): JsonObject {
+    private fun message(message: ChatMessage, vision: Boolean, readFile: (Attachment) -> ByteArray?): JsonObject {
         if (message.attachments.isEmpty()) return message(message.role, message.content)
         val parts = JsonArray()
         if (message.content.isNotBlank()) parts.add(textPart(message.content))
         for (file in message.attachments) {
+            if (file.isImage && !vision) {
+                parts.add(textPart("[이미지 ${file.name}: 이 모델은 이미지를 읽지 못해 제외함]"))
+                continue
+            }
             val bytes = readFile(file)
             parts.add(
                 when {
                     bytes == null -> textPart("[첨부 파일 ${file.name}: 이 기기에 파일이 없어 내용을 보내지 못함]")
+                    file.isImage -> JsonObject().apply {
+                        addProperty("type", "image_url")
+                        add("image_url", JsonObject().apply {
+                            addProperty("url", "data:${file.mime};base64," + Base64.getEncoder().encodeToString(bytes))
+                        })
+                    }
                     file.isPdf -> JsonObject().apply {
                         addProperty("type", "file")
                         add("file", JsonObject().apply {
@@ -341,6 +352,7 @@ fun parseModels(json: String): List<ModelInfo> {
             completionPrice = pricing?.dbl("completion")?.takeIf { it >= 0 },
             maxOutput = m.obj("top_provider")?.int("max_completion_tokens")?.takeIf { it > 0 },
             chat = chat,
+            vision = m.obj("architecture")?.arr("input_modalities")?.any { it.isJsonPrimitive && it.asString == "image" } ?: true,
             usage = if (chat) "" else endpoints.first().substringAfter("/v1/"),
             sampling = m.get("supported_parameters") == null ||
                 m.items("supported_parameters").any { it.isJsonPrimitive && it.asString == "temperature" },

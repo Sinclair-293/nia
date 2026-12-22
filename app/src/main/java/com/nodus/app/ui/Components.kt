@@ -77,9 +77,9 @@ fun SoftButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bool
         enabled,
         ControlShape,
         ButtonDefaults.buttonColors(
-            containerColor = Palette.Control,
+            containerColor = Palette.Button,
             contentColor = Palette.Text,
-            disabledContainerColor = Palette.Control,
+            disabledContainerColor = Palette.Button,
             disabledContentColor = Palette.Disabled,
         ),
         contentPadding = buttonPadding,
@@ -94,7 +94,7 @@ fun Choice(selected: Boolean, onClick: () -> Unit, label: String) =
             selected = selected,
             onClick = onClick,
             shape = ControlShape,
-            color = if (selected) Palette.Selected else Palette.Control,
+            color = if (selected) Palette.Selected else Palette.Button,
             contentColor = if (selected) Palette.Text else Palette.Muted,
         ) {
             Row(Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {

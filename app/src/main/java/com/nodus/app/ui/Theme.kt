@@ -30,10 +30,10 @@ object Palette {
     val Raised = Color(0xFF121212)
 
     /** 카드 위에 놓이는 버튼과 칩 */
-    val Control = Color(0xFF1A1A1A)
+    val Button = Color(0xFF1A1A1A)
 
-    /** 말풍선과 주요 버튼의 바탕. 어두워서 글자색으로는 쓰지 않는다. */
-    val Accent = Color(0xFF0B5D2A)
+    /** 말풍선과 주요 버튼의 바탕. 흰 글자가 읽히도록 마스 그린을 어둡게 한 색이고, 어두워서 글자색으로는 쓰지 않는다. */
+    val Accent = Color(0xFF007070)
     val OnAccent = Color.White
     val Border = Color.White.copy(alpha = 0.08f)
     val Text = Color(0xFFF0F1F2)
@@ -45,19 +45,25 @@ object Palette {
     /** 누를 수 없는 아이콘과 버튼 글자 */
     val Disabled = Color(0xFF757A80)
 
-    /** 링크, 제목, 글자 버튼. Accent를 검은 배경에서 읽히는 밝기로 올린 색 */
-    val Highlight = Color(0xFF1B8F47)
-    val Selected = Color(0xFF0A331A)
+    /** 링크, 제목, 글자 버튼. 마스 그린(Marrs Green) */
+    val Highlight = Color(0xFF008C8C)
+    val Selected = Color(0xFF083030)
     val Error = Color(0xFFED3232)
 
     /** 중단 버튼의 바탕 */
     val Danger = Color(0xFFB3151C)
 
-    val Keyword = Color(0xFFFF7B72)
-    val StringLiteral = Color(0xFFA5D6FF)
-    val Number = Color(0xFF79C0FF)
-    val Comment = Color(0xFFA3A8AE)
-    val Function = Color(0xFFD2A8FF)
+    /** 코드 강조. IBM Carbon Gray 100 테마(@carbon/themes 11)의 syntax 토큰 */
+    val Code = Color(0xFFE0E0E0)
+    val Keyword = Color(0xFF4589FF)
+    val Control = Color(0xFFBE95FF)
+    val Type = Color(0xFF3DDBD9)
+    val Function = Color(0xFFF1C21B)
+    val Variable = Color(0xFFA6C8FF)
+    val Attribute = Color(0xFF33B1FF)
+    val Literal = Color(0xFFF4F4F4)
+    val Number = Color(0xFF6FDC8C)
+    val Comment = Color(0xFF42BE65)
 }
 
 private val colors = darkColorScheme(
@@ -79,7 +85,7 @@ private val colors = darkColorScheme(
     surfaceContainerLow = Palette.Surface,
     surfaceContainer = Palette.Raised,
     surfaceContainerHigh = Palette.Raised,
-    surfaceContainerHighest = Palette.Control,
+    surfaceContainerHighest = Palette.Button,
     // 같은 색이라도 떠 있는 요소에 강조색을 섞어 밝게 만드는 Material 기본 동작을 막는다.
     surfaceTint = Palette.Background,
     outline = Palette.Border,

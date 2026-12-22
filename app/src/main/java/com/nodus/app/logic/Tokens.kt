@@ -134,3 +134,6 @@ fun calibrate(previous: Double?, counted: Int, actual: Int): Double? {
     val ratio = (actual.toDouble() / counted).coerceIn(0.3, 4.0)
     return if (previous == null) ratio else (previous + ratio) / 2
 }
+
+/** 이미지 입력 토큰의 어림값. Anthropic이 공개한 식(가로 x 세로 / 750)이며 모델마다 다르다. */
+fun imageTokens(width: Int, height: Int): Int = width * height / 750

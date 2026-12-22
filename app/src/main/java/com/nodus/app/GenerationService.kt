@@ -3,12 +3,36 @@ package com.nodus.app
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.util.Log
+
+/** 앱이 화면에 없을 때 답변이 끝났다고 알린다. 잠금 화면에 보일 수 있으므로 내용은 넣지 않는다. */
+object AnswerNotice {
+    private const val CHANNEL = "answers"
+    private const val ID = 2
+
+    fun show(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "답변 완료", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        manager.notify(
+            ID,
+            Notification.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("답변이 완료되었습니다")
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    fun clear(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(ID)
+}
 
 /**
  * 답변을 받는 동안만 켜 두는 포그라운드 서비스. 이것이 없으면 다른 앱으로 옮겼을 때 시스템이 프로세스를 얼려

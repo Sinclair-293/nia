@@ -5,9 +5,11 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -45,12 +47,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowUp
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.DropdownMenuItem
@@ -64,6 +72,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -71,7 +80,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -79,6 +90,8 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -88,12 +101,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
+import com.nodus.app.data.Attachment
 import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.Role
 import com.nodus.app.logic.Netcat
@@ -126,6 +138,9 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
     if (messages.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
             if (vm.settings.apiKey.isBlank()) ApiKeyForm(vm)
+            if (session.temporary) {
+                Text("임시 대화 · 저장되지 않으며 다른 대화로 이동하면 삭제됩니다.", fontSize = 13.sp, lineHeight = 20.sp, color = Palette.Muted)
+            }
         }
         return
     }
@@ -158,12 +173,12 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
         items(messages, key = { it.id }) { message ->
             val isLast = message.id == last.id
             when (message.role) {
-                Role.USER -> UserBubble(message, onBranch = if (vm.busy || vm.preparing) null else ({ vm.branchFrom(message) }))
+                Role.USER -> UserBubble(vm, message, onBranch = if (vm.busy || vm.preparing) null else ({ vm.branchFrom(message) }))
                 Role.ASSISTANT -> AssistantMessage(
+                    vm = vm,
                     message = message,
                     streaming = isLast && vm.streamingSessionId == session.id,
-                    onOpen = vm::openArtifact,
-                    onRetry = if (isLast && !vm.busy) vm::regenerate else null,
+                    isLast = isLast,
                 )
                 else -> if (message.content.startsWith(Netcat.PREFIX)) TerminalBox(message.content) else Notice(message)
             }
@@ -174,7 +189,7 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
 }
 
 @Composable
-private fun UserBubble(message: ChatMessage, onBranch: (() -> Unit)?) {
+private fun UserBubble(vm: ChatViewModel, message: ChatMessage, onBranch: (() -> Unit)?) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             Surface(
@@ -184,6 +199,9 @@ private fun UserBubble(message: ChatMessage, onBranch: (() -> Unit)?) {
                 shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 4.dp),
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    message.attachments.filter { it.isImage }.forEach {
+                        Thumbnail(vm, it, Modifier.padding(bottom = 6.dp).heightIn(max = 220.dp).clip(ControlShape))
+                    }
                     message.attachments.forEach { Text("${it.name} · ${formatSize(it.size)}", Modifier.padding(bottom = 4.dp), fontFamily = JetBrainsMono, fontSize = 11.sp) }
                     var showOriginal by remember { mutableStateOf(false) }
                     if (message.original.isNotEmpty()) {
@@ -213,6 +231,12 @@ private fun UserBubble(message: ChatMessage, onBranch: (() -> Unit)?) {
             }
         }
     }
+}
+
+@Composable
+private fun Thumbnail(vm: ChatViewModel, file: Attachment, modifier: Modifier) {
+    val image by produceState<ImageBitmap?>(null, file.id) { value = vm.thumbnail(file)?.asImageBitmap() }
+    image?.let { Image(it, file.name, modifier) }
 }
 
 /** /nc의 결과. 열이 맞도록 줄을 바꾸지 않고 가로로 스크롤한다. */
@@ -271,14 +295,8 @@ private fun Notice(message: ChatMessage) {
 }
 
 @Composable
-private fun AssistantMessage(
-    message: ChatMessage,
-    streaming: Boolean,
-    onOpen: (Segment.Code) -> Unit,
-    onRetry: (() -> Unit)?,
-) {
+private fun AssistantMessage(vm: ChatViewModel, message: ChatMessage, streaming: Boolean, isLast: Boolean) {
     val segments = remember(message.content) { parseSegments(message.content) }
-    val copy = rememberCopy()
     Surface(Modifier.fillMaxWidth(), color = Palette.Background, contentColor = Palette.Text) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val inset = Modifier.padding(horizontal = 16.dp)
@@ -287,7 +305,7 @@ private fun AssistantMessage(
             segments.forEach { segment ->
                 when (segment) {
                     is Segment.Text -> SelectionContainer(inset) { MarkdownText(segment.text) }
-                    is Segment.Code -> CodeCard(segment, onOpen)
+                    is Segment.Code -> CodeCard(segment, vm::openArtifact)
                 }
             }
             if (message.citations.isNotEmpty()) {
@@ -306,24 +324,83 @@ private fun AssistantMessage(
             if (streaming) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().height(1.dp), trackColor = Palette.Border)
             } else {
-                Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SmallIcon(Icons.Rounded.ContentCopy, "답변 복사") { copy(message.content) }
-                    if (onRetry != null) SmallIcon(Icons.Rounded.Refresh, "다시 생성", onClick = onRetry)
-                    telemetry(message)?.let {
-                        Text(
-                            it,
-                            Modifier.weight(1f),
-                            fontFamily = JetBrainsMono,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.End,
-                            color = Palette.Faint,
-                        )
-                    }
-                }
+                telemetry(message)?.let { Meta(it, inset) }
+                AnswerActions(vm, message, isLast && !vm.busy)
             }
         }
+    }
+}
+
+/** @param editable 마지막 답변이고 쉬는 중이라 다시 답하게 할 수 있는지 */
+@Composable
+private fun AnswerActions(vm: ChatViewModel, message: ChatMessage, editable: Boolean) {
+    val copy = rememberCopy()
+    val share = rememberShare()
+    val written = message.content.isNotBlank()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (written) {
+            SmallIcon(Icons.Rounded.ContentCopy, "답변 복사") { copy(message.content) }
+            SmallIcon(Icons.Rounded.Share, "답변 공유") { share(message.content) }
+            val speaking = vm.speakingId == message.id
+            SmallIcon(
+                if (speaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+                if (speaking) "읽기 중지" else "소리 내어 읽기",
+                if (speaking) Palette.Highlight else Palette.Muted,
+            ) { vm.toggleSpeaking(message) }
+        }
+        if (editable) {
+            SmallIcon(Icons.Rounded.Refresh, "다시 생성", onClick = vm::regenerate)
+            EscalateButton(vm)
+        }
+        Spacer(Modifier.weight(1f))
+        val pages = message.versions.size + 1
+        if (pages > 1) {
+            val at = message.versionIndex
+            SmallIcon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "이전 답변", enabled = at > 0 && !vm.busy) { vm.showVersion(message, at - 1) }
+            Meta("${at + 1}/$pages", strong = true)
+            SmallIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "다음 답변", enabled = at < pages - 1 && !vm.busy) {
+                vm.showVersion(message, at + 1)
+            }
+        }
+    }
+    if (editable && written && message.error != null) {
+        Box(Modifier.padding(horizontal = 6.dp)) { TextAction("이어서 생성", onClick = vm::continueAnswer) }
+    }
+}
+
+/** 상위 모델에 검토를 맡기거나, 이번 한 번만 쓸 모델을 고른다. */
+@Composable
+private fun EscalateButton(vm: ChatViewModel) {
+    var open by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
+    Box {
+        SmallIcon(Icons.Rounded.KeyboardDoubleArrowUp, "다른 모델로 검토") { open = true }
+        Menu(open, { open = false }) {
+            val target = vm.settings.escalationModel
+            if (target.isNotBlank()) {
+                DropdownMenuItem(
+                    {
+                        Column(Modifier.padding(vertical = 8.dp)) {
+                            Text("상위 모델로 검토", fontSize = 14.sp)
+                            Meta(target.substringAfter('/') + vm.escalationCost(target)?.let { " · 입력 약 ${formatUsd(it)}" }.orEmpty())
+                        }
+                    },
+                    {
+                        open = false
+                        vm.escalate(target)
+                    },
+                )
+            }
+            DropdownMenuItem(
+                { Text("모델 직접 선택", fontSize = 14.sp) },
+                {
+                    open = false
+                    choosing = true
+                },
+                Modifier.height(48.dp),
+            )
+        }
+        ModelDropdown(vm, choosing, "", { choosing = false }, vm::escalate)
     }
 }
 
@@ -448,12 +525,31 @@ private fun ScanButton(vm: ChatViewModel) {
     }
 }
 
+/** 휴대전화의 음성 인식 앱에 맡기므로 마이크 권한이 필요 없다. 음성이 처리되는 곳은 그 앱의 설정을 따른다. */
+@Composable
+private fun VoiceButton(vm: ChatViewModel) {
+    val fail = LocalFail.current
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+        if (heard.isNotBlank()) vm.input = if (vm.input.isBlank()) heard else vm.input.trimEnd() + " " + heard
+    }
+    SmallIcon(Icons.Rounded.Mic, "음성 입력", enabled = !vm.preparing && !vm.compressing) {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        try {
+            voice.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            fail("음성 인식 앱이 없습니다. Google 앱을 설치하거나 키보드의 마이크를 사용하세요.")
+        }
+    }
+}
+
 @Composable
 private fun Composer(vm: ChatViewModel) {
     val streaming = vm.busy
     // 여러 형식(.c, .py 등)의 MIME 타입이 기기마다 달라 모두 열어 두고 내용으로 판별한다.
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
-        if (it != null) vm.attach(it)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) {
+        vm.attach(it)
     }
     Column(
         Modifier.background(Palette.Background)
@@ -468,6 +564,7 @@ private fun Composer(vm: ChatViewModel) {
                 vm.pending.forEach { file ->
                     Surface(color = Palette.Raised, shape = ControlShape) {
                         Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (file.isImage) Thumbnail(vm, file, Modifier.padding(end = 8.dp).size(28.dp).clip(RoundedCornerShape(4.dp)))
                             Text(file.name, fontSize = 13.sp, maxLines = 1)
                             Meta(formatSize(file.size), Modifier.padding(start = 8.dp))
                             SmallIcon(Icons.Rounded.Close, "${file.name} 첨부 삭제") { vm.detach(file) }
@@ -477,6 +574,9 @@ private fun Composer(vm: ChatViewModel) {
                 if (vm.attaching) Text("파일 읽는 중", fontSize = 12.sp, color = Palette.Muted)
                 if (vm.scanning) Text("사진에서 글자 읽는 중", fontSize = 12.sp, color = Palette.Muted)
             }
+        }
+        if (vm.pending.any { it.isImage } && vm.primaryInfo?.vision == false) {
+            ErrorText("현재 모델은 이미지를 읽지 못합니다. 다른 모델을 선택하세요.", Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         }
         if (LocalLayout.current == Layout.PHONE) Estimate(vm, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp))
         Row(
@@ -489,7 +589,7 @@ private fun Composer(vm: ChatViewModel) {
                 { vm.input = it },
                 "enter",
                 readOnly = vm.compressing || vm.scanning, // 압축 중에 고친 글이 전송 후 사라지지 않게 한다.
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).onPreviewKeyEvent {
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "메시지" }.onPreviewKeyEvent {
                     // 태블릿 키보드: Ctrl+Enter로 보낸다.
                     val hit = it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.Enter
                     if (hit) vm.send()
@@ -506,6 +606,7 @@ private fun Composer(vm: ChatViewModel) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             SmallIcon(Icons.Rounded.AttachFile, "파일 첨부", enabled = !vm.preparing) { picker.launch("*/*") }
             ScanButton(vm)
+            VoiceButton(vm)
             val web = vm.settings.webSearch
             SmallIcon(Icons.Rounded.TravelExplore, if (web) "웹 검색 켜짐" else "웹 검색 꺼짐", if (web) Palette.Highlight else Palette.Muted) {
                 vm.updateSettings { it.copy(webSearch = !it.webSearch) }

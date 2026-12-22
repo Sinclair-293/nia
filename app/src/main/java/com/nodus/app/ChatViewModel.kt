@@ -29,6 +29,7 @@ import com.nodus.app.data.Personalization
 import com.nodus.app.data.PrefsStore
 import com.nodus.app.data.Role
 import com.nodus.app.data.SessionStore
+import com.nodus.app.data.Speaker
 import com.nodus.app.data.TextScanner
 import com.nodus.app.data.TokenCalibration
 import com.nodus.app.data.UsageRecord
@@ -36,6 +37,7 @@ import com.nodus.app.logic.Bpe
 import com.nodus.app.logic.Budget
 import com.nodus.app.logic.Compression
 import com.nodus.app.logic.ErrorAnalysis
+import com.nodus.app.logic.FollowUp
 import com.nodus.app.logic.MESSAGE_OVERHEAD
 import com.nodus.app.logic.NcCommand
 import com.nodus.app.logic.Netcat
@@ -59,6 +61,9 @@ import com.nodus.app.logic.languageOf
 import com.nodus.app.logic.makeTitle
 import com.nodus.app.logic.parseMemoryCommand
 import com.nodus.app.logic.reasoningFor
+import com.nodus.app.logic.rate
+import com.nodus.app.logic.sameModel
+import com.nodus.app.logic.speakable
 import com.nodus.app.logic.runLocalCommand
 import com.nodus.app.net.ApiException
 import com.nodus.app.net.Balance
@@ -100,6 +105,10 @@ private const val MAX_REQUEST_ATTACHMENT_BYTES = 20L * 1024 * 1024
 private const val BALANCE_LAG_MS = 60_000L
 
 private const val BRANCH_SUFFIX = " (분기)"
+
+private fun total(a: Double?, b: Double?): Double? = if (a == null) b else a + (b ?: 0.0)
+
+private fun sum(a: Int?, b: Int?): Int? = if (a == null) b else a + (b ?: 0)
 
 private fun messageTokens(message: ChatMessage): Int =
     if (message.role == Role.NOTICE) 0 else MESSAGE_OVERHEAD + estimateTokens(message.content) + message.attachments.sumOf { it.tokens }
@@ -157,6 +166,21 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // 위장 화면 위에는 알림도 띄우지 않는다.
     val github = GitHubState(viewModelScope, { settings }, ::toast)
     var input by mutableStateOf("")
+
+    /** 화면에 보이는지. 보이지 않을 때 답변이 끝나면 알린다. */
+    var visible = true
+
+    /** 소리 내어 읽고 있는 답변. */
+    var speakingId by mutableStateOf<String?>(null)
+        private set
+    private val speaker = Speaker(
+        app,
+        onDone = { viewModelScope.launch { speakingId = null } },
+        onFail = {
+            speakingId = null
+            alert = Alert("음성을 재생할 수 없습니다. 휴대전화 설정에서 텍스트 음성 변환(TTS) 엔진을 확인하세요.")
+        },
+    )
 
     /** 위장 화면이 켜져 있는지. 켜져 있어도 생성과 저장은 계속된다. */
     var stealth by mutableStateOf(false)
@@ -246,6 +270,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         refreshModels()
+        viewModelScope.launch { snapshotFlow { stealth }.collect { if (it) stopSpeaking() } }
         viewModelScope.launch { snapshotFlow { busy }.collect { GenerationService.setActive(app, it) } }
         viewModelScope.launch {
             while (true) {
@@ -256,7 +281,31 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    override fun onCleared() = GenerationService.setActive(getApplication(), false)
+    override fun onCleared() {
+        speaker.shutdown()
+        GenerationService.setActive(getApplication(), false)
+    }
+
+    /** 다른 앱에서 공유한 글과 파일을 입력창에 넣는다. 자동으로 보내지는 않는다. */
+    fun receiveShared(text: String, uris: List<Uri>) {
+        stealth = false
+        screen = Screen.CHAT
+        if (text.isNotBlank()) input = if (input.isBlank()) text else input.trimEnd() + "\n\n" + text
+        if (attaching && uris.isNotEmpty()) alert = Alert("다른 파일을 읽는 중입니다. 잠시 후 다시 공유하세요.") else attach(uris)
+    }
+
+    // ---- 소리 내어 읽기 ----
+
+    fun toggleSpeaking(message: ChatMessage) {
+        if (speakingId == message.id) return stopSpeaking()
+        speakingId = message.id
+        speaker.speak(speakable(message.content))
+    }
+
+    private fun stopSpeaking() {
+        speakingId = null
+        speaker.stop()
+    }
 
     /** 충전하고 돌아왔을 때 잔액이 바로 바뀌게 하고, 오프라인이었거나 오래된 모델 목록을 다시 받는다. */
     fun onResume() {
@@ -287,10 +336,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         draftsLoaded = true
     }
 
-    /** 생성을 마친 답변에는 토큰 수나 비용, 오류 중 하나가 반드시 있다. */
+    /** 생성을 마친 답변에는 토큰 수나 오류가 있다. 내용 없이 거절된 답변만 비용밖에 없을 수 있다. */
     private fun markInterrupted(session: ChatSession) = session.copy(
         messages = session.messages.map {
-            val cut = it.role == Role.ASSISTANT && it.error == null && it.outputTokens == null && it.cost == null
+            val cut = it.role == Role.ASSISTANT && it.error == null && it.outputTokens == null &&
+                (it.cost == null || it.content.isNotBlank())
             when {
                 cut -> it.copy(error = "앱이 종료되어 답변이 중단되었습니다.")
                 it.role == Role.NOTICE && it.content.startsWith(Netcat.PREFIX) && it.content.endsWith(Netcat.RUNNING) ->
@@ -348,13 +398,45 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- 세션 ----
 
-    fun newChat() {
-        draft = ChatSession()
+    fun newChat(temporary: Boolean = false) {
+        dropTemporary()
+        draft = ChatSession(temporary = temporary)
         currentId = draft.id
         screen = Screen.CHAT
     }
 
+    /** 임시 대화는 저장한 적이 없으므로 벗어나는 순간 첨부 파일과 함께 없앤다. */
+    private fun dropTemporary() {
+        val session = current
+        if (!session.temporary) return
+        if (streamingSessionId == session.id || ncSessionId == session.id) job?.cancel()
+        sessions = sessions.filterNot { it.id == session.id }
+        draft = ChatSession()
+        currentId = draft.id
+        deleteUnused(session.messages.flatMap { it.attachments })
+    }
+
+    fun renameSession(id: String, title: String) {
+        val name = title.trim().ifEmpty { return }
+        updateSession(id) { it.copy(title = name) }
+        persist(id)
+    }
+
+    fun togglePin(id: String) {
+        updateSession(id) { it.copy(pinned = !it.pinned) }
+        persist(id)
+    }
+
+    /** 답변의 [index]번째 버전을 보여 준다. 이어지는 질문에는 보이는 버전이 전송된다. */
+    fun showVersion(message: ChatMessage, index: Int) {
+        if (busy || index !in message.pages.indices) return
+        val id = current.id
+        updateSession(id) { s -> s.copy(messages = s.messages.map { if (it.id == message.id) it.showing(index) else it }) }
+        persist(id)
+    }
+
     fun openSession(id: String) {
+        if (id != currentId) dropTemporary()
         currentId = id
         screen = Screen.CHAT
     }
@@ -388,7 +470,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (index < 0) return
         val kept = session.messages.take(index)
         val stored = sessions.any { it.id == session.id }
-        val answered = session.messages.drop(index + 1).any { it.content.isNotBlank() }
+        // 임시 대화는 원래 대화를 남겨 둘 곳이 없으므로 항상 그 자리에서 잘라 낸다.
+        val answered = !session.temporary && session.messages.drop(index + 1).any { it.content.isNotBlank() }
         val text = message.original.ifEmpty { message.content }
 
         // 연달아 되돌아갈 때는 앞서 불러온 글을 바꾸고, 직접 쓰던 글은 뒤에 남긴다.
@@ -405,7 +488,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 sessions = sessions.filterNot { it.id == session.id }
                 store.delete(session.id)
             }
-            draft = ChatSession(title = session.title.removeSuffix(BRANCH_SUFFIX) + BRANCH_SUFFIX, messages = kept)
+            draft = ChatSession(
+                title = session.title.removeSuffix(BRANCH_SUFFIX) + BRANCH_SUFFIX,
+                messages = kept,
+                temporary = session.temporary,
+            )
             currentId = draft.id
         } else if (stored) {
             updateSession(session.id) { it.copy(messages = kept, updatedAt = System.currentTimeMillis()) }
@@ -580,7 +667,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             val original = if (result.text == text) "" else text
             if (submit(result.text, pending, original, result.notice)) {
-                input = ""
+                input = input.trim().removePrefix(text).trim() // 압축하는 사이 다른 앱에서 공유한 글은 남긴다.
                 pending = emptyList()
                 saveDrafts()
             }
@@ -737,18 +824,51 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (submit(ErrorAnalysis.fromCode(state.language, state.code, log), emptyList())) closeArtifact()
     }
 
-    /** 마지막 사용자 메시지 이후를 지우고 다시 생성한다. */
+    /** 같은 질문에 다시 답하게 한다. 이전 답변은 버전으로 남는다. */
     fun regenerate() {
-        if (busy) return
         val session = current
         val lastUser = session.messages.indexOfLast { it.role == Role.USER }
-        if (lastUser < 0) return
-        val kept = session.messages.take(lastUser + 1)
-        val models = route(settings)
-        val plan = preflight(kept, models) ?: return
+        if (busy || lastUser < 0) return
+        val answers = session.messages.drop(lastUser + 1).filter { it.role == Role.ASSISTANT }
+        answerAgain(session.messages.take(lastUser + 1), answers.lastOrNull(), route(settings))
+    }
+
+    /** 마지막 답변의 검토를 [model]에 맡긴다. 질문과 이전 답변을 함께 보내고, 새 답변은 같은 자리의 다음 버전이 된다. */
+    fun escalate(model: String) {
+        val answer = current.messages.lastOrNull()?.takeIf { it.role == Role.ASSISTANT } ?: return
+        if (busy) return
+        val review = if (answer.content.isBlank()) emptyList() else {
+            listOf(answer, ChatMessage(role = Role.USER, content = FollowUp.ESCALATE))
+        }
+        // 더 약할 수 있는 예비 모델로 넘어가지 않도록 고른 모델 하나에만 보낸다.
+        answerAgain(current.messages.dropLast(1), answer, listOf(model.trim()), review)
+    }
+
+    /** 상위 모델에 검토를 맡길 때의 대략적인 입력 비용 */
+    fun escalationCost(model: String): Double? = catalog.find(model)?.rate(requestTokens)?.let { it.first * requestTokens }
+
+    private fun answerAgain(kept: List<ChatMessage>, old: ChatMessage?, models: List<String>, extra: List<ChatMessage> = emptyList()) {
+        val session = current
+        val plan = preflight(kept + extra, models) ?: return
         // 아직 목록에 없는 새 갈래에서도 다시 생성할 수 있다.
         sessions = listOf(session.copy(messages = kept)) + sessions.filterNot { it.id == session.id }
-        generate(session.id, models, plan)
+        // 내용 없이 오류로 끝난 답변은 남겨 둘 이유가 없다.
+        generate(session.id, models, plan, Turn(old?.pages.orEmpty().filter { it.content.isNotBlank() }, extra))
+    }
+
+    /** 길이 제한이나 중단, 연결 끊김으로 잘린 답변을 이어서 받는다. */
+    fun continueAnswer() {
+        val session = current
+        val cut = session.messages.lastOrNull()?.takeIf { it.role == Role.ASSISTANT && it.error != null && it.content.isNotBlank() } ?: return
+        if (busy) return
+        val primary = settings.primaryModel.trim()
+        // 응답에 적힌 이름은 주소로 쓸 수 없는 별칭일 수 있어 목록에서 찾는다.
+        val model = if (sameModel(cut.model, primary)) primary else {
+            catalog.find(cut.model)?.id ?: catalog.firstOrNull { it.chat && sameModel(cut.model, it.id) }?.id ?: primary
+        }
+        val extra = listOf(ChatMessage(role = Role.USER, content = FollowUp.CONTINUE))
+        val plan = preflight(session.messages + extra, listOf(model)) ?: return
+        generate(session.id, listOf(model), plan, Turn(extra = extra, base = cut))
     }
 
     fun stop() {
@@ -763,6 +883,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (models.first().isBlank()) {
             alert = Alert("모델을 먼저 선택하세요.", AlertAction.SETTINGS)
+            return null
+        }
+        // 지난 질문의 이미지는 빼고 보낼 수 있지만, 지금 묻는 이미지가 빠지면 답이 틀린다.
+        val question = history.lastOrNull { it.role == Role.USER && it.content != FollowUp.ESCALATE && it.content != FollowUp.CONTINUE }
+        if (question != null && question.attachments.any { it.isImage } && !readsImages(models.first())) {
+            alert = Alert("${models.first()} 모델은 이미지를 읽지 못합니다. 이미지를 지원하는 모델을 선택하세요.")
             return null
         }
         Budget.reachedLimit(settings, usage, today())?.let {
@@ -797,6 +923,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
         return null
     }
+
+    private fun readsImages(model: String): Boolean = catalog.find(model)?.vision ?: true
 
     /** 주력 모델과, 자동 전환이 켜져 있고 실제로 존재하는 예비 모델. */
     private fun route(config: AppSettings): List<String> {
@@ -862,11 +990,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         else it.copy(primaryModel = id, recentModels = recent)
     }
 
-    fun attach(uri: Uri) {
+    suspend fun thumbnail(attachment: Attachment) = files.thumbnail(attachment)
+
+    fun attach(uris: List<Uri>) {
+        if (uris.isEmpty() || attaching) return
         attaching = true
         viewModelScope.launch {
             try {
-                pending = pending + files.import(uri)
+                uris.forEach { pending = pending + files.import(it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -882,7 +1013,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         deleteUnused(listOf(attachment))
     }
 
-    private fun generate(sessionId: String, models: List<String>, plan: SpendPlanner.Plan.Send) {
+    /**
+     * 요청 하나의 종류.
+     * @property previous 새 답변과 함께 버전으로 묶을 이전 답변들
+     * @property extra 요청에만 넣고 대화에는 남기지 않는 메시지
+     * @property base 이어서 쓸 답변. 있으면 새 메시지를 만들지 않고 이 메시지의 뒤에 붙인다.
+     */
+    private class Turn(
+        val previous: List<ChatMessage> = emptyList(),
+        val extra: List<ChatMessage> = emptyList(),
+        val base: ChatMessage? = null,
+    )
+
+    private fun generate(sessionId: String, models: List<String>, plan: SpendPlanner.Plan.Send, turn: Turn = Turn()) {
         val config = settings
         val primary = models.first()
         val fallback = models.getOrNull(1)
@@ -890,9 +1033,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         updateSession(sessionId) { it.copy(model = primary) }
         job = viewModelScope.launch {
             try {
-                val first = attempt(config, sessionId, primary, fallback, plan)
+                val first = attempt(config, sessionId, primary, fallback, plan, turn)
                 // models 라우팅으로 이미 예비 모델이 답했다면 다시 시도할 이유가 없다.
-                val servedByFallback = fallback != null && first.model.startsWith(fallback.substringBefore(':'))
+                val servedByFallback = fallback != null && sameModel(first.model, fallback)
                 if (fallback != null && first.refused && !servedByFallback) {
                     replaceMessage(sessionId, first.messageId) {
                         ChatMessage(
@@ -903,8 +1046,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     // 첫 응답의 비용이 반영된 잔액과 한도로 다시 검사한다.
                     val history = sessions.firstOrNull { it.id == sessionId }?.messages.orEmpty()
-                    preflight(history, listOf(fallback))?.let { attempt(config, sessionId, fallback, null, it) }
+                    val next = preflight(history + turn.extra, listOf(fallback))
+                    if (next != null) {
+                        attempt(config, sessionId, fallback, null, next, turn)
+                    } else if (turn.previous.isNotEmpty()) {
+                        append(sessionId, ChatMessage.of(turn.previous, turn.previous.lastIndex))
+                    }
                 }
+                if (config.notifyDone && !visible && !stealth) AnswerNotice.show(getApplication())
             } finally {
                 streamingSessionId = null
                 persist(sessionId)
@@ -922,12 +1071,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         model: String,
         fallback: String?,
         plan: SpendPlanner.Plan.Send,
+        turn: Turn,
     ): Outcome {
         val apiKey = config.apiKey.trim()
-        val history = sessions.firstOrNull { it.id == sessionId }?.messages.orEmpty()
+        val base = turn.base
+        val history = sessions.firstOrNull { it.id == sessionId }?.messages.orEmpty() + turn.extra
         val system = PromptBuilder.build(config, personalization)
-        val message = ChatMessage(role = Role.ASSISTANT, model = model)
-        append(sessionId, message)
+        val message = base ?: ChatMessage(
+            role = Role.ASSISTANT,
+            model = model,
+            versions = turn.previous,
+            versionIndex = turn.previous.size,
+        ).also { append(sessionId, it) }
 
         val text = StringBuilder()
         val reasoning = StringBuilder()
@@ -952,24 +1107,31 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             fun estimated() = (estimateTokens(text.toString()) + estimateTokens(reasoning.toString())).takeIf { n -> n > 0 }
             // 추론은 요약만 오거나 아예 오지 않기도 해서, 추론 토큰 수를 알면 본문이 온 시간만 잰다.
             val startedAt = if (reasoningTokens > 0) firstTextAt else firstDeltaAt
+            val seconds = ((lastDeltaAt - startedAt) / 1e9).takeIf { startedAt != 0L }
+            // 이어 쓴 답변의 토큰, 시간, 비용은 앞부분과 합친다.
             it.copy(
-                outputTokens = if (ended) outputTokens ?: estimated() else null,
-                promptTokens = promptTokens,
-                hiddenTokens = reasoningTokens,
-                outputEstimated = ended && outputTokens == null,
-                seconds = ((lastDeltaAt - startedAt) / 1e9).takeIf { ended && startedAt != 0L },
-                content = text.toString(),
-                reasoning = reasoning.toString(),
-                citations = citations.values.toList(),
+                outputTokens = if (ended) sum(base?.outputTokens, outputTokens ?: estimated()) else null,
+                promptTokens = sum(base?.promptTokens, promptTokens),
+                hiddenTokens = (base?.hiddenTokens ?: 0) + reasoningTokens,
+                outputEstimated = ended && (outputTokens == null || base?.outputEstimated == true),
+                seconds = if (ended) listOfNotNull(base?.seconds, seconds).takeIf { all -> all.isNotEmpty() }?.sum() else null,
+                content = if (base == null) text.toString() else FollowUp.join(base.content, text.toString()),
+                reasoning = listOfNotNull(base?.reasoning, reasoning.toString()).filter { r -> r.isNotEmpty() }.joinToString("\n\n"),
+                citations = (base?.citations.orEmpty() + citations.values).distinctBy { c -> c.url },
                 model = served,
-                cost = cost,
+                cost = if (ended) total(it.cost, cost) else it.cost,
                 error = error,
             )
         }
 
         suspend fun collect(includeSampling: Boolean, reasoningChoice: ReasoningChoice) {
             val body = withContext(Dispatchers.IO) {
-                ChatRequest.build(config, model, fallback, system, history, plan.maxTokens, includeSampling, reasoningChoice, files::read)
+                val images = history.any { m -> m.attachments.any { it.isImage } }
+                // 서버가 이미지를 못 읽는 예비 모델로 넘기면 오류가 나므로 그런 모델은 목록에서 뺀다.
+                val routed = fallback?.takeIf { !images || readsImages(it) }
+                ChatRequest.build(
+                    config, model, routed, system, history, plan.maxTokens, includeSampling, reasoningChoice, readsImages(model), files::read,
+                )
             }
             client.stream(apiKey, body).collect { event ->
                 if (event is StreamEvent.Text || event is StreamEvent.Reasoning) {
@@ -1047,7 +1209,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             flush()
             recordCost(apiKey, sessionId, message.id, generationId, cost)
             // 검색 결과와 PDF는 앱이 셀 수 없으므로 그런 요청으로는 보정하지 않는다.
-            val countable = !config.webSearch && history.none { m -> m.attachments.any { it.isPdf } }
+            val countable = !config.webSearch && history.none { m -> m.attachments.any { it.isPdf || it.isImage } }
             val actual = promptTokens
             if (actual != null && countable && sameModel(served, model)) learn(model, system, history, actual)
         }
@@ -1067,10 +1229,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 서버는 별칭 대신 날짜가 붙은 이름(gpt-4o-2024-08-06)을 돌려주기도 한다. */
-    private fun sameModel(served: String, asked: String): Boolean =
-        Regex(Regex.escape(modelKey(asked)) + """(-\d{4,}.*)?""").matches(modelKey(served))
-
     private fun modelKey(slug: String) = slug.trim().substringBefore(':')
 
     private fun calibrated(model: String, counted: Int): Int =
@@ -1085,8 +1243,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 charge(late)
                 if (sessionId == null || messageId == null) return@launch
                 // 그사이 이 답변을 포함한 갈래가 생겼을 수 있다.
-                (sessions + draft).filter { s -> s.messages.any { it.id == messageId } }.forEach { s ->
-                    replaceMessage(s.id, messageId) { it.copy(cost = late) }
+                (sessions + draft).filter { s -> s.messages.any { it.has(messageId) } }.forEach { s ->
+                    replaceMessage(s.id, messageId) { it.copy(cost = total(it.cost, late)) }
                     persist(s.id)
                 }
             }
@@ -1103,7 +1261,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // ---- 백업 ----
 
     fun exportBackup(uri: Uri, markdown: Boolean) {
-        val snapshot = sessions
+        val snapshot = sessions.filterNot { it.temporary }
         val personal = personalization
         viewModelScope.launch {
             alert = try {
@@ -1182,13 +1340,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun replaceMessage(sessionId: String, messageId: String, change: (ChatMessage) -> ChatMessage) =
         updateSession(sessionId) { session ->
             session.copy(
-                messages = session.messages.map { if (it.id == messageId) change(it) else it },
+                messages = session.messages.map { it.update(messageId, change) },
                 updatedAt = System.currentTimeMillis(),
             )
         }
 
     private fun persist(id: String) {
-        sessions.firstOrNull { it.id == id }?.let(store::save)
+        sessions.firstOrNull { it.id == id && !it.temporary }?.let(store::save)
     }
 
     private fun setUsageRecord(value: UsageRecord) {
@@ -1210,6 +1368,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             429 -> "요청 한도를 초과했습니다. 잠시 후 다시 시도하세요."
             else -> ""
         }
-        return "오류 ${e.code}: ${e.message} $hint".trim()
+        val code = if (e.code > 0) " ${e.code}" else ""
+        return "오류$code: ${e.message} $hint".trim()
     }
 }

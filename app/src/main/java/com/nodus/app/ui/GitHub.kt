@@ -209,7 +209,7 @@ private fun DialogField(label: String, value: String, onChange: (String) -> Unit
             singleLine = singleLine,
             readOnly = readOnly,
             mono = true,
-            color = Palette.Control,
+            color = Palette.Button,
         )
     }
 }

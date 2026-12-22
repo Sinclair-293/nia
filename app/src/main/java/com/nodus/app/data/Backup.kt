@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.nodus.app.net.dbl
+import com.nodus.app.net.int
 import com.nodus.app.net.items
 import com.nodus.app.net.obj
 import com.nodus.app.net.str
@@ -81,10 +82,16 @@ object Backup {
             // 메시지 ID는 LazyColumn의 key이므로 한 세션 안에서 중복되면 안 된다.
             messages = o.items("messages").filter { it.isJsonObject }
                 .map { decodeMessage(it.asJsonObject) }.distinctBy { it.id },
+            pinned = o.str("pinned") == "true",
         )
     }
 
-    private fun decodeMessage(o: JsonObject) = ChatMessage(
+    private fun decodeMessage(o: JsonObject): ChatMessage {
+        val versions = o.items("versions").filter { it.isJsonObject }.map { decodeVersion(it.asJsonObject) }
+        return decodeVersion(o).copy(versions = versions, versionIndex = (o.int("versionIndex") ?: 0).coerceIn(0, versions.size))
+    }
+
+    private fun decodeVersion(o: JsonObject) = ChatMessage(
         id = o.str("id") ?: UUID.randomUUID().toString(),
         role = o.str("role")?.takeIf { it == Role.USER || it == Role.ASSISTANT } ?: Role.NOTICE,
         content = o.str("content").orEmpty(),
@@ -112,6 +119,7 @@ object Backup {
                 tokens = a.dbl("tokens")?.toInt() ?: 0,
                 repoPath = a.str("repoPath").orEmpty(),
                 repoSha = a.str("repoSha").orEmpty(),
+                mime = a.str("mime").orEmpty(),
             )
         },
         error = o.str("error"),

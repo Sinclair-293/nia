@@ -18,17 +18,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +48,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -56,15 +61,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.nodus.app.Alert
 import com.nodus.app.AlertAction
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
+import com.nodus.app.data.Backup
 import com.nodus.app.data.ChatSession
+import com.nodus.app.logic.searchSessions
+import com.nodus.app.logic.searchSnippet
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun rememberCopy(): (String) -> Unit {
@@ -78,6 +89,24 @@ fun rememberCopy(): (String) -> Unit {
                 clipboard.setPrimaryClip(ClipData.newPlainText("Nodus", text))
             } catch (_: RuntimeException) {
                 fail("내용이 너무 길어 복사할 수 없습니다. 파일로 저장하세요.")
+            }
+        }
+    }
+}
+
+/** 시스템 공유 창으로 글을 내보낸다. */
+@Composable
+fun rememberShare(): (String) -> Unit {
+    val context = LocalContext.current
+    val fail = LocalFail.current
+    return remember(context, fail) {
+        { text ->
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+            // 복사와 마찬가지로 너무 긴 글은 프로세스 간 전송 한도에 걸린다.
+            try {
+                context.startActivity(Intent.createChooser(send, null))
+            } catch (_: RuntimeException) {
+                fail("내용이 너무 길어 공유할 수 없습니다. 파일로 저장하세요.")
             }
         }
     }
@@ -196,6 +225,15 @@ private fun NodusScreens(vm: ChatViewModel) {
 @Composable
 private fun HistoryDrawer(vm: ChatViewModel, close: () -> Unit) {
     var deleting by remember { mutableStateOf<ChatSession?>(null) }
+    var renaming by remember { mutableStateOf<ChatSession?>(null) }
+    var query by remember { mutableStateOf("") }
+    val share = rememberShare()
+    // 답변을 받는 동안 목록이 계속 바뀌므로 본문 검색은 다른 스레드에서 한다.
+    val found by produceState(vm.sessions, vm.sessions, query) {
+        val all = vm.sessions
+        val matched = if (query.isBlank()) all else withContext(Dispatchers.Default) { searchSessions(all, query) }
+        value = matched.sortedByDescending { it.pinned }
+    }
     val exportJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
         if (it != null) vm.exportBackup(it, markdown = false)
     }
@@ -208,21 +246,28 @@ private fun HistoryDrawer(vm: ChatViewModel, close: () -> Unit) {
     val time = remember { SimpleDateFormat("M/d HH:mm", Locale.KOREA) }
 
     Column(Modifier.padding(horizontal = 14.dp, vertical = 16.dp)) {
-        PrimaryButton(
-            onClick = {
-                vm.newChat()
-                close()
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Rounded.Add, null, Modifier.size(20.dp))
-            Text("새 대화", Modifier.padding(start = 8.dp))
-        }
-        LazyColumn(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (vm.sessions.isEmpty()) {
-                item { Text("저장된 대화 없음", Modifier.padding(12.dp), color = Palette.Muted) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PrimaryButton(
+                onClick = {
+                    vm.newChat()
+                    close()
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Rounded.Add, null, Modifier.size(20.dp))
+                Text("새 대화", Modifier.padding(start = 8.dp))
             }
-            items(vm.sessions, key = { it.id }) { session ->
+            SoftButton({
+                vm.newChat(temporary = true)
+                close()
+            }) { Text("임시 대화") }
+        }
+        CompactTextField(query, { query = it }, "대화 검색", Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true)
+        LazyColumn(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (found.isEmpty()) {
+                item { Text(if (query.isBlank()) "저장된 대화 없음" else "검색 결과 없음", Modifier.padding(12.dp), color = Palette.Muted) }
+            }
+            items(found, key = { it.id }) { session ->
                 Surface(
                     color = if (session.id == vm.current.id) Palette.Selected else Color.Transparent,
                     shape = ControlShape,
@@ -235,14 +280,35 @@ private fun HistoryDrawer(vm: ChatViewModel, close: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            val snippet = remember(session.id, query) { if (query.isBlank()) null else searchSnippet(session, query) }
                             Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            snippet?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, color = Palette.Muted) }
                             Meta(
-                                "${time.format(Date(session.updatedAt))} · ${session.model.substringAfter('/')}",
+                                (if (session.temporary) "임시 · " else "") + "${time.format(Date(session.updatedAt))} · ${session.model.substringAfter('/')}",
                                 strong = session.id == vm.current.id,
                             )
                         }
-                        IconButton({ deleting = session }) {
-                            Icon(Icons.Rounded.Delete, "대화 삭제", Modifier.size(20.dp), tint = Palette.Faint)
+                        if (session.pinned) Icon(Icons.Rounded.PushPin, "고정됨", Modifier.size(14.dp), tint = Palette.Highlight)
+                        Box {
+                            var open by remember { mutableStateOf(false) }
+                            IconButton({ open = true }) {
+                                Icon(Icons.Rounded.MoreVert, "대화 메뉴", Modifier.size(20.dp), tint = Palette.Faint)
+                            }
+                            Menu(open, { open = false }) {
+                                @Composable
+                                fun entry(label: String, color: Color = Palette.Text, action: () -> Unit) = DropdownMenuItem(
+                                    { Text(label, fontSize = 14.sp, color = color) },
+                                    {
+                                        open = false
+                                        action()
+                                    },
+                                    Modifier.height(48.dp),
+                                )
+                                if (!session.temporary) entry(if (session.pinned) "고정 해제" else "고정") { vm.togglePin(session.id) }
+                                entry("이름 변경") { renaming = session }
+                                entry("공유") { share(Backup.exportMarkdown(listOf(session))) }
+                                entry("삭제", Palette.Error) { deleting = session }
+                            }
                         }
                     }
                 }
@@ -258,6 +324,24 @@ private fun HistoryDrawer(vm: ChatViewModel, close: () -> Unit) {
         TextButton({ import.launch(arrayOf("*/*")) }) { Text("JSON 백업 불러오기") }
     }
 
+    renaming?.let { session ->
+        var title by remember(session.id) { mutableStateOf(session.title) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 520.dp).fillMaxWidth().dialogBorder(),
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            shape = DialogShape,
+            title = { Text("이름 변경") },
+            text = { CompactTextField(title, { title = it }, "대화 이름", Modifier.fillMaxWidth(), singleLine = true, color = Palette.Button) },
+            confirmButton = {
+                TextButton({
+                    vm.renameSession(session.id, title)
+                    renaming = null
+                }, enabled = title.isNotBlank()) { Text("저장") }
+            },
+            dismissButton = { TextButton({ renaming = null }) { Text("취소") } },
+        )
+    }
     deleting?.let { session ->
         AlertDialog(
             onDismissRequest = { deleting = null },

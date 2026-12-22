@@ -1,6 +1,9 @@
 package com.nodus.app.ui
 
+import android.Manifest
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -211,6 +214,19 @@ fun SettingsScreen(vm: ChatViewModel) {
                 s.autoFallback,
             ) { v -> vm.updateSettings { it.copy(autoFallback = v) } }
             if (s.autoFallback) ModelRow(vm, "예비 모델", s.fallbackModel) { vm.selectModel(it, asFallback = true) }
+            ModelRow(vm, "상위 모델", s.escalationModel) { id -> vm.updateSettings { it.copy(escalationModel = id) } }
+            Hint("답변 아래 상향 아이콘을 누르면 상위 모델이 질문과 이전 답변을 함께 받아 검토하고 다시 답합니다.")
+        }
+
+        Section("알림") {
+            val fail = LocalFail.current
+            val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                if (granted) vm.updateSettings { it.copy(notifyDone = true) }
+                else fail("알림 권한이 꺼져 있습니다. 시스템 설정에서 Nodus의 알림을 허용하세요.")
+            }
+            Toggle("답변 완료 알림", "다른 앱을 쓰는 동안 답변이 끝나면 알림 · 답변 내용은 표시하지 않음", s.notifyDone) { on ->
+                if (on) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else vm.updateSettings { it.copy(notifyDone = false) }
+            }
         }
 
         Section("기본 추론 강도") {

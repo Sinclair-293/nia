@@ -1,11 +1,15 @@
 package com.nodus.app
 
+import android.content.ContentResolver
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.core.content.IntentCompat
 import com.nodus.app.ui.NodusApp
 import com.nodus.app.ui.NodusTheme
 
@@ -16,7 +20,34 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) receive(intent)
         setContent { NodusTheme { NodusApp(vm) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    /** 다른 앱에서 공유한 글과 파일을 입력창에 넣는다. 보내는 것은 사용자가 한다. */
+    private fun receive(intent: Intent) {
+        // 최근 앱 목록에서 다시 열면 예전 공유가 그대로 한 번 더 들어온다.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val files = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE ->
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> return
+        }
+        // file:// 주소나 이 앱의 주소를 받으면 다른 앱이 이 앱의 내부 파일(API 키 등)을 첨부하게 만들 수 있다.
+        val safe = files.filter { it.scheme == ContentResolver.SCHEME_CONTENT && it.authority?.startsWith(packageName) != true }
+        vm.receiveShared(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty(), safe)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        vm.visible = true
+        AnswerNotice.clear(this)
     }
 
     override fun onResume() {
@@ -25,6 +56,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        vm.visible = false
         vm.saveDrafts()
         super.onStop()
     }

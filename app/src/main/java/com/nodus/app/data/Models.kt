@@ -23,7 +23,11 @@ data class Attachment(
     /** GitHub에서 읽은 파일이면 저장소 안의 경로와 읽은 버전. */
     val repoPath: String = "",
     val repoSha: String = "",
-)
+    /** 이미지면 image/jpeg. 텍스트와 PDF는 비어 있다. */
+    val mime: String = "",
+) {
+    val isImage: Boolean get() = mime.startsWith("image/")
+}
 
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
@@ -47,10 +51,32 @@ data class ChatMessage(
     val attachments: List<Attachment> = emptyList(),
     val error: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    /** 같은 질문에 대한 다른 답변들. 지금 보이는 답변은 빠져 있고 [versionIndex]가 그 자리다. */
+    val versions: List<ChatMessage> = emptyList(),
+    val versionIndex: Int = 0,
 ) {
+    /** 보이는 답변을 포함한 모든 버전. 만든 순서다. */
+    val pages: List<ChatMessage>
+        get() = versions.take(versionIndex) + copy(versions = emptyList(), versionIndex = 0) + versions.drop(versionIndex)
+
+    /** [index]번째 버전을 보이게 한 메시지. 비용 조회가 늦게 끝나도 짝이 맞도록 버전마다 ID를 유지한다. */
+    fun showing(index: Int): ChatMessage = of(pages, index)
+
+    fun has(id: String): Boolean = this.id == id || versions.any { it.id == id }
+
+    /** 보이는 답변이든 가려진 버전이든 ID가 같은 것을 바꾼다. */
+    fun update(id: String, change: (ChatMessage) -> ChatMessage): ChatMessage = when {
+        this.id == id -> change(this)
+        versions.any { it.id == id } -> copy(versions = versions.map { if (it.id == id) change(it) else it })
+        else -> this
+    }
+
     companion object {
         /** 사용자가 직접 멈춘 답변의 [error]. 문제가 아니므로 화면에서 구분한다. */
         const val STOPPED = "중단됨"
+
+        fun of(pages: List<ChatMessage>, index: Int): ChatMessage =
+            pages[index].copy(versions = pages.filterIndexed { i, _ -> i != index }, versionIndex = index)
     }
 }
 
@@ -61,6 +87,9 @@ data class ChatSession(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val messages: List<ChatMessage> = emptyList(),
+    val pinned: Boolean = false,
+    /** 임시 대화. 기기에 저장하지 않고 다른 대화로 옮기면 사라진다. */
+    val temporary: Boolean = false,
 )
 
 data class AppSettings(
@@ -68,6 +97,10 @@ data class AppSettings(
     val primaryModel: String = "anthropic/claude-sonnet-5.6",
     val fallbackModel: String = "deepseek/deepseek-r1-0528",
     val autoFallback: Boolean = true,
+    /** 답변이 부족할 때 다시 검토를 맡길 상위 모델 */
+    val escalationModel: String = "anthropic/claude-opus-5.6",
+    /** 앱이 화면에 없을 때 답변이 끝나면 알림을 띄운다. */
+    val notifyDone: Boolean = false,
     val temperature: Double = 0.7,
     /** ReasoningEffort 이름 */
     val reasoningEffort: String = "AUTO",
@@ -138,6 +171,8 @@ data class ModelInfo(
     val priceRules: List<PriceRule> = emptyList(),
     /** 추론 모델이 아니거나 모르면 null이다. */
     val reasoning: ReasoningSupport? = null,
+    /** 이미지를 입력으로 받는지. 모르면 막지 않는다. */
+    val vision: Boolean = true,
 )
 
 /** efforts가 비어 있으면 강도를 고를 수 없는 모델이다. mandatory면 추론을 끌 수 없다. */

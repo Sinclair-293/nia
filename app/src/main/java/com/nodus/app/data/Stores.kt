@@ -1,6 +1,11 @@
 package com.nodus.app.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.AtomicFile
@@ -10,8 +15,10 @@ import com.google.gson.Gson
 import com.nodus.app.logic.RepoLink
 import com.nodus.app.logic.decodeText
 import com.nodus.app.logic.estimateTokens
+import com.nodus.app.logic.imageTokens
 import com.nodus.app.logic.isPdf
 import com.nodus.app.logic.readLimited
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -127,6 +134,9 @@ class AttachmentStore(private val context: Context) {
     /** 실패하면 사용자에게 보여줄 메시지가 담긴 IOException을 던진다. */
     suspend fun import(uri: Uri): Attachment = withContext(Dispatchers.IO) {
         val name = displayName(uri)
+        val type = context.contentResolver.getType(uri).orEmpty()
+        // 이미지인데 종류를 모른다고 답하는 앱도 있어 확장자도 본다.
+        if (type.startsWith("image/") && "svg" !in type || imageName.containsMatchIn(name)) return@withContext importImage(uri, name)
         val stream = context.contentResolver.openInputStream(uri) ?: throw IOException("파일을 열 수 없습니다.")
         val bytes = stream.use { readLimited(it, MAX_PDF_BYTES) }
             ?: throw IOException("$name: 파일이 너무 큽니다. 최대 ${MAX_PDF_BYTES / 1024 / 1024}MB입니다.")
@@ -135,7 +145,7 @@ class AttachmentStore(private val context: Context) {
             bytes
         } else {
             if (bytes.size > MAX_TEXT_BYTES) throw IOException("$name: 텍스트 파일은 최대 ${MAX_TEXT_BYTES / 1024}KB입니다.")
-            (decodeText(bytes) ?: throw IOException("$name: PDF 또는 텍스트 파일만 첨부할 수 있습니다.")).toByteArray()
+            (decodeText(bytes) ?: throw IOException("$name: 이미지, PDF, 텍스트 파일만 첨부할 수 있습니다.")).toByteArray()
         }
         save(Attachment(name = name, isPdf = isPdf, size = bytes.size.toLong()), content)
     }
@@ -158,11 +168,45 @@ class AttachmentStore(private val context: Context) {
     fun exists(attachment: Attachment): Boolean = File(dir, attachment.id).exists()
 
     private fun save(info: Attachment, content: ByteArray): Attachment {
-        val text = if (info.isPdf) null else content.toString(Charsets.UTF_8)
+        val text = if (info.isPdf || info.isImage) null else content.toString(Charsets.UTF_8)
         if (text != null && text.isBlank()) throw IOException("${info.name}: 내용이 없습니다.")
         dir.mkdirs()
         File(dir, info.id).writeBytes(content)
-        return info.copy(tokens = text?.let(::estimateTokens) ?: 0)
+        return if (text == null) info else info.copy(tokens = estimateTokens(text))
+    }
+
+    /** 원본은 수천만 화소일 수 있어 모델이 읽는 크기로 줄이고 JPEG로 바꾼다. 촬영 위치 같은 정보도 함께 빠진다. */
+    private fun importImage(uri: Uri, name: String): Attachment {
+        val bitmap = try {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val scale = MAX_IMAGE_EDGE.toDouble() / maxOf(info.size.width, info.size.height)
+                if (scale < 1) {
+                    decoder.setTargetSize(
+                        (info.size.width * scale).toInt().coerceAtLeast(1),
+                        (info.size.height * scale).toInt().coerceAtLeast(1),
+                    )
+                }
+            }
+        } catch (e: IOException) {
+            throw IOException("$name: 이미지를 열 수 없습니다.", e)
+        }
+        // JPEG에는 투명도가 없어 그대로 저장하면 투명한 부분이 검게 된다.
+        val opaque = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        Canvas(opaque).apply {
+            drawColor(Color.WHITE)
+            drawBitmap(bitmap, 0f, 0f, null)
+        }
+        val bytes = ByteArrayOutputStream().also { opaque.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+        return save(
+            Attachment(name = name, size = bytes.size.toLong(), mime = "image/jpeg", tokens = imageTokens(opaque.width, opaque.height)),
+            bytes,
+        )
+    }
+
+    /** 화면에 보여 줄 작은 그림. 파일이 없으면 null이다. */
+    suspend fun thumbnail(attachment: Attachment): Bitmap? = withContext(Dispatchers.IO) {
+        BitmapFactory.decodeFile(File(dir, attachment.id).path, BitmapFactory.Options().apply { inSampleSize = 2 })
     }
 
     fun read(attachment: Attachment): ByteArray? =
@@ -184,5 +228,7 @@ class AttachmentStore(private val context: Context) {
     companion object {
         const val MAX_PDF_BYTES = 10 * 1024 * 1024
         const val MAX_TEXT_BYTES = 512 * 1024
+        const val MAX_IMAGE_EDGE = 1568
+        private val imageName = Regex("""\.(?:png|jpe?g|webp|gif|bmp|hei[cf]|avif)$""", RegexOption.IGNORE_CASE)
     }
 }

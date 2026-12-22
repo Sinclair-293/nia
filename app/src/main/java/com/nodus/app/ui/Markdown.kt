@@ -30,6 +30,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.nodus.app.logic.renderMath
 
 private sealed interface Block {
     data class Heading(val level: Int, val text: String) : Block
@@ -45,7 +46,10 @@ private val listItem = Regex("""^(\s*)([-*+]|\d+[.)])\s+(.*)$""")
 private val rule = Regex("""^\s*(?:-{3,}|\*{3,}|_{3,})\s*$""")
 private val tableSeparator = Regex("""^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$""")
 private val inline =
-    Regex("""`([^`\n]+)`|\*\*(.+?)\*\*|(?<![*\w])\*([^*\s][^*\n]*)\*(?![*\w])|\[([^\]\n]+)\]\((https?://[^\s)]+)\)""")
+    Regex(
+        """`([^`\n]+)`|\*\*(\*.+?\*|.+?)\*\*|(?<![*\w])\*([^*\s][^*\n]*)\*(?![*\w])""" +
+            """|\[([^\]\n]+)\]\((https?://(?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"\n]*")?\)|~~(.+?)~~|(https?://[^\s<>()\[\]"'`*가-힣]+)""",
+    )
 
 private fun cells(line: String) = line.trim().removePrefix("|").removeSuffix("|")
     .split(Regex("""(?<!\\)\|""")).map { it.trim().replace("\\|", "|") }
@@ -99,17 +103,24 @@ private fun parseBlocks(text: String): List<Block> {
     return out
 }
 
-private fun inlineText(text: String): AnnotatedString = buildAnnotatedString {
+internal fun inlineText(text: String): AnnotatedString = buildAnnotatedString {
     var last = 0
     for (match in inline.findAll(text)) {
         append(text.substring(last, match.range.first))
-        val (code, bold, italic, label, url) = match.destructured
+        val (code, bold, italic, label, url, struck, bare) = match.destructured
         when {
             code.isNotEmpty() -> withStyle(
-                SpanStyle(fontFamily = JetBrainsMono, fontSize = 0.93.em, color = Palette.StringLiteral, background = Palette.Control),
+                SpanStyle(fontFamily = JetBrainsMono, fontSize = 0.93.em, color = Palette.Variable, background = Palette.Button),
             ) { append(code) }
             bold.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inlineText(bold)) }
             italic.isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(italic) }
+            struck.isNotEmpty() -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(inlineText(struck)) }
+            bare.isNotEmpty() -> {
+                // 문장 끝의 마침표나 쉼표는 주소가 아니다.
+                val address = bare.trimEnd('.', ',', ';', ':', '!', '?')
+                withLink(LinkAnnotation.Url(address, linkStyle)) { append(address) }
+                append(bare.removePrefix(address))
+            }
             else -> withLink(LinkAnnotation.Url(url, linkStyle)) { append(label) }
         }
         last = match.range.last + 1
@@ -122,7 +133,7 @@ private val linkStyle =
 
 @Composable
 fun MarkdownText(text: String) {
-    val blocks = remember(text) { parseBlocks(text) }
+    val blocks = remember(text) { parseBlocks(renderMath(text)) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         blocks.forEach { block ->
             when (block) {
