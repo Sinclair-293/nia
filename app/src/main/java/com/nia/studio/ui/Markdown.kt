@@ -123,21 +123,21 @@ private val linkStyle =
 @Composable
 fun MarkdownText(text: String) {
     val blocks = remember(text) { parseBlocks(text) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         blocks.forEach { block ->
             when (block) {
                 is Block.Heading -> Body(
                     block.text,
                     size = when (block.level) {
-                        1 -> 21
-                        2 -> 19
-                        3 -> 17
-                        else -> 15
+                        1 -> 18
+                        2 -> 17
+                        3 -> 15
+                        else -> 14
                     },
                     weight = FontWeight.Bold,
                 )
                 is Block.Item -> Row(Modifier.padding(start = (block.depth.coerceAtMost(6) * 14).dp)) {
-                    Text(block.marker, Modifier.padding(end = 6.dp), fontSize = 15.sp, color = Palette.Blue)
+                    Text(block.marker, Modifier.padding(end = 6.dp), fontSize = 14.sp, color = Palette.Blue)
                     Body(block.text)
                 }
                 is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
@@ -153,9 +153,9 @@ fun MarkdownText(text: String) {
 }
 
 @Composable
-private fun Body(text: String, size: Int = 15, weight: FontWeight? = null) {
+private fun Body(text: String, size: Int = 14, weight: FontWeight? = null) {
     val styled = remember(text) { inlineText(text) }
-    Text(styled, fontSize = size.sp, lineHeight = (size * 1.5).sp, fontWeight = weight)
+    Text(styled, fontSize = size.sp, lineHeight = (size * 1.4).sp, fontWeight = weight)
 }
 
 @Composable
@@ -171,14 +171,14 @@ private fun MarkdownTable(rows: List<List<String>>) {
         rows.forEachIndexed { index, row ->
             Row(
                 Modifier.height(IntrinsicSize.Min)
-                    .background(if (index == 0) Palette.Raised else Palette.Background),
+                    .background(if (index == 0) Palette.Raised else Palette.Surface),
             ) {
                 widths.forEachIndexed { c, width ->
                     Column(
                         Modifier.width(width.dp).fillMaxHeight().border(0.5.dp, Palette.Border)
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
                     ) {
-                        Body(row.getOrElse(c) { "" }, size = 13, weight = if (index == 0) FontWeight.Bold else null)
+                        Body(row.getOrElse(c) { "" }, size = 12, weight = if (index == 0) FontWeight.Bold else null)
                     }
                 }
             }

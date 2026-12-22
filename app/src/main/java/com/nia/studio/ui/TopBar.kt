@@ -1,0 +1,210 @@
+package com.nia.studio.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nia.studio.ChatViewModel
+import com.nia.studio.Screen
+import com.nia.studio.data.ModelInfo
+import com.nia.studio.data.PresetMode
+import com.nia.studio.logic.contextLabel
+import com.nia.studio.logic.find
+import com.nia.studio.logic.formatUsd
+import com.nia.studio.logic.priceLabel
+import com.nia.studio.logic.searchModels
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
+    Column(Modifier.background(Palette.Background).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onMenu, Modifier.size(40.dp)) { Icon(Icons.Rounded.Menu, "대화 목록", Modifier.size(20.dp)) }
+            Text(
+                "api_connection",
+                Modifier.combinedClickable(onClick = {}, onLongClick = { vm.stealth = true }).padding(vertical = 8.dp),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                maxLines = 1,
+            )
+            val balance = vm.balance
+            Text(
+                (balance?.let { formatUsd(it.remaining) } ?: "$ -") + " / 오늘 ${formatUsd(vm.usage.today)}",
+                Modifier.weight(1f).clickable(onClick = vm::refreshBalance).padding(8.dp),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                color = if (balance != null && balance.remaining <= 0) Palette.Error else Palette.Muted,
+            )
+            IconButton({ vm.screen = Screen.SETTINGS }, Modifier.size(40.dp)) {
+                Icon(Icons.Rounded.Settings, "설정", Modifier.size(20.dp))
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.weight(1f, fill = false)) {
+                var open by remember { mutableStateOf(false) }
+                QuickChip(vm.settings.primaryModel.substringAfter('/').ifEmpty { "모델 선택" }, "모델 전환") { open = true }
+                ModelDropdown(vm, open, vm.settings.primaryModel, { open = false }) { vm.selectModel(it) }
+            }
+            Box {
+                var open by remember { mutableStateOf(false) }
+                QuickChip(PresetMode.of(vm.settings.mode).label, "모드 전환") { open = true }
+                DropdownMenu(open, { open = false }, border = BorderStroke(1.dp, Palette.Border)) {
+                    PresetMode.entries.forEach { mode ->
+                        DropdownMenuItem(
+                            text = { Text(mode.label, fontSize = 13.sp) },
+                            onClick = {
+                                vm.updateSettings { it.copy(mode = mode.name) }
+                                open = false
+                            },
+                            modifier = Modifier.height(36.dp)
+                                .background(if (mode.name == vm.settings.mode) Palette.Selected else Color.Transparent),
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider()
+    }
+}
+
+@Composable
+private fun QuickChip(text: String, description: String, onClick: () -> Unit) {
+    Surface(onClick = onClick, color = Palette.Surface, shape = RoundedCornerShape(4.dp), border = BorderStroke(1.dp, Palette.Border)) {
+        Row(Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f, fill = false), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Rounded.ArrowDropDown, description, Modifier.size(18.dp), tint = Palette.Muted)
+        }
+    }
+}
+
+/** 최근에 고른 모델이 위에, 그 아래로 전체 모델이 나온다. 검색하면 전체에서 찾는다. */
+@Composable
+fun ModelDropdown(
+    vm: ChatViewModel,
+    expanded: Boolean,
+    selected: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    DropdownMenu(expanded, onDismiss, border = BorderStroke(1.dp, Palette.Border)) {
+        var query by remember { mutableStateOf("") }
+        val results = remember(vm.catalog, query) { searchModels(vm.catalog, query) }
+        val recent = remember(vm.catalog) { vm.settings.recentModels.mapNotNull { vm.catalog.find(it) } }
+        val list = rememberLazyListState()
+        LaunchedEffect(query) { list.scrollToItem(0) }
+        val pick: (String) -> Unit = {
+            onSelect(it)
+            onDismiss()
+        }
+        Row(Modifier.width(MENU_WIDTH).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            CompactTextField(query, { query = it }, "모델 검색 (${results.size}/${vm.catalog.size})", Modifier.weight(1f), singleLine = true)
+            IconButton(vm::refreshModels, Modifier.size(36.dp), enabled = !vm.loadingModels) {
+                Icon(Icons.Rounded.Refresh, "목록 새로고침", Modifier.size(18.dp))
+            }
+        }
+        vm.modelsError?.let {
+            Text("목록 갱신 실패. $it", Modifier.width(MENU_WIDTH).padding(8.dp), color = Palette.Error, fontSize = 11.sp)
+        }
+        // DropdownMenu는 자식의 고유 크기를 재는데 LazyColumn은 이를 지원하지 않아 크기를 고정한다.
+        Box(Modifier.size(MENU_WIDTH, 320.dp)) {
+            LazyColumn(state = list) {
+                val typed = query.trim()
+                if ('/' in typed && vm.catalog.none { it.id == typed }) {
+                    item {
+                        Text(
+                            "'$typed' 직접 사용",
+                            Modifier.fillMaxWidth().clickable { pick(typed) }.padding(8.dp),
+                            color = Palette.Blue,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+                if (query.isBlank() && recent.isNotEmpty()) {
+                    item { GroupLabel("최근 사용") }
+                    items(recent, key = { "recent:${it.id}" }) { ModelRow(it, it.id == selected) { pick(it.id) } }
+                    item { GroupLabel("전체") }
+                }
+                items(results, key = { it.id }) { ModelRow(it, it.id == selected) { pick(it.id) } }
+            }
+        }
+    }
+}
+
+private val MENU_WIDTH = 330.dp
+
+@Composable
+private fun GroupLabel(text: String) =
+    Text(text, Modifier.padding(start = 8.dp, top = 6.dp, bottom = 2.dp), fontSize = 11.sp, color = Palette.Blue)
+
+@Composable
+private fun ModelRow(model: ModelInfo, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(if (selected) Palette.Selected else Color.Transparent)
+            .clickable(enabled = model.chat, onClick = onClick).padding(horizontal = 8.dp, vertical = 5.dp),
+    ) {
+        Text(
+            model.id,
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (model.chat) Palette.Text else Palette.Muted,
+        )
+        val context = if (model.contextLength > 0) " · ${contextLabel(model.contextLength)}" else ""
+        Text(
+            if (model.chat) priceLabel(model) + context else "채팅 불가 (${model.usage} 전용)",
+            fontSize = 10.sp,
+            lineHeight = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = Palette.Muted,
+        )
+    }
+}

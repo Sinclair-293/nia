@@ -42,7 +42,7 @@ object Backup {
 
     fun importJson(text: String): BackupData {
         val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
-        require(root != null && root.str("format") == FORMAT) { "NIA Studio JSON 백업 파일이 아닙니다." }
+        require(root != null && root.str("format") == FORMAT) { "api_connection JSON 백업 파일이 아닙니다." }
         val sessions = root.items("sessions").filter { it.isJsonObject }
             .map { decodeSession(it.asJsonObject) }
         return BackupData(sessions, root.obj("personalization")?.let(::decodePersonalization))
@@ -50,7 +50,7 @@ object Backup {
 
     fun exportMarkdown(sessions: List<ChatSession>): String = buildString {
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-        append("# NIA Studio 대화 백업\n")
+        append("# api_connection 대화 백업\n")
         for (session in sessions) {
             append("\n---\n\n## ${session.title}\n\n")
             append("- 모델: ${session.model}\n- 마지막 수정: ${time.format(Date(session.updatedAt))}\n")
@@ -91,6 +91,9 @@ object Backup {
         reasoning = o.str("reasoning").orEmpty(),
         model = o.str("model").orEmpty(),
         cost = o.dbl("cost"),
+        outputTokens = o.dbl("outputTokens")?.toInt(),
+        outputEstimated = o.str("outputEstimated") == "true",
+        seconds = o.dbl("seconds"),
         citations = o.items("citations").filter { it.isJsonObject }.mapNotNull {
             val c = it.asJsonObject
             c.str("url")?.let { url -> Citation(c.str("title") ?: url, url) }

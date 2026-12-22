@@ -34,6 +34,7 @@ import com.nia.studio.logic.formatSize
 import com.nia.studio.logic.formatUsd
 import com.nia.studio.logic.makeTitle
 import com.nia.studio.logic.parseMemoryCommand
+import com.nia.studio.logic.runLocalCommand
 import com.nia.studio.net.ApiException
 import com.nia.studio.net.Balance
 import com.nia.studio.net.ChatRequest
@@ -50,12 +51,11 @@ import kotlinx.coroutines.withContext
 
 enum class Screen { CHAT, SETTINGS, MEMORY }
 
-enum class PickerTarget { PRIMARY, FALLBACK }
-
 enum class AlertAction { NONE, SETTINGS, TOP_UP }
 
 data class Alert(val message: String, val action: AlertAction = AlertAction.NONE)
 
+private const val MAX_RECENT_MODELS = 5
 private const val MAX_REQUEST_ATTACHMENT_BYTES = 20L * 1024 * 1024
 
 private fun messageTokens(message: ChatMessage): Int =
@@ -95,6 +95,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var artifact by mutableStateOf<Segment.Code?>(null)
     var input by mutableStateOf("")
 
+    /** 위장 화면이 켜져 있는지. 켜져 있어도 생성과 저장은 계속된다. */
+    var stealth by mutableStateOf(false)
+
     var alert by mutableStateOf<Alert?>(null)
 
     /** 모든 OpenRouter 모델. */
@@ -104,7 +107,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var modelsError by mutableStateOf<String?>(null)
         private set
-    var pickerTarget by mutableStateOf<PickerTarget?>(null)
 
     var checkingKey by mutableStateOf(false)
         private set
@@ -208,6 +210,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val text = input.trim()
         if ((text.isEmpty() && pending.isEmpty()) || streamingSessionId != null || attaching) return
 
+        runLocalCommand(text)?.let {
+            input = ""
+            append(currentId, ChatMessage(role = Role.NOTICE, content = it))
+            return
+        }
         val memory = parseMemoryCommand(text)
         if (memory != null) {
             val notice = if (memory.isEmpty()) {
@@ -338,12 +345,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun selectModel(id: String) {
-        val target = pickerTarget
-        updateSettings {
-            if (target == PickerTarget.FALLBACK) it.copy(fallbackModel = id) else it.copy(primaryModel = id)
-        }
-        pickerTarget = null
+    fun selectModel(id: String, asFallback: Boolean = false) = updateSettings {
+        val recent = (listOf(id) + it.recentModels).distinct().take(MAX_RECENT_MODELS)
+        if (asFallback) it.copy(fallbackModel = id, recentModels = recent)
+        else it.copy(primaryModel = id, recentModels = recent)
     }
 
     fun attach(uri: Uri) {
@@ -420,12 +425,20 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         var generationId: String? = null
         var finish: String? = null
         var cost: Double? = null
+        var outputTokens: Int? = null
+        var firstDeltaAt = 0L
+        var lastDeltaAt = 0L
+        var ended = false
         var error: String? = null
         var lastFlush = 0L
         var lastSave = System.currentTimeMillis()
 
         fun flush() = replaceMessage(sessionId, message.id) {
+            val estimated = estimateTokens(text.toString()) + estimateTokens(reasoning.toString())
             it.copy(
+                outputTokens = if (ended) outputTokens ?: estimated.takeIf { n -> n > 0 } else null,
+                outputEstimated = ended && outputTokens == null,
+                seconds = ((lastDeltaAt - firstDeltaAt) / 1e9).takeIf { ended && firstDeltaAt != 0L },
                 content = text.toString(),
                 reasoning = reasoning.toString(),
                 citations = citations.values.toList(),
@@ -440,6 +453,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 ChatRequest.build(config, model, fallback, system, history, plan.maxTokens, includeSampling, files::read)
             }
             client.stream(apiKey, body).collect { event ->
+                if (event is StreamEvent.Text || event is StreamEvent.Reasoning) {
+                    lastDeltaAt = System.nanoTime()
+                    if (firstDeltaAt == 0L) firstDeltaAt = lastDeltaAt
+                }
                 when (event) {
                     is StreamEvent.Meta -> {
                         generationId = event.id
@@ -449,7 +466,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     is StreamEvent.Reasoning -> reasoning.append(event.delta)
                     is StreamEvent.Cite -> citations[event.citation.url] = event.citation
                     is StreamEvent.Finish -> finish = event.reason
-                    is StreamEvent.Cost -> cost = event.usd
+                    is StreamEvent.Usage -> {
+                        cost = event.cost ?: cost
+                        outputTokens = event.outputTokens ?: outputTokens
+                    }
                 }
                 val now = System.currentTimeMillis()
                 if (now - lastFlush >= 60) {
@@ -486,6 +506,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: IOException) {
             error = describe(e)
         } finally {
+            ended = true
             flush()
             recordCost(apiKey, sessionId, message.id, generationId, cost)
         }

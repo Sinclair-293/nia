@@ -13,6 +13,7 @@ import com.nia.studio.data.Role
 import com.nia.studio.data.UsageRecord
 import com.nia.studio.logic.ArtifactPreview
 import com.nia.studio.logic.Budget
+import com.nia.studio.logic.FakeSystemLog
 import com.nia.studio.logic.PromptBuilder
 import com.nia.studio.logic.RefusalDetector
 import com.nia.studio.logic.Segment
@@ -25,7 +26,10 @@ import com.nia.studio.logic.isPdf
 import com.nia.studio.logic.parseMemoryCommand
 import com.nia.studio.logic.parseSegments
 import com.nia.studio.logic.readLimited
+import com.nia.studio.logic.runLocalCommand
 import com.nia.studio.logic.searchModels
+import com.nia.studio.logic.telemetry
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -192,5 +196,50 @@ class LogicTest {
         assertNull(readLimited(ByteArray(11).inputStream(), 10))
         assertEquals(10, readLimited(ByteArray(10).inputStream(), 10)!!.size)
         assertEquals("````md\n```c\n```\n````", fenced("```c\n```", "a.md"))
+    }
+
+    @Test
+    fun convertsDecimalToHexAndLittleEndian() {
+        assertEquals(
+            "> /hex 4198742\nhex  0x401156\nu64  0x0000000000401156\nLE   56 11 40 00 00 00 00 00\n" +
+                "esc  \\x56\\x11\\x40\\x00\\x00\\x00\\x00\\x00",
+            runLocalCommand(" /hex 4198742 "),
+        )
+        assertTrue(runLocalCommand("/hex 0")!!.contains("hex  0x0\n"))
+        assertTrue(runLocalCommand("/hex -1")!!.contains("LE   ff ff ff ff ff ff ff ff"))
+        assertTrue(runLocalCommand("/hex 18446744073709551615")!!.contains("0xffffffffffffffff"))
+        assertTrue(runLocalCommand("/hex 18446744073709551616")!!.contains("범위"))
+        assertTrue(runLocalCommand("/hex 0x10")!!.contains("사용법"))
+        assertTrue(runLocalCommand("/hex")!!.contains("사용법"))
+        assertNull(runLocalCommand("/hexdump 1"))
+        assertNull(runLocalCommand("hex 1"))
+    }
+
+    @Test
+    fun calculatesAddressOffset() {
+        assertTrue(runLocalCommand("/offset 0x7ffff7dc0000 0x7ffff7e12290")!!.endsWith("= 0x52290 (336528)"))
+        assertTrue(runLocalCommand("/OFFSET 20 0x10")!!.endsWith("= -0x10 (-16)"))
+        assertTrue(runLocalCommand("/offset 0 ffffffffffffffff")!!.endsWith("= 0xffffffffffffffff (18446744073709551615)"))
+        assertTrue(runLocalCommand("/offset 0x10")!!.contains("사용법"))
+        assertTrue(runLocalCommand("/offset zz 1")!!.contains("사용법"))
+    }
+
+    @Test
+    fun formatsTelemetry() {
+        val message = ChatMessage(role = Role.ASSISTANT, outputTokens = 512, seconds = 10.0, cost = 0.0031)
+        assertEquals("[512 tok | 51.2 t/s | $0.0031]", telemetry(message))
+        assertEquals("[~512 tok | ~51.2 t/s | $ -]", telemetry(message.copy(outputEstimated = true, cost = null)))
+        assertEquals("[512 tok | - t/s | $0.0031]", telemetry(message.copy(seconds = 0.0)))
+        assertNull(telemetry(ChatMessage(role = Role.ASSISTANT)))
+    }
+
+    @Test
+    fun fakeLogTimestampsIncrease() {
+        val log = FakeSystemLog(Random(1))
+        val lines = log.boot() + List(200) { log.next() }
+        val times = lines.map { it.substringAfter('[').substringBefore(']').trim().toDouble() }
+        assertEquals(times.sorted(), times)
+        var loads = listOf(1, 97, 50, 50)
+        repeat(500) { loads = log.cpuLoads(loads); assertTrue(loads.all { it in 1..97 }) }
     }
 }

@@ -5,33 +5,36 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
+/** Cyber Deep Dark */
 object Palette {
-    val Background = Color(0xFF1E1E1E)
-    val Sidebar = Color(0xFF252526)
-    val Raised = Color(0xFF2D2D30)
-    val Border = Color(0xFF3C3C3C)
-    val Text = Color(0xFFD4D4D4)
-    val Muted = Color(0xFF9D9D9D)
-    val Blue = Color(0xFF4FC1FF)
-    val Selected = Color(0xFF094771)
-    val Error = Color(0xFFF48771)
+    val Background = Color(0xFF0D1117)
+    val Surface = Color(0xFF161B22)
+    val Raised = Color(0xFF21262D)
+    val UserBubble = Color(0xFF1F6FEB)
+    val Code = Color(0xFF010409)
+    val Border = Color(0xFF30363D)
+    val Text = Color(0xFFE6EDF3)
+    val Muted = Color(0xFF8B949E)
+    val Blue = Color(0xFF58A6FF)
+    val Selected = Color(0xFF14305A)
+    val Error = Color(0xFFF85149)
 
-    val Keyword = Color(0xFF569CD6)
-    val StringLiteral = Color(0xFFCE9178)
-    val Number = Color(0xFFB5CEA8)
-    val Comment = Color(0xFF6A9955)
-    val Function = Color(0xFFDCDCAA)
+    val Keyword = Color(0xFFFF7B72)
+    val StringLiteral = Color(0xFFA5D6FF)
+    val Number = Color(0xFF79C0FF)
+    val Comment = Color(0xFF8B949E)
+    val Function = Color(0xFFD2A8FF)
 }
 
 private val colors = darkColorScheme(
-    primary = Palette.Blue,
-    onPrimary = Color(0xFF00324A),
+    primary = Palette.UserBubble,
+    onPrimary = Color.White,
     primaryContainer = Palette.Selected,
-    onPrimaryContainer = Color.White,
-    secondary = Color(0xFF4EC9B0),
-    onSecondary = Color(0xFF00382E),
+    onPrimaryContainer = Palette.Text,
+    secondary = Palette.Blue,
+    onSecondary = Palette.Background,
     secondaryContainer = Palette.Selected,
-    onSecondaryContainer = Color.White,
+    onSecondaryContainer = Palette.Text,
     background = Palette.Background,
     onBackground = Palette.Text,
     surface = Palette.Background,
@@ -39,13 +42,14 @@ private val colors = darkColorScheme(
     surfaceVariant = Palette.Raised,
     onSurfaceVariant = Palette.Muted,
     surfaceContainerLowest = Palette.Background,
-    surfaceContainerLow = Palette.Sidebar,
-    surfaceContainer = Palette.Sidebar,
-    surfaceContainerHigh = Palette.Raised,
-    surfaceContainerHighest = Palette.Border,
-    outline = Color(0xFF6B6B6B),
+    surfaceContainerLow = Palette.Surface,
+    surfaceContainer = Palette.Surface,
+    surfaceContainerHigh = Palette.Surface,
+    surfaceContainerHighest = Palette.Raised,
+    outline = Palette.Border,
     outlineVariant = Palette.Border,
     error = Palette.Error,
+    onError = Color.White,
 )
 
 @Composable

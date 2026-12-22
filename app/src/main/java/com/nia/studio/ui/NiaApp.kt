@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -17,9 +18,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
@@ -60,7 +62,7 @@ fun rememberCopy(): (String) -> Unit {
     return remember(context) {
         { text ->
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("NIA Studio", text))
+            clipboard.setPrimaryClip(ClipData.newPlainText("api_connection", text))
             // Android 13부터는 시스템이 복사 알림을 직접 띄운다.
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 Toast.makeText(context, "복사했습니다", Toast.LENGTH_SHORT).show()
@@ -104,10 +106,14 @@ fun NiaApp(vm: ChatViewModel) {
         Screen.SETTINGS -> SettingsScreen(vm)
         Screen.MEMORY -> MemoryScreen(vm)
     }
-    if (vm.pickerTarget != null) ModelPickerScreen(vm)
     vm.artifact?.let { ArtifactScreen(it, onClose = { vm.artifact = null }) }
 
     val openTopUp = rememberTopUp()
+    if (vm.stealth) {
+        val activity = LocalActivity.current
+        StealthScreen(onExit = { vm.stealth = false }, onBack = { activity?.moveTaskToBack(true) })
+        return // 경고창이 위장 화면 위에 뜨지 않게 한다. 원래 화면으로 돌아가면 표시된다.
+    }
     vm.alert?.let { alert ->
         AlertDialog(
             onDismissRequest = { vm.alert = null },
@@ -146,18 +152,19 @@ private fun HistoryDrawer(vm: ChatViewModel, close: () -> Unit) {
     }
     val time = remember { SimpleDateFormat("M/d HH:mm", Locale.KOREA) }
 
-    Column(Modifier.padding(12.dp)) {
+    Column(Modifier.padding(8.dp)) {
         Button(
             onClick = {
                 vm.newChat()
                 close()
             },
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(4.dp),
         ) {
-            Icon(Icons.Default.Add, null)
+            Icon(Icons.Rounded.Add, null)
             Text("새 대화 시작", Modifier.padding(start = 6.dp))
         }
-        LazyColumn(Modifier.weight(1f).padding(vertical = 8.dp)) {
+        LazyColumn(Modifier.weight(1f).padding(vertical = 4.dp)) {
             if (vm.sessions.isEmpty()) {
                 item { Text("저장된 대화가 없습니다.", Modifier.padding(12.dp), color = Palette.Muted) }
             }
@@ -169,10 +176,10 @@ private fun HistoryDrawer(vm: ChatViewModel, close: () -> Unit) {
                         Modifier.fillMaxWidth().clickable {
                             vm.openSession(session.id)
                             close()
-                        }.padding(start = 12.dp),
+                        }.padding(start = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                        Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                             Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
                             Text(
                                 "${time.format(Date(session.updatedAt))} · ${session.model.substringAfter('/')}",
@@ -183,7 +190,7 @@ private fun HistoryDrawer(vm: ChatViewModel, close: () -> Unit) {
                             )
                         }
                         IconButton({ deleting = session }) {
-                            Icon(Icons.Default.Delete, "대화 삭제", tint = Palette.Muted)
+                            Icon(Icons.Rounded.Delete, "대화 삭제", tint = Palette.Muted)
                         }
                     }
                 }

@@ -38,7 +38,7 @@ sealed interface StreamEvent {
     data class Reasoning(val delta: String) : StreamEvent
     data class Cite(val citation: Citation) : StreamEvent
     data class Finish(val reason: String) : StreamEvent
-    data class Cost(val usd: Double) : StreamEvent
+    data class Usage(val cost: Double?, val outputTokens: Int?) : StreamEvent
 }
 
 class ApiException(val code: Int, message: String) : IOException(message)
@@ -200,7 +200,7 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
                 finished = true
                 if (!emit(StreamEvent.Finish(it))) return
             }
-            chunk.obj("usage")?.dbl("cost")?.let { if (!emit(StreamEvent.Cost(it))) return }
+            chunk.obj("usage")?.let { if (!emit(StreamEvent.Usage(it.dbl("cost"), it.int("completion_tokens")))) return }
         }
         if (!finished) throw IOException("응답이 끝나기 전에 연결이 끊겼습니다.")
     }

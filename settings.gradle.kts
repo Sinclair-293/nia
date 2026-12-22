@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "NiaStudio"
+rootProject.name = "api_connection"
 include(":app")

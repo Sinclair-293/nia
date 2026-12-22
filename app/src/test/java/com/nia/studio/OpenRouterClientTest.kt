@@ -50,7 +50,7 @@ class OpenRouterClientTest {
             sse(
                 """{"id":"gen-1","model":"a/b","choices":[{"delta":{"content":"","reasoning":"생각"},"finish_reason":null}]}""",
                 """{"id":"gen-1","model":"a/b","choices":[{"delta":{"content":"안녕","annotations":[{"type":"url_citation","url_citation":{"url":"https://x.y","title":"T"}}]},"finish_reason":"stop"}]}""",
-                """{"id":"gen-1","choices":[],"usage":{"cost":0.0015}}""",
+                """{"id":"gen-1","choices":[],"usage":{"cost":0.0015,"completion_tokens":12}}""",
                 "[DONE]",
             ),
         )
@@ -60,7 +60,7 @@ class OpenRouterClientTest {
         assertEquals(StreamEvent.Text("안녕"), events[2])
         assertTrue(events[3] is StreamEvent.Cite)
         assertEquals(StreamEvent.Finish("stop"), events[4])
-        assertEquals(StreamEvent.Cost(0.0015), events[5])
+        assertEquals(StreamEvent.Usage(0.0015, 12), events[5])
         val sent = server.takeRequest()
         assertEquals("/api/v1/chat/completions", sent.path)
         assertEquals("Bearer KEY", sent.getHeader("Authorization"))

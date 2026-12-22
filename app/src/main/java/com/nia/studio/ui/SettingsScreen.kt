@@ -2,6 +2,7 @@ package com.nia.studio.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,9 +16,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -43,7 +44,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nia.studio.ChatViewModel
-import com.nia.studio.PickerTarget
 import com.nia.studio.Screen
 import com.nia.studio.data.MemoryItem
 import com.nia.studio.data.PdfEngine
@@ -62,13 +62,13 @@ private fun FullScreen(title: String, onClose: () -> Unit, content: @Composable 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "뒤로") }
+                IconButton(onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "뒤로") }
                 Text(title, fontSize = 18.sp)
             }
             HorizontalDivider()
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 content = content,
             )
         }
@@ -77,7 +77,7 @@ private fun FullScreen(title: String, onClose: () -> Unit, content: @Composable 
 
 @Composable
 private fun Section(title: String) =
-    Text(title, Modifier.padding(top = 12.dp), color = Palette.Blue, fontWeight = FontWeight.Bold)
+    Text(title, Modifier.padding(top = 6.dp), color = Palette.Blue, fontWeight = FontWeight.Bold)
 
 @Composable
 private fun Hint(text: String) = Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = Palette.Muted)
@@ -114,7 +114,7 @@ private fun NumberField(label: String, value: String, modifier: Modifier = Modif
 }
 
 @Composable
-private fun ModelRow(vm: ChatViewModel, label: String, slug: String, target: PickerTarget) {
+private fun ModelRow(vm: ChatViewModel, label: String, slug: String, onSelect: (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Hint(label)
@@ -126,7 +126,11 @@ private fun ModelRow(vm: ChatViewModel, label: String, slug: String, target: Pic
                     Text("OpenRouter 목록에 없는 모델입니다.", color = Palette.Error, fontSize = 12.sp)
             }
         }
-        OutlinedButton({ vm.pickerTarget = target }) { Text("변경") }
+        Box {
+            var open by remember { mutableStateOf(false) }
+            OutlinedButton({ open = true }) { Text("변경") }
+            ModelDropdown(vm, open, slug, { open = false }, onSelect)
+        }
     }
 }
 
@@ -163,13 +167,13 @@ fun SettingsScreen(vm: ChatViewModel) {
         Hint("잔액에 맞춰 답변 길이를 자동으로 제한하고, 잔액이 모자라면 보내지 않습니다.")
 
         Section("모델")
-        ModelRow(vm, "주력 모델", s.primaryModel, PickerTarget.PRIMARY)
+        ModelRow(vm, "주력 모델", s.primaryModel) { vm.selectModel(it) }
         Toggle(
             "자동 모델 전환",
             "오류나 거절 응답이 나오면 예비 모델로 전환합니다. 거절된 응답도 과금됩니다.",
             s.autoFallback,
         ) { v -> vm.updateSettings { it.copy(autoFallback = v) } }
-        if (s.autoFallback) ModelRow(vm, "예비 모델", s.fallbackModel, PickerTarget.FALLBACK)
+        if (s.autoFallback) ModelRow(vm, "예비 모델", s.fallbackModel) { vm.selectModel(it, asFallback = true) }
 
         Section("사용 한도")
         Text("오늘 ${formatUsd(vm.usage.today)} · 누적 ${formatUsd(vm.usage.total)} (이 앱에서 사용한 금액)")
@@ -274,12 +278,12 @@ fun MemoryScreen(vm: ChatViewModel) {
         Section("장기 메모리")
         p.memories.forEach { item ->
             Surface(color = Palette.Raised, contentColor = Palette.Text) {
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(item.text, Modifier.weight(1f).padding(vertical = 8.dp), fontSize = 14.sp)
-                    IconButton({ editing = item }) { Icon(Icons.Default.Edit, "수정") }
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(item.text, Modifier.weight(1f).padding(vertical = 4.dp), fontSize = 14.sp)
+                    IconButton({ editing = item }) { Icon(Icons.Rounded.Edit, "수정") }
                     IconButton({
                         vm.updatePersonalization { it.copy(memories = it.memories.filterNot { m -> m.id == item.id }) }
-                    }) { Icon(Icons.Default.Delete, "삭제") }
+                    }) { Icon(Icons.Rounded.Delete, "삭제") }
                 }
             }
         }

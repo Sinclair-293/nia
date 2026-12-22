@@ -29,6 +29,11 @@ data class ChatMessage(
     val reasoning: String = "",
     val model: String = "",
     val cost: Double? = null,
+    /** 생성 토큰 수. outputEstimated이면 서버 값이 없어 글자 수로 추정한 값이다. */
+    val outputTokens: Int? = null,
+    val outputEstimated: Boolean = false,
+    /** 첫 토큰부터 마지막 토큰까지 걸린 시간(초). */
+    val seconds: Double? = null,
     val citations: List<Citation> = emptyList(),
     val attachments: List<Attachment> = emptyList(),
     val error: String? = null,
@@ -50,6 +55,8 @@ data class AppSettings(
     val fallbackModel: String = "deepseek/deepseek-r1-0528",
     val autoFallback: Boolean = true,
     val temperature: Double = 0.7,
+    /** 최근에 고른 모델. 드롭다운 맨 위에 보여준다. */
+    val recentModels: List<String> = emptyList(),
     /** 답변 길이 상한. 0이면 모델과 크레딧이 허용하는 만큼 쓴다. */
     val maxTokens: Int = 16000,
     val mode: String = PresetMode.PWN.name,

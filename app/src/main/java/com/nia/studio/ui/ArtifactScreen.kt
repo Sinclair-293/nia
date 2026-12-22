@@ -27,9 +27,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.PrimaryTabRow
@@ -67,12 +67,12 @@ fun ArtifactScreen(artifact: Segment.Code, onClose: () -> Unit) {
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Default.Close, "닫기") }
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "닫기") }
                 Text("Artifacts · ${artifact.language.ifEmpty { "text" }}", Modifier.weight(1f))
                 if (tab == 1 && document != null) {
-                    IconButton(onClick = { reload++ }) { Icon(Icons.Default.Refresh, "다시 실행") }
+                    IconButton(onClick = { reload++ }) { Icon(Icons.Rounded.Refresh, "다시 실행") }
                 }
-                IconButton(onClick = { copy(artifact.code) }) { Icon(Icons.Default.ContentCopy, "코드 복사") }
+                IconButton(onClick = { copy(artifact.code) }) { Icon(Icons.Rounded.ContentCopy, "코드 복사") }
             }
             PrimaryTabRow(selectedTabIndex = tab) {
                 Tab(tab == 0, { tab = 0 }, text = { Text("코드 보기 (Code)") })
@@ -104,25 +104,25 @@ private fun CodeView(artifact: Segment.Code) {
     }
     SelectionContainer {
         LazyColumn(
-            Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+            Modifier.fillMaxSize().background(Palette.Code).horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
         ) {
             itemsIndexed(lines) { index, line ->
                 Row {
                     Text(
                         "${index + 1}",
-                        Modifier.width(48.dp).padding(end = 12.dp),
+                        Modifier.width(40.dp).padding(end = 8.dp),
                         color = Palette.Muted,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
                         textAlign = TextAlign.End,
                     )
                     Text(
                         line,
                         Modifier.padding(end = 16.dp),
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
                         softWrap = false,
                     )
                 }
@@ -151,7 +151,7 @@ private fun WebPreview(document: String) {
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 factory = { context ->
                     WebView(context).apply {
-                        setBackgroundColor(AndroidColor.rgb(0x1E, 0x1E, 0x1E))
+                        setBackgroundColor(AndroidColor.rgb(0x0D, 0x11, 0x17))
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
@@ -192,7 +192,7 @@ private fun WebPreview(document: String) {
         }
         if (errors.isNotEmpty()) {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 120.dp).background(Palette.Sidebar)
+                Modifier.fillMaxWidth().heightIn(max = 120.dp).background(Palette.Surface)
                     .verticalScroll(rememberScrollState()).padding(8.dp),
             ) {
                 errors.forEach {
