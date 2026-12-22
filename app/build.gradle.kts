@@ -19,8 +19,8 @@ android {
         applicationId = "com.nodus.app"
         minSdk = 34 // Galaxy S24+의 출시 버전(Android 14)부터 지원한다.
         targetSdk = 36
-        versionCode = 35
-        versionName = "1.18.2"
+        versionCode = 36
+        versionName = "1.18.3"
 
         // 두 기기 모두 64비트 ARM이다. ML Kit의 다른 CPU용 라이브러리(약 30MB)를 뺀다.
         ndk { abiFilters += "arm64-v8a" }
@@ -71,6 +71,12 @@ kotlin {
     }
 }
 
+// ML Kit이 진단 정보를 Google로 보내는 코드를 앱에 넣지 않는다. 빈자리는 com/google/android/datatransport의 대체품이 채운다.
+configurations.configureEach {
+    exclude(group = "com.google.android.datatransport", module = "transport-runtime")
+    exclude(group = "com.google.android.datatransport", module = "transport-backend-cct")
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.10.01"))
     implementation("androidx.compose.ui:ui")
@@ -89,5 +95,4 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 }

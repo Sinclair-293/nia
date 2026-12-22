@@ -97,8 +97,6 @@ androidx.vectordrawable:vectordrawable-animated
 androidx.versionedparcelable:versionedparcelable
 androidx.viewpager:viewpager
 com.google.android.datatransport:transport-api
-com.google.android.datatransport:transport-backend-cct
-com.google.android.datatransport:transport-runtime
 com.google.code.gson:gson
 com.google.errorprone:error_prone_annotations
 com.google.firebase:firebase-annotations

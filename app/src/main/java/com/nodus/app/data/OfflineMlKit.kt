@@ -9,7 +9,7 @@ import java.util.concurrent.Executor
 
 /**
  * ML Kit이 진단 정보를 보내지 못하게 한다. 보내는 길은 둘이다.
- * - Google 서버로 직접: AndroidManifest.xml에서 전송 부품(datatransport)을 뺐다.
+ * - Google 서버로 직접: 보내는 라이브러리(datatransport)를 앱에서 빼고 받은 정보를 버리는 대체품을 넣었다.
  * - 기기의 Google Play 서비스를 거쳐: 여기서 연결을 막는다.
  *
  * OCR 모델은 앱에 들어 있어 둘 다 없어도 된다.
