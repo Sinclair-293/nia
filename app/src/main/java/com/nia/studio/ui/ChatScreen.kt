@@ -180,8 +180,8 @@ private fun UserBubble(message: ChatMessage, onBranch: (() -> Unit)?) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             Surface(
                 Modifier.widthIn(max = minOf(this@BoxWithConstraints.maxWidth * 0.9f, 640.dp)),
-                color = Palette.UserBubble,
-                contentColor = Color.White,
+                color = Palette.Accent,
+                contentColor = Palette.OnAccent,
                 shape = RoundedCornerShape(6.dp),
             ) {
                 Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
@@ -491,7 +491,7 @@ private fun Composer(vm: ChatViewModel) {
                 MainButton(Icons.Rounded.Stop, "중단", Palette.Error, onClick = vm::stop)
             } else {
                 val ready = !vm.preparing && (vm.input.isNotBlank() || vm.pending.isNotEmpty())
-                MainButton(Icons.AutoMirrored.Rounded.Send, "전송", Palette.UserBubble, ready, vm::send)
+                MainButton(Icons.AutoMirrored.Rounded.Send, "전송", Palette.Accent, ready, vm::send)
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -523,7 +523,7 @@ private fun MainButton(icon: ImageVector, description: String, color: Color, ena
         shape = RoundedCornerShape(4.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, description, Modifier.size(26.dp), tint = if (enabled) Color.White else Palette.Disabled)
+            Icon(icon, description, Modifier.size(26.dp), tint = if (enabled) Palette.OnAccent else Palette.Disabled)
         }
     }
 }

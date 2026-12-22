@@ -2,5 +2,5 @@
     <style name="Theme.NiaStudio" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
     </style>
-    <color name="window_background">#0D1117</color>
+    <color name="window_background">#26282B</color>
 </resources>

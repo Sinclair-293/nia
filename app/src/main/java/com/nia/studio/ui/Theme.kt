@@ -23,37 +23,39 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nia.studio.R
 
-/** Cyber Deep Dark */
+/** 중립 회색 배경과 하늘색 강조 */
 object Palette {
-    val Background = Color(0xFF0D1117)
-    val Surface = Color(0xFF161B22)
-    val Raised = Color(0xFF21262D)
-    val UserBubble = Color(0xFF1F6FEB)
-    val Code = Color(0xFF010409)
-    val Border = Color(0xFF30363D)
-    val Text = Color(0xFFE6EDF3)
-    val Muted = Color(0xFF8B949E)
+    val Background = Color(0xFF26282B)
+    val Surface = Color(0xFF303236)
+    val Raised = Color(0xFF3B3E42)
+    /** 말풍선과 주요 버튼. 밝은 색이라 위에 올리는 글자는 OnAccent를 쓴다. */
+    val Accent = Color(0xFF7DD3FC)
+    val OnAccent = Color(0xFF10222D)
+    val Code = Color(0xFF1B1C1E)
+    val Border = Color(0xFF4C5055)
+    val Text = Color(0xFFF0F1F2)
+    val Muted = Color(0xFFB4B8BD)
 
     /** 누를 수 없는 아이콘 전용. 글자에는 쓰지 않는다. */
-    val Disabled = Color(0xFF6E7681)
-    val Blue = Color(0xFF58A6FF)
-    val Selected = Color(0xFF14305A)
-    val Error = Color(0xFFF85149)
+    val Disabled = Color(0xFF80848A)
+    val Blue = Accent
+    val Selected = Color(0xFF2B4E61)
+    val Error = Color(0xFFFF8A80)
 
     val Keyword = Color(0xFFFF7B72)
     val StringLiteral = Color(0xFFA5D6FF)
     val Number = Color(0xFF79C0FF)
-    val Comment = Color(0xFF8B949E)
+    val Comment = Color(0xFFA3A8AE)
     val Function = Color(0xFFD2A8FF)
 }
 
 private val colors = darkColorScheme(
-    primary = Palette.UserBubble,
-    onPrimary = Color.White,
+    primary = Palette.Accent,
+    onPrimary = Palette.OnAccent,
     primaryContainer = Palette.Selected,
     onPrimaryContainer = Palette.Text,
     secondary = Palette.Blue,
-    onSecondary = Palette.Background,
+    onSecondary = Palette.OnAccent,
     secondaryContainer = Palette.Selected,
     onSecondaryContainer = Palette.Text,
     background = Palette.Background,
@@ -70,7 +72,7 @@ private val colors = darkColorScheme(
     outline = Palette.Border,
     outlineVariant = Palette.Border,
     error = Palette.Error,
-    onError = Color.White,
+    onError = Palette.OnAccent,
 )
 
 /** Galaxy S24+와 Galaxy Tab S11에서 나오는 세 가지 화면. 분할 화면에서도 맞도록 기기 이름이 아니라 창 크기로 고른다. */

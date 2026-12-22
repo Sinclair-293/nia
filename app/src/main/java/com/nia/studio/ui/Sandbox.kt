@@ -27,7 +27,7 @@ fun createSandbox(
     onLoaded: (WebView) -> Unit = {},
     onGone: () -> Unit,
 ): WebView = WebView(context).apply {
-    setBackgroundColor(Color.rgb(0x0D, 0x11, 0x17))
+    setBackgroundColor(Color.rgb(0x26, 0x28, 0x2B))
     settings.apply {
         javaScriptEnabled = true
         domStorageEnabled = true
