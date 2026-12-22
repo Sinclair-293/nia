@@ -41,8 +41,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.data.ModelInfo
+import com.nodus.app.logic.DataPolicy
 import com.nodus.app.logic.contextLabel
 import com.nodus.app.logic.find
+import com.nodus.app.logic.policy
 import com.nodus.app.logic.priceLabel
 import com.nodus.app.logic.searchModels
 import com.nodus.app.net.Provider
@@ -157,10 +159,12 @@ private fun ModelRow(vm: ChatViewModel, model: ModelInfo, selected: Boolean, sho
             else -> listOfNotNull(
                 priceLabel(model),
                 vm.directProvider(model.id)?.let { "${it.label} 키" },
+                "악용 방지용 보관 있음".takeIf { model.safetyRetention && vm.settings.policy == DataPolicy.NO_RETENTION },
                 "변동 요금".takeIf { model.priceRules.isNotEmpty() },
             )
         }
         Meta((listOfNotNull(date) + detail).joinToString(" · "), maxLines = 2, strong = selected)
+        if (usable && vm.againstPolicy(model.id)) ErrorText("대화를 보관하지 않는 제공사 없음")
         if (usable && model.expires.isNotEmpty()) ErrorText("${model.expires} 종료 예정")
     }
 }

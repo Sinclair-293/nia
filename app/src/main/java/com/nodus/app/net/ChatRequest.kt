@@ -8,10 +8,12 @@ import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.PdfEngine
 import com.nodus.app.data.Role
 import com.nodus.app.logic.Compression
+import com.nodus.app.logic.DataPolicy
 import com.nodus.app.logic.ReasoningChoice
 import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.fenced
+import com.nodus.app.logic.policy
 import com.nodus.app.logic.searchMode
 import java.util.Base64
 
@@ -57,6 +59,7 @@ object ChatRequest {
                     .forEach { add(message(it, vision, readFile)) }
             })
             addProperty("stream", true)
+            addDataPolicy(settings.policy)
             if (includeSampling) {
                 addProperty("temperature", if (settings.strictMode) STRICT_TEMPERATURE else settings.temperature)
                 if (settings.strictMode) addProperty("top_p", STRICT_TOP_P)
@@ -109,13 +112,23 @@ object ChatRequest {
         })
     }
 
-    fun compress(model: String, text: String, maxTokens: Int): JsonObject = JsonObject().apply {
+    /** 조건에 맞는 제공사가 없으면 OpenRouter가 오류를 낸다. 그때 조건을 빼고 다시 보내면 안 된다. */
+    private fun JsonObject.addDataPolicy(policy: DataPolicy) {
+        if (policy == DataPolicy.ANY) return
+        add("provider", JsonObject().apply {
+            addProperty("data_collection", "deny")
+            if (policy == DataPolicy.NO_RETENTION) addProperty("zdr", true)
+        })
+    }
+
+    fun compress(model: String, text: String, maxTokens: Int, policy: DataPolicy): JsonObject = JsonObject().apply {
         addProperty("model", model)
         add("messages", JsonArray().apply {
             add(message("system", Compression.INSTRUCTION))
             add(message("user", "<prompt>\n$text\n</prompt>"))
         })
         addProperty("stream", true)
+        addDataPolicy(policy)
         addProperty("temperature", 0)
         addProperty("max_tokens", maxTokens)
     }

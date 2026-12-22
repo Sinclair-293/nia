@@ -18,6 +18,7 @@ fun SettingsScreen(vm: ChatViewModel) {
     FullScreen("설정", { vm.screen = Screen.CHAT }) {
         OpenRouterKeySection(vm)
         ProviderKeysSection(vm)
+        DataPolicySection(vm)
         CreditsSection(vm)
         Section("GitHub 연동") { GitHubForm(vm) }
         ModelsSection(vm)

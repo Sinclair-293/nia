@@ -161,6 +161,7 @@ private fun ModelRow(vm: ChatViewModel, label: String, slug: String, onSelect: (
                 info != null -> {
                     Meta(priceLabel(info), maxLines = 2)
                     priceRuleLabel(info)?.let { rules -> Meta(rules, maxLines = 6) }
+                    if (vm.againstPolicy(slug)) ErrorText("대화를 보관하지 않는 제공사가 없습니다. 다른 모델로 변경하세요.")
                     if (info.expires.isNotEmpty()) {
                         ErrorText("${info.expires} 종료 예정 · 다른 모델로 변경하세요.")
                     }

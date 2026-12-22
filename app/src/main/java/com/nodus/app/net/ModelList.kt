@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 import com.nodus.app.data.ModelInfo
 import com.nodus.app.data.PriceRule
 import com.nodus.app.data.ReasoningSupport
+import com.nodus.app.logic.NoRetentionModels
 import com.nodus.app.logic.ReasoningEffort
 
 /** 목록에 자격 조건을 알려 주는 필드가 없어 설명문으로 판별한다. 엔드포인트가 빈 것은 정상 별칭과 라우터도 마찬가지다. */
@@ -67,6 +68,15 @@ fun parseModels(json: String): List<ModelInfo> {
             reasoning = m.obj("reasoning")?.let(::reasoningSupport),
         )
     }.distinctBy { it.id }
+}
+
+/** 대화를 보관하지 않는 제공사 목록을 모델별로 묶는다. */
+fun parseNoRetention(json: String): NoRetentionModels {
+    val root = runCatching { JsonParser.parseString(json).asJsonObject }.getOrNull() ?: return emptyMap()
+    return root.items("data").filter { it.isJsonObject }.map { it.asJsonObject }
+        .mapNotNull { item -> item.str("model_id")?.let { it to (item.str("safety_retention") == "true") } }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { (_, safety) -> safety.all { it } }
 }
 
 private fun reasoningSupport(json: JsonObject) = ReasoningSupport(

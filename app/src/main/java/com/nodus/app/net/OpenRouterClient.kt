@@ -4,13 +4,14 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.nodus.app.data.Citation
 import com.nodus.app.data.ModelInfo
-import com.nodus.app.logic.cost
+import com.nodus.app.logic.NoRetentionModels
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -108,11 +109,19 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
     /** OpenRouter의 모든 모델. 로그인 없이 조회할 수 있다. */
     suspend fun models(): List<ModelInfo> = withContext(Dispatchers.IO) {
         val url = base.newBuilder().addPathSegment("models").addQueryParameter("output_modalities", "all").build()
-        http.newCall(Request.Builder().url(url).build()).execute().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw apiError(response.code, text)
-            parseModels(text).ifEmpty { throw IOException("모델 목록 응답 형식이 다릅니다.") }
-        }
+        parseModels(getPublic(url)).ifEmpty { throw IOException("모델 목록 응답 형식이 다릅니다.") }
+    }
+
+    /** 대화를 보관하지 않는 제공사가 있는 모델. 로그인 없이 조회할 수 있다. */
+    suspend fun noRetentionModels(): NoRetentionModels = withContext(Dispatchers.IO) {
+        val url = base.newBuilder().addPathSegments("endpoints/zdr").build()
+        parseNoRetention(getPublic(url)).ifEmpty { throw IOException("보관 정책 응답 형식이 다릅니다.") }
+    }
+
+    private fun getPublic(url: HttpUrl): String = http.newCall(Request.Builder().url(url).build()).execute().use { response ->
+        val text = response.body?.string().orEmpty()
+        if (!response.isSuccessful) throw apiError(response.code, text)
+        text
     }
 
     /**

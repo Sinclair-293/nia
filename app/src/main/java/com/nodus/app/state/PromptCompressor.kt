@@ -1,10 +1,12 @@
 package com.nodus.app.state
 
 import com.nodus.app.logic.Compression
+import com.nodus.app.logic.DataPolicy
 import com.nodus.app.logic.cost
 import com.nodus.app.logic.estimateTokens
 import com.nodus.app.logic.find
 import com.nodus.app.logic.formatUsd
+import com.nodus.app.logic.policy
 import com.nodus.app.net.ChatRequest
 import com.nodus.app.net.OpenRouterClient
 import com.nodus.app.net.StreamEvent
@@ -41,7 +43,9 @@ class PromptCompressor(
         val apiKey = settings.apiKey.trim()
         val masked = Compression.mask(tidy)?.takeIf { apiKey.isNotEmpty() } ?: return result(tidy, "공백과 중복만 정리")
         val available = listOfNotNull(spending.balance?.remaining, spending.limitLeft).minOrNull()
-        val model = Compression.chooseModel(catalog.models, catalog.find(settings.primaryModel), masked.tokens, available)
+        // 보관하지 않는 제공사는 학습에도 쓰지 않으므로, 두 단계 모두 그런 제공사가 없는 모델은 건너뛴다.
+        val candidates = if (settings.policy == DataPolicy.ANY) catalog.models else catalog.models.filter { it.noRetention != false }
+        val model = Compression.chooseModel(candidates, catalog.find(settings.primaryModel), masked.tokens, available)
             ?: return result(tidy, "공백과 중복만 정리 (AI 압축 효과 없음)")
 
         val reply = ask(apiKey, model.id, masked)
@@ -61,7 +65,7 @@ class PromptCompressor(
         var generationId: String? = null
         val received = try {
             withTimeoutOrNull(COMPRESS_TIMEOUT_MS) {
-                client.stream(apiKey, ChatRequest.compress(model, masked.text, masked.tokens + 64)).collect { event ->
+                client.stream(apiKey, ChatRequest.compress(model, masked.text, masked.tokens + 64, config.settings.policy)).collect { event ->
                     when (event) {
                         is StreamEvent.Meta -> generationId = event.id
                         is StreamEvent.Text -> answer.append(event.delta)

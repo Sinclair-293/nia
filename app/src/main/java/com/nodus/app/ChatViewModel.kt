@@ -228,6 +228,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshModels(manual: Boolean = false) = models.refresh(manual)
     fun usable(model: ModelInfo): Boolean = models.usable(model)
+    fun againstPolicy(model: String): Boolean = models.againstPolicy(model)
     fun directProvider(model: String): Provider? = models.directProvider(model)
 
     fun selectModel(id: String, asFallback: Boolean = false) = updateSettings {
@@ -252,7 +253,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun escalationProblem(model: String): String? {
         if (catalog.isEmpty() || directProvider(model) != null) return null
         val info = models.find(model) ?: return "목록에 없는 모델 · 설정에서 변경"
-        return if (usable(info)) null else "사용할 수 없는 모델 · 설정에서 변경"
+        return when {
+            !usable(info) -> "사용할 수 없는 모델 · 설정에서 변경"
+            againstPolicy(model) -> "대화를 보관하는 모델 · 설정에서 변경"
+            else -> null
+        }
     }
 
     // ---- 입력창 ----

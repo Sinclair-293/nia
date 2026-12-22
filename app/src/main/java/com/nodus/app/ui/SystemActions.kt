@@ -46,13 +46,17 @@ fun rememberShare(): (String) -> Unit {
 
 /** 크레딧은 OpenRouter 웹에서만 충전할 수 있다. */
 @Composable
-fun rememberTopUp(): () -> Unit {
+fun rememberTopUp(): () -> Unit = rememberAccountPage("credits")
+
+/** OpenRouter 계정의 설정 화면을 브라우저로 연다. */
+@Composable
+fun rememberAccountPage(page: String): () -> Unit {
     val context = LocalContext.current
     val fail = LocalFail.current
-    return remember(context, fail) {
+    return remember(context, fail, page) {
         {
             runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/settings/credits")))
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/settings/$page")))
             }.onFailure { fail("브라우저를 열 수 없습니다.") }
         }
     }

@@ -146,7 +146,7 @@ private fun RouletteChip(vm: ChatViewModel, spinning: () -> Boolean, onSpin: (St
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     QuickChip("roulette", "모델 룰렛", Icons.Rounded.Casino) {
-        val candidates = rouletteCandidates(vm.catalog, vm.settings.primaryModel)
+        val candidates = rouletteCandidates(vm.catalog.filterNot { vm.againstPolicy(it.id) }, vm.settings.primaryModel)
         if (spinning() || candidates.isEmpty()) return@QuickChip
         scope.launch {
             val picked = candidates.random()

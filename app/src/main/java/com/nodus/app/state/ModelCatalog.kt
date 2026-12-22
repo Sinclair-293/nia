@@ -8,14 +8,19 @@ import androidx.compose.runtime.setValue
 import com.nodus.app.data.AppSettings
 import com.nodus.app.data.CatalogStore
 import com.nodus.app.data.ModelInfo
+import com.nodus.app.logic.DataPolicy
+import com.nodus.app.logic.NoRetentionModels
 import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.find
+import com.nodus.app.logic.policy
 import com.nodus.app.logic.sameModel
 import com.nodus.app.logic.searchMode
+import com.nodus.app.logic.withRetention
 import com.nodus.app.net.OpenRouterClient
 import com.nodus.app.net.Provider
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 private const val MODELS_MAX_AGE_MS = 12 * 60 * 60 * 1000L
@@ -61,21 +66,34 @@ class ModelCatalog(
         loading = true
         scope.launch {
             try {
-                val loaded = client.models()
-                val known = models.map { it.id }.toSet()
+                val retention = async { noRetentionModels() }
+                // 보관 정책은 받을 때까지, 받지 못하면 그 뒤에도 전에 알던 값을 쓴다.
+                val received = client.models()
+                val known = models.associateBy { it.id }
+                val loaded = received.map { model ->
+                    known[model.id]?.let { model.copy(noRetention = it.noRetention, safetyRetention = it.safetyRetention) } ?: model
+                }
                 val shown = loaded.filter { !it.media }
                 val added = shown.count { it.id !in known }
                 models = loaded
                 if (manual) toast("모델 ${shown.size}개" + if (known.isEmpty()) "" else " · 새로 추가 ${added}개")
                 error = null
                 updatedAt = System.currentTimeMillis()
-                store.save(loaded)
+                retention.await()?.let { models = loaded.withRetention(it) }
+                store.save(models)
             } catch (e: IOException) {
                 error = describeError(e)
             } finally {
                 loading = false
             }
         }
+    }
+
+    /** 화면 표시에만 쓰므로 받지 못해도 오류로 다루지 않는다. */
+    private suspend fun noRetentionModels(): NoRetentionModels? = try {
+        client.noRetentionModels()
+    } catch (_: IOException) {
+        null
     }
 
     /** 오프라인이라 받지 못했거나 오래된 목록이면 다시 받는다. */
@@ -98,6 +116,10 @@ class ModelCatalog(
     /** 지금 모델을 쓰는 데 필요한 키가 없는지. */
     val keyMissing: Boolean get() = config.settings.let { it.apiKey.isBlank() && directProvider(it.primaryModel) == null }
 
+    /** 설정이 '보관 안 함'인데 그런 제공사가 없는 모델인지. 직접 연결하는 모델에는 이 설정이 적용되지 않는다. */
+    fun againstPolicy(model: String): Boolean = config.settings.policy == DataPolicy.NO_RETENTION &&
+        find(model)?.noRetention == false && directProvider(model) == null
+
     fun readsImages(model: String): Boolean = find(model)?.vision ?: true
 
     /**
@@ -108,7 +130,7 @@ class ModelCatalog(
         val primary = settings.primaryModel.trim()
         val direct = directProvider(primary, settings)
         val fallback = settings.fallbackModel.trim().takeIf {
-            settings.autoFallback && it.isNotEmpty() && it != primary && (models.isEmpty() || find(it)?.chat == true) &&
+            settings.autoFallback && it.isNotEmpty() && it != primary && (models.isEmpty() || find(it)?.chat == true) && !againstPolicy(it) &&
                 (direct == null || directProvider(it, settings) == direct) &&
                 // 제공사에 직접 연결하는 모델은 웹 검색을 할 수 없다.
                 (if (directProvider(it, settings) != null) settings.searchMode == SearchMode.OFF else settings.apiKey.isNotBlank())

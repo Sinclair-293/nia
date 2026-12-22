@@ -133,6 +133,8 @@ data class AppSettings(
     /** owner/repo */
     val githubRepo: String = "",
     val githubBranch: String = "main",
+    /** DataPolicy 이름 */
+    val dataPolicy: String = "NO_TRAINING",
 )
 
 /** slug가 비어 있으면 OpenRouter 기본 동작(모델 자체 지원, 없으면 유료 OCR)을 따른다. */
@@ -190,6 +192,10 @@ data class ModelInfo(
     val media: Boolean = false,
     /** 도구 호출을 지원하는지. 모르면 지원하지 않는 것으로 본다. */
     val tools: Boolean = false,
+    /** 대화를 보관하지 않는 제공사가 있는지. 모르면 null이다. */
+    val noRetention: Boolean? = null,
+    /** 그런 제공사가 모두 악용 방지용으로는 보관할 수 있는지 */
+    val safetyRetention: Boolean = false,
 )
 
 /** efforts가 비어 있으면 강도를 고를 수 없는 모델이다. mandatory면 추론을 끌 수 없다. */
