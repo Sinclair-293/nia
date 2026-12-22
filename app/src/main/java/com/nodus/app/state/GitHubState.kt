@@ -1,4 +1,4 @@
-package com.nodus.app
+package com.nodus.app.state
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,6 +10,7 @@ import com.nodus.app.logic.RepoFile
 import com.nodus.app.logic.RepoLink
 import com.nodus.app.logic.commitMessage
 import com.nodus.app.logic.decodeUtf8
+import com.nodus.app.logic.find
 import com.nodus.app.logic.formatSize
 import com.nodus.app.logic.isAllCrlf
 import com.nodus.app.logic.isRepoPath

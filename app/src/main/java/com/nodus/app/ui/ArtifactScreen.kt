@@ -54,7 +54,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.nodus.app.ArtifactState
 import com.nodus.app.ChatViewModel
 import com.nodus.app.data.saveToDownloads
 import com.nodus.app.logic.ArtifactPreview
@@ -63,6 +62,7 @@ import com.nodus.app.logic.codeLines
 import com.nodus.app.logic.hasMachineCode
 import com.nodus.app.logic.sandboxOrigin
 import com.nodus.app.logic.takeWhole
+import com.nodus.app.state.ArtifactState
 import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

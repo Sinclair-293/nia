@@ -33,12 +33,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.gson.Gson
 import com.google.gson.JsonParser
-import com.nodus.app.ArtifactState
 import com.nodus.app.logic.consoleOrigin
 import com.nodus.app.logic.consoleRuntime
 import com.nodus.app.logic.takeWhole
 import com.nodus.app.net.int
 import com.nodus.app.net.str
+import com.nodus.app.state.ArtifactState
 
 data class ConsoleLine(val text: String, val isError: Boolean)
 

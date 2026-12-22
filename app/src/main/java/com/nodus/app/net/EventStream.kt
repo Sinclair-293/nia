@@ -1,0 +1,64 @@
+package com.nodus.app.net
+
+import com.nodus.app.data.Citation
+import com.nodus.app.logic.cost
+import com.nodus.app.ui.Meta
+import java.io.IOException
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.isActive
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+
+sealed interface StreamEvent {
+    /** 생성 ID와 실제로 응답한 모델. */
+    data class Meta(val id: String, val model: String) : StreamEvent
+    data class Text(val delta: String) : StreamEvent
+    data class Reasoning(val delta: String) : StreamEvent
+    data class Cite(val citation: Citation) : StreamEvent
+    data class Finish(val reason: String) : StreamEvent
+    data class Usage(
+        val cost: Double?,
+        val outputTokens: Int?,
+        val promptTokens: Int? = null,
+        val reasoningTokens: Int = 0,
+        /** 입력 중 캐시에서 읽은 토큰과 캐시에 저장한 토큰. 모르면 null이다. */
+        val cachedTokens: Int? = null,
+        val writtenTokens: Int? = null,
+    ) : StreamEvent
+}
+
+/** 요청을 보내고 [read]가 읽은 이벤트를 차례로 내보낸다. 수집을 취소하면 awaitClose가 HTTP 연결을 끊는다. */
+internal fun eventStream(
+    http: OkHttpClient,
+    request: () -> Request,
+    read: (Response, (StreamEvent) -> Boolean) -> Unit,
+): Flow<StreamEvent> = callbackFlow {
+    val call = http.newCall(request())
+
+    /** 사용자가 중단해 연결을 끊었을 때 나는 오류는 통신 오류가 아니다. */
+    fun fail(e: IOException) {
+        if (isActive) close(e)
+    }
+    call.enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) = fail(e)
+
+        override fun onResponse(call: Call, response: Response) {
+            try {
+                response.use { read(it) { event -> trySendBlocking(event).isSuccess } }
+                close()
+            } catch (e: IOException) {
+                fail(e)
+            } catch (e: RuntimeException) {
+                // 예상과 다른 형식의 응답 때문에 앱이 종료되지 않게 한다.
+                fail(IOException("응답을 해석할 수 없습니다.", e))
+            }
+        }
+    })
+    awaitClose { call.cancel() }
+}

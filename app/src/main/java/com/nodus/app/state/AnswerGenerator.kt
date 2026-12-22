@@ -1,0 +1,252 @@
+package com.nodus.app.state
+
+import com.google.gson.JsonObject
+import com.nodus.app.Alert
+import com.nodus.app.data.AppSettings
+import com.nodus.app.data.AttachmentStore
+import com.nodus.app.data.ChatMessage
+import com.nodus.app.data.Role
+import com.nodus.app.logic.PromptBuilder
+import com.nodus.app.logic.PromptCache
+import com.nodus.app.logic.ReasoningChoice
+import com.nodus.app.logic.ReasoningEffort
+import com.nodus.app.logic.RefusalDetector
+import com.nodus.app.logic.SpendPlanner
+import com.nodus.app.logic.find
+import com.nodus.app.logic.reasoningFor
+import com.nodus.app.logic.sameModel
+import com.nodus.app.net.ApiException
+import com.nodus.app.net.ChatRequest
+import com.nodus.app.net.DirectClient
+import com.nodus.app.net.DirectRequest
+import com.nodus.app.net.OpenRouterClient
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * 요청 하나의 종류.
+ * @property previous 새 답변과 함께 버전으로 묶을 이전 답변들
+ * @property extra 요청에만 넣고 대화에는 남기지 않는 메시지
+ * @property shown 새 답변을 받기 전에 보이던 버전의 ID
+ * @property base 이어서 쓸 답변. 있으면 새 메시지를 만들지 않고 이 메시지의 뒤에 붙인다.
+ */
+class Turn(
+    val previous: List<ChatMessage> = emptyList(),
+    val extra: List<ChatMessage> = emptyList(),
+    val base: ChatMessage? = null,
+    val shown: String? = null,
+)
+
+/** 모델이 거부하면 빼고 다시 보낼 수 있는 요청 항목 */
+private data class Options(
+    val sampling: Boolean = true,
+    val caching: Boolean,
+    val summary: Boolean,
+    val reasoning: ReasoningChoice,
+) {
+    /** 거부당한 항목만 뺀다. 그런 항목 때문에 난 오류가 아니면 null이다. */
+    fun without(e: ApiException): Options? {
+        fun rejected(names: String) = e.code == 400 && Regex(names, RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())
+        return when {
+            // 일부 모델은 temperature/top_p나 둘의 동시 지정을 거부한다.
+            sampling && rejected("temperature|top_p|sampling") -> copy(sampling = false)
+            caching && rejected("cache_control|session_id") -> copy(caching = false)
+            // 조직 인증을 마치지 않은 OpenAI 계정은 추론 요약을 받을 수 없다.
+            summary && rejected("summar|display") -> copy(summary = false)
+            reasoning != ReasoningChoice.Default && rejected("reasoning|effort|thinking") -> copy(reasoning = ReasoningChoice.Default)
+            else -> null
+        }
+    }
+}
+
+/** 대화의 마지막 질문에 대한 답변을 받아 대화에 적는다. */
+class AnswerGenerator(
+    private val client: OpenRouterClient,
+    private val config: SettingsState,
+    private val catalog: ModelCatalog,
+    private val chats: Conversations,
+    private val files: AttachmentStore,
+    private val tokens: TokenMeter,
+    private val spending: Spending,
+    private val check: SendCheck,
+    private val alert: (Alert) -> Unit,
+) {
+    private val directClient = DirectClient()
+
+    /**
+     * 답변을 받는다.
+     * @return 오류 없이 받았는지. 실패해서 이전 답변으로 되돌렸을 때도 false다.
+     */
+    suspend fun answer(sessionId: String, models: List<String>, plan: SpendPlanner.Plan.Send, turn: Turn): Boolean {
+        try {
+            receive(sessionId, models, plan, turn)
+            return chats.messages(sessionId).lastOrNull()?.error == null
+        } finally {
+            restorePrevious(sessionId, turn)
+        }
+    }
+
+    /** 모델이 거절하고 [models]에 예비 모델이 있으면 그 모델로 한 번 더 받는다. */
+    private suspend fun receive(sessionId: String, models: List<String>, plan: SpendPlanner.Plan.Send, turn: Turn) {
+        val settings = config.settings
+        val primary = models.first()
+        val fallback = models.getOrNull(1)
+        val first = Attempt(settings, sessionId, primary, fallback, plan, turn).run()
+        // models 라우팅으로 이미 예비 모델이 답했다면 다시 시도할 이유가 없다.
+        if (fallback == null || !first.refused || sameModel(first.model, fallback)) return
+        // 첫 응답의 비용이 반영된 잔액과 한도로 다시 검사한다. 보낼 수 없으면 거절한 답변을 그대로 둔다.
+        val history = chats.messages(sessionId).filterNot { it.id == first.messageId }
+        val next = check.plan(history + turn.extra, listOf(fallback)) ?: return
+        chats.replaceMessage(sessionId, first.messageId) {
+            ChatMessage(id = it.id, role = Role.NOTICE, content = "응답 거절 감지 · 예비 모델($fallback)로 자동 전환")
+        }
+        Attempt(settings, sessionId, fallback, null, next, turn).run()
+    }
+
+    /** 다시 생성하거나 검토를 맡긴 답변이 내용 없이 끝났으면 이전 답변으로 되돌리고 이유를 알린다. */
+    private fun restorePrevious(sessionId: String, turn: Turn) {
+        val blank = chats.messages(sessionId).lastOrNull()
+            ?.takeIf { it.role == Role.ASSISTANT && it.content.isBlank() && it.versions.isNotEmpty() } ?: return
+        chats.replaceMessage(sessionId, blank.id) { it.withoutBlank(turn.shown) }
+        if (blank.error != ChatMessage.STOPPED) {
+            alert(Alert("${blank.error ?: "모델이 답변을 거절했습니다."}\n\n새 답변을 받지 못해 이전 답변을 유지합니다."))
+        }
+    }
+
+    private class Outcome(val messageId: String, val model: String, val refused: Boolean)
+
+    /** 한 번의 API 호출. 어시스턴트 메시지 하나로 스트리밍하고, 네트워크 오류는 메시지에 기록한다. */
+    private inner class Attempt(
+        private val settings: AppSettings,
+        private val sessionId: String,
+        private val model: String,
+        private val fallback: String?,
+        private val plan: SpendPlanner.Plan.Send,
+        private val turn: Turn,
+    ) {
+        private val apiKey = settings.apiKey.trim()
+        private val direct = catalog.directProvider(model, settings)
+        private val info = catalog.find(model)
+        private val system = PromptBuilder.build(settings, config.personalization)
+        private val history = chats.messages(sessionId) + turn.extra
+        private val answer = AnswerBuilder(model, turn.base)
+        private var lastFlush = 0L
+        private var lastSave = System.currentTimeMillis()
+
+        suspend fun run(): Outcome {
+            var options = Options(
+                caching = PromptCache.use(settings, model, history + turn.previous + listOfNotNull(turn.base), System.currentTimeMillis()),
+                summary = direct != null,
+                reasoning = reasoningFor(info, ReasoningEffort.of(settings.reasoningEffort)),
+            )
+            val messageId = (turn.base ?: addMessage()).id
+            try {
+                while (true) {
+                    try {
+                        stream(messageId, options)
+                        break
+                    } catch (e: ApiException) {
+                        options = (if (answer.isEmpty) options.without(e) else null) ?: throw e
+                    }
+                }
+                answer.error = problem()
+            } catch (e: CancellationException) {
+                answer.error = ChatMessage.STOPPED
+                throw e
+            } catch (e: IOException) {
+                answer.error = describeError(e, direct)
+            } finally {
+                finish(messageId)
+            }
+            return Outcome(messageId, answer.served, answer.error == null && RefusalDetector.isRefusal(answer.text, answer.finish))
+        }
+
+        private fun addMessage() = ChatMessage(
+            role = Role.ASSISTANT,
+            model = model,
+            versions = turn.previous,
+            versionIndex = turn.previous.size,
+        ).also { chats.append(sessionId, it) }
+
+        private suspend fun stream(messageId: String, options: Options) {
+            val body = withContext(Dispatchers.IO) { requestBody(options) }
+            val events = if (direct == null) client.stream(apiKey, body) else directClient.stream(direct, direct.key(settings), model, body)
+            events.collect { event ->
+                answer.add(event)
+                val now = System.currentTimeMillis()
+                // 답변이 길수록 화면을 다시 그리는 비용이 커지므로 간격을 늘린다.
+                if (now - lastFlush >= 60 + answer.length / 200) {
+                    lastFlush = now
+                    chats.replaceMessage(sessionId, messageId, answer::applyTo)
+                }
+                // 생성 도중 앱이 종료돼도 받은 내용은 남도록 주기적으로 저장한다.
+                if (now - lastSave >= 3000) {
+                    lastSave = now
+                    chats.persist(sessionId)
+                }
+            }
+        }
+
+        private fun requestBody(options: Options): JsonObject {
+            val images = history.any { m -> m.attachments.any { it.isImage } }
+            // 서버가 이미지를 못 읽는 예비 모델로 넘기면 오류가 나므로 그런 모델은 목록에서 뺀다.
+            // 제공사에 직접 연결하는 모델은 OpenRouter의 자동 전환과 함께 쓸 수 없다.
+            val routed = fallback?.takeIf {
+                direct == null && catalog.directProvider(it, settings) == null && (!images || catalog.readsImages(it))
+            }
+            val request = ChatRequest.build(
+                settings = settings,
+                model = model,
+                fallback = routed,
+                systemPrompt = system,
+                history = history,
+                maxTokens = plan.maxTokens ?: info?.maxOutput.takeIf { direct != null },
+                includeSampling = options.sampling,
+                reasoning = options.reasoning,
+                vision = catalog.readsImages(model),
+                cacheSession = sessionId.takeIf { options.caching },
+                readFile = files::read,
+            )
+            return if (direct == null) request else DirectRequest.from(direct, request, options.summary)
+        }
+
+        /** 연결은 정상적으로 끝났지만 답변이 비었거나 잘렸으면 그 이유 */
+        private fun problem(): String? {
+            val blank = answer.text.isBlank()
+            return when {
+                answer.finish == "length" && blank ->
+                    "추론에 응답 토큰을 모두 써서 답변이 없습니다. " +
+                        if (plan.limited) "잔액이나 사용 한도가 부족하므로 설정에서 추론 강도를 낮추세요."
+                        else "설정에서 추론 강도를 낮추거나 최대 응답 토큰을 늘리세요."
+                answer.finish == "length" && plan.limited ->
+                    "잔액 또는 사용 한도에 맞춘 ${plan.maxTokens}토큰 제한에 도달해 답변이 잘렸습니다."
+                answer.finish == "length" -> "최대 응답 토큰에 도달해 답변이 잘렸습니다. 설정에서 늘리세요."
+                blank && answer.finish != "content_filter" && answer.finish != "refusal" -> "모델이 빈 응답을 보냈습니다."
+                else -> null
+            }
+        }
+
+        /** 받은 만큼을 대화에 적고 요금을 기록한다. 중단하거나 실패했을 때도 부른다. */
+        private fun finish(messageId: String) {
+            answer.ended = true
+            // 제공사는 금액을 알려 주지 않으므로 토큰 수와 목록의 가격으로 계산한다. 응답이 시작되기 전에 실패했으면 요금이 없다.
+            if (direct != null && answer.generationId != null) {
+                answer.cost = answer.priceBy(info) { tokens.estimate(model, history) }
+            }
+            chats.replaceMessage(sessionId, messageId, answer::applyTo)
+            if (direct != null) {
+                answer.cost?.let(spending::addDirect)
+            } else {
+                spending.record(apiKey, answer.generationId, answer.cost) { late ->
+                    chats.replaceEverywhere(messageId) { it.plusCost(late) }
+                }
+            }
+            // 검색 결과와 PDF는 앱이 셀 수 없으므로 그런 요청으로는 보정하지 않는다.
+            val countable = !settings.webSearch && history.none { m -> m.attachments.any { it.isPdf || it.isImage } }
+            val actual = answer.promptTokens
+            if (actual != null && countable && sameModel(answer.served, model)) tokens.learn(model, system, history, actual)
+        }
+    }
+}

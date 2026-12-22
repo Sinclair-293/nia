@@ -1,4 +1,4 @@
-package com.nodus.app
+package com.nodus.app.state
 
 import android.os.SystemClock
 import androidx.compose.runtime.getValue

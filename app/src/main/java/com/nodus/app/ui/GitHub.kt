@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -20,8 +20,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -34,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -42,13 +45,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import com.nodus.app.ChatViewModel
-import com.nodus.app.PushDraft
 import com.nodus.app.Screen
 import com.nodus.app.logic.lineCount
 import com.nodus.app.logic.normalizeRepo
 import com.nodus.app.logic.searchPaths
+import com.nodus.app.state.PushDraft
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -168,9 +170,8 @@ fun PushDialog(vm: ChatViewModel, draft: PushDraft) {
     val question = draft.question
     AlertDialog(
         onDismissRequest = github::cancelPush,
-        // 기본 너비는 폰에서 긴 경로를 보기에 좁다.
-        modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 520.dp).fillMaxWidth().dialogBorder(),
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.wideDialog(),
+        properties = WideDialog,
         shape = DialogShape,
         title = { Text("GitHub Push") },
         text = {

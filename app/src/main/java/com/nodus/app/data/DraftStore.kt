@@ -2,7 +2,6 @@ package com.nodus.app.data
 
 import android.content.Context
 import android.util.AtomicFile
-import android.util.Log
 import com.google.gson.Gson
 import com.nodus.app.logic.RepoLink
 import java.io.File
@@ -40,17 +39,6 @@ class DraftStore(context: Context) {
     }
 
     fun save(drafts: Drafts) {
-        scope.launch {
-            runCatching {
-                val out = file.startWrite()
-                try {
-                    out.write(gson.toJson(drafts).toByteArray())
-                    file.finishWrite(out)
-                } catch (e: Exception) {
-                    file.failWrite(out)
-                    throw e
-                }
-            }.onFailure { Log.e("DraftStore", "작업 내용 저장 실패", it) }
-        }
+        scope.launch { file.replaceWith("작업 내용") { gson.toJson(drafts) } }
     }
 }

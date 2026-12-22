@@ -48,10 +48,10 @@ import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nodus.app.ArtifactState
 import com.nodus.app.logic.EDITOR_SYMBOLS
 import com.nodus.app.logic.EDITOR_TAB
 import com.nodus.app.logic.lineNumbers
+import com.nodus.app.state.ArtifactState
 
 /** 글자를 칠 때마다 전체를 다시 강조하므로 큰 파일에서는 끈다. */
 private const val HIGHLIGHT_LIMIT = 20_000

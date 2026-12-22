@@ -1,0 +1,136 @@
+package com.nodus.app.net
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.nodus.app.data.AppSettings
+import com.nodus.app.data.Attachment
+import com.nodus.app.data.ChatMessage
+import com.nodus.app.data.PdfEngine
+import com.nodus.app.data.Role
+import com.nodus.app.logic.Compression
+import com.nodus.app.logic.ReasoningChoice
+import com.nodus.app.logic.fenced
+import java.util.Base64
+
+object ChatRequest {
+    const val STRICT_TEMPERATURE = 0.05
+    const val STRICT_TOP_P = 0.3
+
+    fun online(model: String): String = if (model.endsWith(":online")) model else "$model:online"
+
+    /**
+     * fallback이 있으면 `models` 배열 라우팅을, 없으면 단일 `model`을 쓴다.
+     * @param cacheSession 이전 대화를 캐시에 저장하려면 대화의 ID. 같은 ID의 요청은 캐시가 있는 같은 제공사로 간다.
+     */
+    fun build(
+        settings: AppSettings,
+        model: String,
+        fallback: String?,
+        systemPrompt: String,
+        history: List<ChatMessage>,
+        maxTokens: Int?,
+        includeSampling: Boolean = true,
+        reasoning: ReasoningChoice = ReasoningChoice.Default,
+        vision: Boolean = true,
+        cacheSession: String? = null,
+        readFile: (Attachment) -> ByteArray? = { null },
+    ): JsonObject {
+        val slugs = listOfNotNull(model, fallback).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            .map { if (settings.webSearch) online(it) else it }
+        return JsonObject().apply {
+            if (slugs.size > 1) {
+                add("models", JsonArray().apply { slugs.forEach { add(it) } })
+            } else {
+                addProperty("model", slugs.first())
+            }
+            add("messages", JsonArray().apply {
+                add(message("system", systemPrompt))
+                history.filter { it.role != Role.NOTICE && (it.content.isNotBlank() || it.attachments.isNotEmpty()) }
+                    .forEach { add(message(it, vision, readFile)) }
+            })
+            addProperty("stream", true)
+            if (includeSampling) {
+                addProperty("temperature", if (settings.strictMode) STRICT_TEMPERATURE else settings.temperature)
+                if (settings.strictMode) addProperty("top_p", STRICT_TOP_P)
+            }
+            when (reasoning) {
+                ReasoningChoice.Default -> {}
+                ReasoningChoice.On -> add("reasoning", JsonObject().apply { addProperty("enabled", true) })
+                is ReasoningChoice.Effort -> add("reasoning", JsonObject().apply { addProperty("effort", reasoning.effort.slug) })
+            }
+            if (maxTokens != null) addProperty("max_tokens", maxTokens)
+            if (cacheSession != null) {
+                // 맨 위에 넣으면 마지막 메시지까지 저장하고, 다음 요청은 겹치는 앞부분을 읽는다.
+                add("cache_control", JsonObject().apply { addProperty("type", "ephemeral") })
+                addProperty("session_id", cacheSession)
+            }
+            val engine = PdfEngine.of(settings.pdfEngine).slug
+            if (engine.isNotEmpty() && history.any { m -> m.attachments.any { it.isPdf } }) {
+                add("plugins", JsonArray().apply {
+                    add(JsonObject().apply {
+                        addProperty("id", "file-parser")
+                        add("pdf", JsonObject().apply { addProperty("engine", engine) })
+                    })
+                })
+            }
+        }
+    }
+
+    fun compress(model: String, text: String, maxTokens: Int): JsonObject = JsonObject().apply {
+        addProperty("model", model)
+        add("messages", JsonArray().apply {
+            add(message("system", Compression.INSTRUCTION))
+            add(message("user", "<prompt>\n$text\n</prompt>"))
+        })
+        addProperty("stream", true)
+        addProperty("temperature", 0)
+        addProperty("max_tokens", maxTokens)
+    }
+
+    /** 첨부가 있으면 content를 배열로 만든다. PDF는 file 항목, 나머지는 text 항목이다. */
+    private fun message(message: ChatMessage, vision: Boolean, readFile: (Attachment) -> ByteArray?): JsonObject {
+        if (message.attachments.isEmpty()) return message(message.role, message.content)
+        val parts = JsonArray()
+        if (message.content.isNotBlank()) parts.add(textPart(message.content))
+        for (file in message.attachments) {
+            if (file.isImage && !vision) {
+                parts.add(textPart("[이미지 ${file.name}: 이 모델은 이미지를 읽지 못해 제외함]"))
+                continue
+            }
+            val bytes = readFile(file)
+            parts.add(
+                when {
+                    bytes == null -> textPart("[첨부 파일 ${file.name}: 이 기기에 파일이 없어 내용을 보내지 못함]")
+                    file.isImage -> JsonObject().apply {
+                        addProperty("type", "image_url")
+                        add("image_url", JsonObject().apply {
+                            addProperty("url", "data:${file.mime};base64," + Base64.getEncoder().encodeToString(bytes))
+                        })
+                    }
+                    file.isPdf -> JsonObject().apply {
+                        addProperty("type", "file")
+                        add("file", JsonObject().apply {
+                            addProperty("filename", file.name)
+                            addProperty("file_data", "data:application/pdf;base64," + Base64.getEncoder().encodeToString(bytes))
+                        })
+                    }
+                    else -> textPart("첨부 파일: ${file.name}\n" + fenced(bytes.toString(Charsets.UTF_8), file.name))
+                },
+            )
+        }
+        return JsonObject().apply {
+            addProperty("role", message.role)
+            add("content", parts)
+        }
+    }
+
+    private fun textPart(text: String) = JsonObject().apply {
+        addProperty("type", "text")
+        addProperty("text", text)
+    }
+
+    private fun message(role: String, content: String) = JsonObject().apply {
+        addProperty("role", role)
+        addProperty("content", content)
+    }
+}

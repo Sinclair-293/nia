@@ -1,0 +1,107 @@
+package com.nodus.app.state
+
+import com.nodus.app.Alert
+import com.nodus.app.AlertAction
+import com.nodus.app.data.ChatMessage
+import com.nodus.app.data.Role
+import com.nodus.app.logic.FollowUp
+import com.nodus.app.logic.PromptCache
+import com.nodus.app.logic.SpendPlanner
+import com.nodus.app.logic.find
+import com.nodus.app.logic.formatSize
+import com.nodus.app.logic.formatUsd
+import com.nodus.app.logic.rate
+
+private const val MAX_REQUEST_ATTACHMENT_BYTES = 20L * 1024 * 1024
+
+/** 보내기 전에 키, 모델, 첨부, 비용을 확인한다. */
+class SendCheck(
+    private val config: SettingsState,
+    private val catalog: ModelCatalog,
+    private val spending: Spending,
+    private val tokens: TokenMeter,
+    private val alert: (Alert) -> Unit,
+) {
+    /** 보낼 수 있으면 요청 계획을, 막아야 하면 이유를 알리고 null을 돌려준다. */
+    fun plan(history: List<ChatMessage>, models: List<String>): SpendPlanner.Plan.Send? {
+        val problem = setupProblem(models.first()) ?: contentProblem(history, models.first()) ?: limitProblem(models.first())
+        if (problem != null) {
+            alert(problem)
+            return null
+        }
+        return affordable(history, models)
+    }
+
+    private fun setupProblem(model: String): Alert? {
+        val direct = catalog.directProvider(model)
+        return when {
+            direct == null && config.settings.apiKey.isBlank() -> Alert("OpenRouter API 키를 먼저 등록하세요.", AlertAction.SETTINGS)
+            model.isBlank() -> Alert("모델을 먼저 선택하세요.", AlertAction.SETTINGS)
+            direct != null && config.settings.webSearch ->
+                Alert("${direct.label}에 직접 연결하는 모델은 웹 검색을 지원하지 않습니다. 웹 검색을 끄고 다시 보내세요.")
+            else -> null
+        }
+    }
+
+    private fun contentProblem(history: List<ChatMessage>, model: String): Alert? {
+        // 지난 질문의 이미지는 빼고 보낼 수 있지만, 지금 묻는 이미지가 빠지면 답이 틀린다.
+        val question = history.lastOrNull { it.role == Role.USER && it.content != FollowUp.ESCALATE && it.content != FollowUp.CONTINUE }
+        if (question != null && question.attachments.any { it.isImage } && !catalog.readsImages(model)) {
+            return Alert("$model 모델은 이미지를 읽지 못합니다. 이미지를 지원하는 모델을 선택하세요.")
+        }
+        if (history.sumOf { m -> m.attachments.sumOf { it.size } } > MAX_REQUEST_ATTACHMENT_BYTES) {
+            return Alert("대화의 첨부 파일 합계가 ${formatSize(MAX_REQUEST_ATTACHMENT_BYTES)}를 초과했습니다. 새 대화를 시작하세요.")
+        }
+        return null
+    }
+
+    private fun limitProblem(model: String): Alert? {
+        spending.reachedLimit?.let {
+            return Alert(
+                "설정한 사용 한도(${formatUsd(it)})에 도달했습니다. 설정에서 한도를 늘리거나 사용량을 초기화하세요.",
+                AlertAction.SETTINGS,
+            )
+        }
+        // 제공사는 금액을 알려 주지 않으므로, 목록에 가격이 없으면 얼마를 썼는지 셀 수 없어 한도도 지킬 수 없다.
+        if (catalog.directProvider(model) != null && spending.limitLeft != null && catalog.find(model)?.rate(0) == null) {
+            return Alert(
+                "$model 모델은 목록에 가격이 없어 사용 한도를 적용할 수 없습니다. " +
+                    "모델 목록을 새로고침하거나, 한도 없이 쓰려면 설정에서 한도 잠금을 끄세요.",
+                AlertAction.SETTINGS,
+            )
+        }
+        return null
+    }
+
+    /** 잔액과 한도에 맞춰 답변 길이를 정한다. */
+    private fun affordable(history: List<ChatMessage>, models: List<String>): SpendPlanner.Plan.Send? {
+        val direct = catalog.directProvider(models.first()) != null
+        // 직접 연결한 요청의 요금은 제공사가 청구하므로 OpenRouter 잔액과 무관하다.
+        val left = if (direct) null else spending.balance?.remaining
+        val limitLeft = spending.limitLeft
+        val routed = if (direct) models.take(1) else models.filter { catalog.directProvider(it) == null }
+        val inputFactor = if (PromptCache.supports(config.settings, models.first())) PromptCache.WRITE_FACTOR else 1.0
+        val input = tokens.estimate(models.first(), history)
+        fun plan(available: Double?) =
+            SpendPlanner.plan(config.settings.maxTokens, routed.map(catalog::find), input, available, inputFactor)
+
+        var plan = plan(listOfNotNull(left, limitLeft).minOrNull())
+        // 조회에 실패해 옛 잔액만 안다면 그사이 충전했을 수 있으므로 막지 않고 서버의 판단에 맡긴다.
+        if (plan is SpendPlanner.Plan.Insufficient && spending.balanceError != null) plan = plan(limitLeft)
+        if (plan is SpendPlanner.Plan.Send) return plan
+        if (limitLeft != null && (left == null || limitLeft < left || spending.balanceError != null)) {
+            alert(Alert("남은 사용 한도(${formatUsd(limitLeft)})로는 전송할 수 없습니다.", AlertAction.SETTINGS))
+            return null
+        }
+        spending.refreshBalance()
+        val shown = formatUsd(left ?: 0.0)
+        alert(
+            if (spending.balance?.isKeyLimit == true) {
+                Alert("API 키 한도가 부족합니다 (잔여 $shown). OpenRouter 키 설정에서 한도를 늘리세요.")
+            } else {
+                Alert("선불 크레딧이 부족합니다 (잔액 $shown). 충전하거나 더 저렴한 모델을 선택하세요.", AlertAction.TOP_UP)
+            },
+        )
+        return null
+    }
+}

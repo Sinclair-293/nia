@@ -1,0 +1,115 @@
+package com.nodus.app.state
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.nodus.app.data.AppSettings
+import com.nodus.app.data.CatalogStore
+import com.nodus.app.data.ModelInfo
+import com.nodus.app.logic.find
+import com.nodus.app.logic.sameModel
+import com.nodus.app.net.OpenRouterClient
+import com.nodus.app.net.Provider
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+private const val MODELS_MAX_AGE_MS = 12 * 60 * 60 * 1000L
+
+/** OpenRouter의 모델 목록과, 그 목록과 등록된 키로 어디에 요청할지 정하는 규칙. */
+class ModelCatalog(
+    private val scope: CoroutineScope,
+    private val store: CatalogStore,
+    private val client: OpenRouterClient,
+    private val config: SettingsState,
+    private val toast: (String) -> Unit,
+) {
+    /** 모든 OpenRouter 모델 */
+    var models by mutableStateOf<List<ModelInfo>>(emptyList())
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    /** 지금 목록을 서버에서 받은 시각(밀리초). 모르면 0이다. */
+    var updatedAt by mutableLongStateOf(0L)
+        private set
+
+    /** 서버의 목록이 도착하기 전까지 마지막으로 저장한 목록을 쓴다. */
+    fun loadSaved() {
+        scope.launch {
+            val cached = store.load()
+            val savedAt = store.savedAt()
+            if (models.isEmpty()) {
+                models = cached
+                updatedAt = savedAt
+            }
+        }
+    }
+
+    /** @param manual 사용자가 직접 눌렀으면 결과를 알려 준다. */
+    fun refresh(manual: Boolean = false) {
+        if (loading) return
+        loading = true
+        scope.launch {
+            try {
+                val loaded = client.models()
+                val known = models.map { it.id }.toSet()
+                val added = loaded.count { it.id !in known }
+                models = loaded
+                if (manual) toast("모델 ${loaded.size}개" + if (known.isEmpty()) "" else " · 새로 추가 ${added}개")
+                error = null
+                updatedAt = System.currentTimeMillis()
+                store.save(loaded)
+            } catch (e: IOException) {
+                error = describeError(e)
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    /** 오프라인이라 받지 못했거나 오래된 목록이면 다시 받는다. */
+    fun refreshIfStale() {
+        if (error != null || System.currentTimeMillis() - updatedAt > MODELS_MAX_AGE_MS) refresh()
+    }
+
+    fun find(slug: String): ModelInfo? = models.find(slug)
+
+    /** 제공사의 키가 등록돼 있어 OpenRouter를 거치지 않고 직접 연결할 제공사. 아니면 null이다. */
+    fun directProvider(model: String, settings: AppSettings = config.settings): Provider? =
+        Provider.of(model, find(model)?.restricted == true)?.takeIf { it.key(settings).isNotEmpty() }
+
+    /** 목록에서 고를 수 있는 모델인지. 승인이 필요한 모델은 그 제공사의 키가 있어야 한다. */
+    fun usable(model: ModelInfo): Boolean = model.chat && (!model.restricted || directProvider(model.id) != null)
+
+    /** 지금 모델을 쓰는 데 필요한 키가 없는지. */
+    val keyMissing: Boolean get() = config.settings.let { it.apiKey.isBlank() && directProvider(it.primaryModel) == null }
+
+    fun readsImages(model: String): Boolean = find(model)?.vision ?: true
+
+    /**
+     * 주력 모델과, 자동 전환이 켜져 있고 실제로 존재하는 예비 모델.
+     * 제공사에 직접 보내던 대화가 다른 회사로 넘어가지 않도록, 그때는 같은 제공사에 직접 연결하는 예비 모델만 쓴다.
+     */
+    fun route(settings: AppSettings = config.settings): List<String> {
+        val primary = settings.primaryModel.trim()
+        val direct = directProvider(primary, settings)
+        val fallback = settings.fallbackModel.trim().takeIf {
+            settings.autoFallback && it.isNotEmpty() && it != primary && (models.isEmpty() || find(it)?.chat == true) &&
+                (direct == null || directProvider(it, settings) == direct) &&
+                // 제공사에 직접 연결하는 모델은 웹 검색을 할 수 없다.
+                (if (directProvider(it, settings) != null) !settings.webSearch else settings.apiKey.isNotBlank())
+        }
+        return listOfNotNull(primary, fallback)
+    }
+
+    /** 응답에 적힌 이름은 주소로 쓸 수 없는 별칭일 수 있어 목록에서 찾는다. 없으면 주력 모델이다. */
+    fun slugOf(served: String): String {
+        val primary = config.settings.primaryModel.trim()
+        if (sameModel(served, primary)) return primary
+        return find(served)?.id ?: models.firstOrNull { it.chat && sameModel(served, it.id) }?.id ?: primary
+    }
+}

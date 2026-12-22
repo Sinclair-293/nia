@@ -92,7 +92,9 @@ data class ChatSession(
     val pinned: Boolean = false,
     /** 임시 대화. 기기에 저장하지 않고 다른 대화로 옮기면 사라진다. */
     val temporary: Boolean = false,
-)
+) {
+    val attachments: List<Attachment> get() = messages.flatMap { it.attachments }
+}
 
 data class AppSettings(
     val apiKey: String = "",
