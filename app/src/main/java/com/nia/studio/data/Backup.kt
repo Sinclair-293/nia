@@ -108,6 +108,8 @@ object Backup {
                 isPdf = a.str("isPdf") == "true",
                 size = a.dbl("size")?.toLong() ?: 0,
                 tokens = a.dbl("tokens")?.toInt() ?: 0,
+                repoPath = a.str("repoPath").orEmpty(),
+                repoSha = a.str("repoSha").orEmpty(),
             )
         },
         error = o.str("error"),

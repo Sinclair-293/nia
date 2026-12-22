@@ -169,6 +169,9 @@ fun SettingsScreen(vm: ChatViewModel) {
         }
         Hint("잔액에 맞춰 답변 길이를 자동으로 제한하고, 잔액이 모자라면 보내지 않습니다.")
 
+        Section("GitHub 연동")
+        GitHubForm(vm)
+
         Section("모델")
         ModelRow(vm, "주력 모델", s.primaryModel) { vm.selectModel(it) }
         Toggle(

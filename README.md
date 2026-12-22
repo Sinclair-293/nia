@@ -20,6 +20,7 @@ minSdk 26(Android 8.0), targetSdk 36입니다. 처음 실행하면 설정에서 
 |---|---|
 | `ChatViewModel.kt` | 화면 상태, 전송, 거절 감지 후 재시도, 크레딧·한도 검사 |
 | `net/OpenRouterClient.kt` | SSE 스트리밍, 모델 목록, 잔액·비용 조회, 요청 본문 |
+| `GitHubState.kt`, `net/GitHubClient.kt` | 저장소 탐색, 파일 읽기, 커밋과 푸시 |
 | `logic/` | 시스템 프롬프트 병합, 거절 감지, 모델 검색, 비용 계산, 파일 판별, 코드 블록 파싱, 미리보기 문서 |
 | `data/` | 모델 정의, SharedPreferences, 세션·첨부 파일, 백업 |
 | `ui/` | Compose 화면 |
@@ -38,6 +39,8 @@ minSdk 26(Android 8.0), targetSdk 36입니다. 처음 실행하면 설정에서 
 - **미리보기**의 Three.js는 CDN에서 받으므로 인터넷이 필요합니다.
 - **압축 전송**은 공백과 중복 줄을 정리하고, 이득이 있을 때만 저가 모델(`openai/gpt-4o-mini` 등)로 글을 줄인 뒤 보냅니다. 코드 블록은 바꾸지 않으며, 숫자나 주소가 빠진 결과는 버립니다. 원문은 말풍선에서 다시 볼 수 있습니다.
 - **roulette**는 쓸 수 있는 채팅 모델 중 하나를 무작위로 고릅니다.
+- **GitHub**: 설정에서 Personal Access Token, 저장소, 브랜치를 입력하면 상단 아이콘으로 파일을 찾아 열거나 AI 질문에 첨부하고, Artifacts의 `GitHub Push`로 커밋합니다. 토큰은 API 키처럼 앱 전용 SharedPreferences에 평문으로 저장하며 백업 파일에는 넣지 않습니다. 저장소 하나만 고른 fine-grained 토큰에 Contents: Read and write 권한만 주는 것을 권합니다.
+- **GitHub 파일**은 512KB 이하의 UTF-8 텍스트만 열 수 있습니다. CRLF 줄바꿈은 푸시할 때 되돌립니다. 읽은 뒤 원격이 바뀌었거나 기존 파일을 새 코드로 바꾸게 되면 덮어쓰기 전에 묻습니다.
 - **직접 편집**한 코드는 보기, 미리보기, 콘솔, 복사, 저장, 채팅 첨부에 바로 쓰입니다. 앱을 종료하면 수정본은 사라지므로 필요하면 저장하세요.
 - **콘솔 실행**은 Python(Pyodide)과 JavaScript만 지원합니다. Pyodide는 CDN에서 받으며, `input()`, 소켓, pwntools, 네이티브 바이너리 실행은 되지 않습니다.
 - **저장**은 Android 10 이상에서 Download 폴더에 바로 쓰고, 그 이하에서는 위치 선택 창을 띄웁니다.

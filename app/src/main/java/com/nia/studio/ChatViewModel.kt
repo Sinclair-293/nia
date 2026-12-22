@@ -2,6 +2,7 @@ package com.nia.studio
 
 import android.app.Application
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,13 +29,16 @@ import com.nia.studio.logic.Compression
 import com.nia.studio.logic.ErrorAnalysis
 import com.nia.studio.logic.PromptBuilder
 import com.nia.studio.logic.RefusalDetector
+import com.nia.studio.logic.RepoFile
 import com.nia.studio.logic.Segment
 import com.nia.studio.logic.SpendPlanner
+import com.nia.studio.logic.artifactFileName
 import com.nia.studio.logic.estimateTokens
 import com.nia.studio.logic.fencedAs
 import com.nia.studio.logic.find
 import com.nia.studio.logic.formatSize
 import com.nia.studio.logic.formatUsd
+import com.nia.studio.logic.languageOf
 import com.nia.studio.logic.makeTitle
 import com.nia.studio.logic.parseMemoryCommand
 import com.nia.studio.logic.runLocalCommand
@@ -45,6 +49,7 @@ import com.nia.studio.net.OpenRouterClient
 import com.nia.studio.net.StreamEvent
 import java.io.IOException
 import java.time.LocalDate
+import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -107,6 +112,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 고친 코드는 창을 닫아도 앱이 켜져 있는 동안 남는다. */
     private val editedArtifacts = mutableMapOf<Segment.Code, ArtifactState>()
+    private val openedRepoFiles = mutableMapOf<String, ArtifactState>()
+
+    // 위장 화면 위에는 알림도 띄우지 않는다.
+    val github = GitHubState(viewModelScope, { settings }) {
+        if (!stealth) Toast.makeText(getApplication(), it, Toast.LENGTH_LONG).show()
+    }
     var input by mutableStateOf("")
 
     /** 위장 화면이 켜져 있는지. 켜져 있어도 생성과 저장은 계속된다. */
@@ -356,8 +367,68 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeArtifact() {
         val state = artifact ?: return
-        if (state.modified) editedArtifacts[state.source] = state else editedArtifacts.remove(state.source)
+        val link = state.link
+        if (state.fromRepo && link != null) {
+            if (state.modified) openedRepoFiles[link.key] = state else openedRepoFiles.remove(link.key)
+        } else {
+            if (state.worthKeeping) editedArtifacts[state.source] = state else editedArtifacts.remove(state.source)
+        }
         artifact = null
+    }
+
+    // ---- GitHub ----
+
+    fun saveGitHub(token: String, repo: String, branch: String) {
+        updateSettings { it.copy(githubToken = token, githubRepo = repo, githubBranch = branch) }
+        github.reset()
+        if (github.configured) github.refresh()
+    }
+
+    /** 아직 푸시하지 않은 수정본이 있으면 그것을 이어서 연다. 원격이 바뀌었다면 푸시할 때 충돌로 알려 준다. */
+    fun openRepoFile(file: RepoFile) {
+        closeArtifact()
+        artifact = openedRepoFiles[file.link.key] ?: newRepoArtifact(file)
+        github.closeSheet()
+    }
+
+    fun replaceWithLatest(file: RepoFile) {
+        openedRepoFiles.remove(file.link.key)
+        artifact = newRepoArtifact(file)
+    }
+
+    private fun newRepoArtifact(file: RepoFile) =
+        ArtifactState(Segment.Code(languageOf(file.link.path), file.text, closed = true), file.link)
+
+    /** 파일 전체를 첨부한다. 같은 파일을 다시 고르면 최신 내용으로 바꾼다. */
+    fun askAboutRepoFile(file: RepoFile) {
+        attaching = true
+        viewModelScope.launch {
+            try {
+                val added = files.import(file)
+                val old = pending.filter { it.repoPath == file.link.path }
+                files.delete(old)
+                pending = pending - old.toSet() + added
+                github.closeSheet()
+            } catch (e: IOException) {
+                alert = Alert(e.message ?: "파일을 첨부하지 못했습니다.")
+            } finally {
+                attaching = false
+            }
+        }
+    }
+
+    fun pushArtifact() {
+        val state = artifact ?: return
+        if (!github.configured) {
+            alert = Alert("설정에서 GitHub 토큰과 저장소를 먼저 입력해 주세요.", AlertAction.SETTINGS)
+            return
+        }
+        // AI가 고친 코드라면 이 대화에 마지막으로 첨부한 같은 종류의 저장소 파일이 대상일 가능성이 높다.
+        val fallback = artifactFileName(state.language, LocalDateTime.now())
+        val based = current.messages.flatMap { it.attachments }.lastOrNull {
+            it.repoPath.isNotEmpty() && languageOf(it.repoPath) == languageOf(fallback)
+        }
+        github.startPush(state, fallback, based)
     }
 
     /** 쓰던 글은 지우지 않고 그 뒤에 코드 블록을 붙인다. */

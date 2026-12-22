@@ -7,6 +7,7 @@ import android.util.AtomicFile
 import android.util.Log
 import androidx.core.content.edit
 import com.google.gson.Gson
+import com.nia.studio.logic.RepoFile
 import com.nia.studio.logic.decodeText
 import com.nia.studio.logic.estimateTokens
 import com.nia.studio.logic.isPdf
@@ -127,19 +128,24 @@ class AttachmentStore(private val context: Context) {
             bytes
         } else {
             if (bytes.size > MAX_TEXT_BYTES) throw IOException("$name: 텍스트 파일은 최대 ${MAX_TEXT_BYTES / 1024}KB입니다.")
-            val text = decodeText(bytes) ?: throw IOException("$name: PDF 또는 텍스트 파일만 첨부할 수 있습니다.")
-            if (text.isBlank()) throw IOException("$name: 내용이 없습니다.")
-            text.toByteArray()
+            (decodeText(bytes) ?: throw IOException("$name: PDF 또는 텍스트 파일만 첨부할 수 있습니다.")).toByteArray()
         }
-        val attachment = Attachment(
-            name = name,
-            isPdf = isPdf,
-            size = bytes.size.toLong(),
-            tokens = if (isPdf) 0 else estimateTokens(content.toString(Charsets.UTF_8)),
-        )
+        save(Attachment(name = name, isPdf = isPdf, size = bytes.size.toLong()), content)
+    }
+
+    /** AI가 어느 파일인지 알 수 있도록 이름에 전체 경로를 쓴다. */
+    suspend fun import(file: RepoFile): Attachment = withContext(Dispatchers.IO) {
+        val bytes = file.text.toByteArray()
+        val link = file.link
+        save(Attachment(name = link.path, size = bytes.size.toLong(), repoPath = link.path, repoSha = link.sha), bytes)
+    }
+
+    private fun save(info: Attachment, content: ByteArray): Attachment {
+        val text = if (info.isPdf) null else content.toString(Charsets.UTF_8)
+        if (text != null && text.isBlank()) throw IOException("${info.name}: 내용이 없습니다.")
         dir.mkdirs()
-        File(dir, attachment.id).writeBytes(content)
-        attachment
+        File(dir, info.id).writeBytes(content)
+        return info.copy(tokens = text?.let(::estimateTokens) ?: 0)
     }
 
     fun read(attachment: Attachment): ByteArray? =

@@ -20,6 +20,9 @@ data class Attachment(
     val size: Long = 0,
     /** 텍스트 파일의 추정 토큰 수. PDF는 처리 전까지 알 수 없어 0이다. */
     val tokens: Int = 0,
+    /** GitHub에서 읽은 파일이면 저장소 안의 경로와 읽은 버전. */
+    val repoPath: String = "",
+    val repoSha: String = "",
 )
 
 data class ChatMessage(
@@ -72,6 +75,10 @@ data class AppSettings(
     /** 한도가 0이면 해당 한도는 검사하지 않는다. */
     val dailyLimit: Double = 1.0,
     val totalLimit: Double = 10.0,
+    val githubToken: String = "",
+    /** owner/repo */
+    val githubRepo: String = "",
+    val githubBranch: String = "main",
 )
 
 /** slug가 비어 있으면 OpenRouter 기본 동작(모델 자체 지원, 없으면 유료 OCR)을 따른다. */

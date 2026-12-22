@@ -88,7 +88,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
             Row(Modifier.height(40.dp), verticalAlignment = Alignment.CenterVertically) {
                 SmallIcon(Icons.Rounded.Close, "닫기", onClick = vm::closeArtifact)
                 Text(
-                    state.language.ifEmpty { "text" } + if (state.modified) " (수정됨)" else "",
+                    state.title + if (state.modified) " (수정됨)" else "",
                     Modifier.weight(1f).padding(start = 4.dp),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
@@ -96,11 +96,12 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 TextAction("채팅에 첨부", onClick = vm::attachArtifactToChat)
+                TextAction("GitHub Push", onClick = vm::pushArtifact)
                 if (tab == ArtifactTab.PREVIEW && document != null) {
                     SmallIcon(Icons.Rounded.Refresh, "미리보기 새로고침") { reload++ }
                 }
                 SmallIcon(Icons.Rounded.Download, "Download 폴더에 저장") {
-                    save(artifactFileName(state.language, LocalDateTime.now()), state.code)
+                    save(state.link?.name ?: artifactFileName(state.language, LocalDateTime.now()), state.code)
                 }
                 SmallIcon(Icons.Rounded.ContentCopy, "코드 복사") { copy(state.code) }
             }

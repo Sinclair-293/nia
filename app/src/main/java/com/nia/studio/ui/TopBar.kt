@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Lock
@@ -69,7 +70,7 @@ import kotlinx.coroutines.launch
 fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
     Column(Modifier.background(Palette.Background).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onMenu, Modifier.size(40.dp)) { Icon(Icons.Rounded.Menu, "대화 목록", Modifier.size(20.dp)) }
+            IconButton(onMenu, Modifier.size(36.dp, 40.dp)) { Icon(Icons.Rounded.Menu, "대화 목록", Modifier.size(20.dp)) }
             Text(
                 "api_connection",
                 Modifier.combinedClickable(onClick = {}, onLongClick = { vm.stealth = true }).padding(vertical = 8.dp),
@@ -80,7 +81,7 @@ fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
             val balance = vm.balance
             Text(
                 (balance?.let { formatUsd(it.remaining) } ?: "$ -") + " / 오늘 ${formatUsd(vm.usage.today)}",
-                Modifier.weight(1f).clickable(onClick = vm::refreshBalance).padding(8.dp),
+                Modifier.weight(1f).clickable(onClick = vm::refreshBalance).padding(horizontal = 4.dp, vertical = 8.dp),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
                 maxLines = 1,
@@ -88,7 +89,10 @@ fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
                 textAlign = TextAlign.End,
                 color = if (balance != null && balance.remaining <= 0) Palette.Error else Palette.Muted,
             )
-            IconButton({ vm.screen = Screen.SETTINGS }, Modifier.size(40.dp)) {
+            IconButton(vm.github::openSheet, Modifier.size(36.dp, 40.dp)) {
+                Icon(Icons.Rounded.AccountTree, "GitHub", Modifier.size(20.dp))
+            }
+            IconButton({ vm.screen = Screen.SETTINGS }, Modifier.size(36.dp, 40.dp)) {
                 Icon(Icons.Rounded.Settings, "설정", Modifier.size(20.dp))
             }
         }

@@ -155,6 +155,8 @@ fun NiaApp(vm: ChatViewModel) {
         StealthScreen(onExit = { vm.stealth = false }, onBack = { activity?.moveTaskToBack(true) })
         return // 경고창이 위장 화면 위에 뜨지 않게 한다. 원래 화면으로 돌아가면 표시된다.
     }
+    if (vm.github.sheetOpen) GitHubSheet(vm)
+    vm.github.push?.let { PushDialog(vm, it) }
     vm.alert?.let { alert ->
         AlertDialog(
             onDismissRequest = { vm.alert = null },
