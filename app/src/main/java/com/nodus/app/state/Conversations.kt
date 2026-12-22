@@ -11,8 +11,12 @@ import com.nodus.app.data.SessionStore
 import com.nodus.app.logic.Netcat
 import com.nodus.app.logic.find
 import com.nodus.app.logic.makeTitle
+import com.nodus.app.tr
 
-private const val BRANCH_SUFFIX = " (분기)"
+/** 갈라진 대화의 제목 뒤에 붙는 표시. 제목은 만들 때의 언어로 남는다. */
+private val branchSuffixes = listOf(" (분기)", " (branch)")
+
+private fun suffixOf(title: String) = branchSuffixes.firstOrNull(title::endsWith).orEmpty()
 
 /** 대화 목록과 지금 보고 있는 대화. 임시 대화가 아니면 바뀔 때마다 파일에 저장한다. */
 class Conversations(private val store: SessionStore, private val defaultModel: () -> String) {
@@ -53,7 +57,7 @@ class Conversations(private val store: SessionStore, private val defaultModel: (
     fun append(sessionId: String, message: ChatMessage) {
         val base = find(sessionId) ?: draft.takeIf { it.id == sessionId }?.copy(model = defaultModel()) ?: return
         val titled = if (message.role == Role.USER && base.messages.none { it.role == Role.USER }) {
-            val suffix = if (base.title.endsWith(BRANCH_SUFFIX)) BRANCH_SUFFIX else ""
+            val suffix = suffixOf(base.title)
             base.copy(title = makeTitle(message.original.ifEmpty { message.content }) + suffix)
         } else {
             base
@@ -142,7 +146,7 @@ class Conversations(private val store: SessionStore, private val defaultModel: (
     }
 
     private fun ChatSession.branch(kept: List<ChatMessage>) =
-        ChatSession(title = title.removeSuffix(BRANCH_SUFFIX) + BRANCH_SUFFIX, messages = kept, temporary = temporary)
+        ChatSession(title = title.removeSuffix(suffixOf(title)) + tr(" (분기)", " (branch)"), messages = kept, temporary = temporary)
 
     /** 생성을 마친 답변에는 토큰 수나 오류가 있다. 내용 없이 거절된 답변만 비용밖에 없을 수 있다. */
     private fun markInterrupted(session: ChatSession) = session.copy(
@@ -150,10 +154,14 @@ class Conversations(private val store: SessionStore, private val defaultModel: (
             if (it.role == Role.ASSISTANT && it.content.isBlank() && it.error == null && it.versions.isNotEmpty()) return@map it.withoutBlank()
             val cut = it.role == Role.ASSISTANT && it.error == null && it.outputTokens == null &&
                 (it.cost == null || it.content.isNotBlank())
+            val nc = if (it.role == Role.NOTICE) {
+                Netcat.interrupted(it.content, tr("오류: 앱이 종료되어 연결 중단", "Error: Connection interrupted because the app was closed"))
+            } else {
+                null
+            }
             when {
-                cut -> it.copy(error = "앱이 종료되어 답변이 중단되었습니다.")
-                it.role == Role.NOTICE && it.content.startsWith(Netcat.PREFIX) && it.content.endsWith(Netcat.RUNNING) ->
-                    it.copy(content = it.content.removeSuffix(Netcat.RUNNING) + "오류: 앱이 종료되어 연결 중단")
+                cut -> it.copy(error = tr("앱이 종료되어 답변이 중단되었습니다.", "The app was closed and the answer was interrupted."))
+                nc != null -> it.copy(content = nc)
                 else -> it
             }
         },

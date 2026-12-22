@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,7 +33,6 @@ import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.DropdownMenuItem
@@ -68,6 +66,7 @@ import com.nodus.app.logic.formatSize
 import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.rate
 import com.nodus.app.logic.searchMode
+import com.nodus.app.tr
 import kotlinx.coroutines.launch
 
 @Composable
@@ -78,7 +77,10 @@ fun Composer(vm: ChatViewModel) {
     ) {
         if (vm.pending.isNotEmpty() || vm.preparing) PendingFiles(vm)
         if (vm.pending.any { it.isImage } && vm.primaryInfo?.vision == false) {
-            ErrorText("현재 모델은 이미지를 읽지 못합니다. 다른 모델을 선택하세요.", Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+            ErrorText(tr(
+                "현재 모델은 이미지를 읽지 못합니다. 다른 모델을 선택하세요.",
+                "The current model cannot read images. Choose another model.",
+            ), Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         }
         if (LocalLayout.current == Layout.PHONE) Estimate(vm, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp))
         Row(
@@ -91,7 +93,7 @@ fun Composer(vm: ChatViewModel) {
                 { vm.input = it },
                 "enter",
                 readOnly = vm.compressing || vm.scanning, // 압축 중에 고친 글이 전송 후 사라지지 않게 한다.
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "메시지" }.onPreviewKeyEvent {
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = tr("메시지", "Message") }.onPreviewKeyEvent {
                     // 태블릿 키보드: Ctrl+Enter로 보낸다.
                     val hit = it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.Enter
                     if (hit) vm.send()
@@ -99,10 +101,10 @@ fun Composer(vm: ChatViewModel) {
                 },
             )
             if (vm.busy) {
-                MainButton(Icons.Rounded.Stop, "중단", Palette.Danger, onClick = vm::stop)
+                MainButton(Icons.Rounded.Stop, tr("중단", "Stop"), Palette.Danger, onClick = vm::stop)
             } else {
                 val ready = !vm.preparing && (vm.input.isNotBlank() || vm.pending.isNotEmpty())
-                MainButton(Icons.AutoMirrored.Rounded.Send, "전송", Palette.Accent, ready, vm::send)
+                MainButton(Icons.AutoMirrored.Rounded.Send, tr("전송", "Send"), Palette.Accent, ready, vm::send)
             }
         }
         ToolRow(vm)
@@ -123,12 +125,12 @@ private fun PendingFiles(vm: ChatViewModel) {
                     if (file.isImage) Thumbnail(vm, file, Modifier.padding(end = 8.dp).size(28.dp).clip(RoundedCornerShape(4.dp)))
                     Text(file.name, fontSize = 13.sp, maxLines = 1)
                     Meta(formatSize(file.size), Modifier.padding(start = 8.dp))
-                    SmallIcon(Icons.Rounded.Close, "${file.name} 첨부 삭제") { vm.detach(file) }
+                    SmallIcon(Icons.Rounded.Close, tr("${file.name} 첨부 삭제", "Remove ${file.name}")) { vm.detach(file) }
                 }
             }
         }
-        if (vm.attaching) Text("파일 읽는 중", fontSize = 12.sp, color = Palette.Muted)
-        if (vm.scanning) Text("사진에서 글자 읽는 중", fontSize = 12.sp, color = Palette.Muted)
+        if (vm.attaching) Text(tr("파일 읽는 중", "Reading file"), fontSize = 12.sp, color = Palette.Muted)
+        if (vm.scanning) Text(tr("사진에서 글자 읽는 중", "Reading text from photo"), fontSize = 12.sp, color = Palette.Muted)
     }
 }
 
@@ -140,16 +142,15 @@ private fun ToolRow(vm: ChatViewModel) {
         vm.attach(it)
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        SmallIcon(Icons.Rounded.AttachFile, "파일 첨부", enabled = !vm.preparing) { picker.launch("*/*") }
+        SmallIcon(Icons.Rounded.AttachFile, tr("파일 첨부", "Attach file"), enabled = !vm.preparing) { picker.launch("*/*") }
         ScanButton(vm)
-        VoiceButton(vm)
         SearchButton(vm)
         // 폰에서는 버튼 옆에 다 들어가지 않아 입력창 위에 따로 보여 준다.
         if (LocalLayout.current == Layout.PHONE) Spacer(Modifier.weight(1f)) else Estimate(vm, Modifier.weight(1f).padding(horizontal = 12.dp))
         if (!vm.busy) {
             val typed = vm.input.isNotBlank() && !vm.preparing
-            TextAction("에러 분석", typed, onClick = vm::analyzeInput)
-            TextAction("압축 전송", typed, onClick = vm::compressAndSend)
+            TextAction(tr("에러 분석", "Analyze error"), typed, onClick = vm::analyzeInput)
+            TextAction(tr("압축 전송", "Compress & send"), typed, onClick = vm::compressAndSend)
         }
     }
 }
@@ -159,13 +160,19 @@ private fun ToolRow(vm: ChatViewModel) {
 private fun Estimate(vm: ChatViewModel, modifier: Modifier) {
     val tokens = vm.requestTokens
     val price = vm.primaryInfo?.rate(tokens)?.let { " · ${formatUsd(it.first * tokens)}" }.orEmpty()
-    val missing = listOfNotNull("PDF".takeIf { vm.hasPdf }, "검색".takeIf { vm.settings.searchMode != SearchMode.OFF })
+    val missing = listOfNotNull("PDF".takeIf { vm.hasPdf }, tr("검색", "search").takeIf { vm.settings.searchMode != SearchMode.OFF })
     Meta(
         when {
-            vm.compressing -> "압축 중"
-            vm.ncSessionId != null -> "TCP 연결 중"
-            vm.busy -> "답변 수신 중"
-            else -> "${vm.input.length}자 · 입력 약 ${tokens}토큰$price" + if (missing.isEmpty()) "" else " (${missing.joinToString()} 제외)"
+            vm.compressing -> tr("압축 중", "Compressing")
+            vm.ncSessionId != null -> tr("TCP 연결 중", "TCP connected")
+            vm.busy -> tr("답변 수신 중", "Receiving answer")
+            else -> tr(
+                "${vm.input.length}자 · 입력 약 ${tokens}토큰$price",
+                "${vm.input.length} ch · ~$tokens tok$price",
+            ) + if (missing.isEmpty()) "" else tr(
+                " (${missing.joinToString()} 제외)",
+                " (+${missing.joinToString()})",
+            )
         },
         modifier,
     )
@@ -195,15 +202,18 @@ private fun ScanButton(vm: ChatViewModel) {
         try {
             launch()
         } catch (_: ActivityNotFoundException) {
-            fail("실행할 수 있는 앱이 없습니다.")
+            fail(tr("실행할 수 있는 앱이 없습니다.", "No app can handle this."))
         }
     }
     Box {
-        SmallIcon(Icons.Rounded.DocumentScanner, "OCR 스캔", enabled = !vm.preparing && !vm.compressing) { open = true }
+        SmallIcon(Icons.Rounded.DocumentScanner, tr("OCR 스캔", "OCR scan"), enabled = !vm.preparing && !vm.compressing) { open = true }
         Menu(open, { open = false }) {
-            DropdownMenuItem({ Text("카메라로 촬영", fontSize = 14.sp) }, { start { camera.launch(vm.cameraTarget()) } }, Modifier.height(48.dp))
+            DropdownMenuItem({ Text(tr(
+                "카메라로 촬영",
+                "Take a photo",
+            ), fontSize = 14.sp) }, { start { camera.launch(vm.cameraTarget()) } }, Modifier.height(48.dp))
             DropdownMenuItem(
-                { Text("갤러리에서 선택", fontSize = 14.sp) },
+                { Text(tr("갤러리에서 선택", "Choose from gallery"), fontSize = 14.sp) },
                 { start { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                 Modifier.height(48.dp),
             )
@@ -218,7 +228,10 @@ private fun SearchButton(vm: ChatViewModel) {
     val on = mode != SearchMode.OFF
     var open by remember { mutableStateOf(false) }
     Box {
-        SmallIcon(Icons.Rounded.TravelExplore, "웹 검색 ${mode.label}", if (on) Palette.Highlight else Palette.Muted) { open = true }
+        SmallIcon(Icons.Rounded.TravelExplore, tr(
+            "웹 검색 ${mode.label}",
+            "Web search: ${mode.label}",
+        ), if (on) Palette.Highlight else Palette.Muted) { open = true }
         if (on) {
             Text(
                 mode.label,
@@ -233,7 +246,7 @@ private fun SearchButton(vm: ChatViewModel) {
                 DropdownMenuItem(
                     {
                         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("웹 검색 ${item.label}", fontSize = 14.sp)
+                            Text(tr("웹 검색 ${item.label}", "Web search: ${item.label}"), fontSize = 14.sp)
                             Text(item.description, fontSize = 12.sp, lineHeight = 16.sp, color = Palette.Muted)
                         }
                     },
@@ -244,25 +257,6 @@ private fun SearchButton(vm: ChatViewModel) {
                     Modifier.background(if (item == mode) Palette.Selected else Color.Transparent),
                 )
             }
-        }
-    }
-}
-
-/** 휴대전화의 음성 인식 앱에 맡기므로 마이크 권한이 필요 없다. 음성이 처리되는 곳은 그 앱의 설정을 따른다. */
-@Composable
-private fun VoiceButton(vm: ChatViewModel) {
-    val fail = LocalFail.current
-    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
-        if (heard.isNotBlank()) vm.input = if (vm.input.isBlank()) heard else vm.input.trimEnd() + " " + heard
-    }
-    SmallIcon(Icons.Rounded.Mic, "음성 입력", enabled = !vm.preparing && !vm.compressing) {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        try {
-            voice.launch(intent)
-        } catch (_: ActivityNotFoundException) {
-            fail("음성 인식 앱이 없습니다. Google 앱을 설치하거나 키보드의 마이크를 사용하세요.")
         }
     }
 }

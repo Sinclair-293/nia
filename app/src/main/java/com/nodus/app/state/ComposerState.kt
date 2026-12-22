@@ -12,6 +12,8 @@ import com.nodus.app.data.ChatSession
 import com.nodus.app.data.Drafts
 import com.nodus.app.data.TextScanner
 import com.nodus.app.logic.RepoLink
+import com.nodus.app.plural
+import com.nodus.app.tr
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -95,7 +97,7 @@ class ComposerState(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                alert(Alert(e.message ?: "파일을 읽지 못했습니다."))
+                alert(Alert(e.message ?: tr("파일을 읽지 못했습니다.", "Could not read the file.")))
             } finally {
                 attaching = false
             }
@@ -116,7 +118,7 @@ class ComposerState(
                 deleteUnused(old)
                 onDone()
             } catch (e: IOException) {
-                alert(Alert(e.message ?: "파일을 첨부하지 못했습니다."))
+                alert(Alert(e.message ?: tr("파일을 첨부하지 못했습니다.", "Could not attach the file.")))
             } finally {
                 attaching = false
             }
@@ -150,13 +152,19 @@ class ComposerState(
                 val text = scanner.scan(uri)
                 if (leftTemporary(from)) return@launch
                 if (text.isBlank()) {
-                    alert(Alert("사진에서 글자를 찾지 못했습니다. 가까이에서 수평을 맞춰 다시 촬영하세요."))
+                    alert(Alert(tr(
+                        "사진에서 글자를 찾지 못했습니다. 가까이에서 수평을 맞춰 다시 촬영하세요.",
+                        "No text was found in the photo. Move closer, hold the phone level, and try again.",
+                    )))
                 } else {
                     addText(text, separator = "\n")
-                    toast("${text.lines().size}줄 인식 완료 · 0과 O, 1과 l은 확인하세요.")
+                    toast(tr(
+                        "${text.lines().size}줄 인식 완료 · 0과 O, 1과 l은 확인하세요.",
+                        "${plural(text.lines().size, "line")} recognized · check 0 vs O and 1 vs l.",
+                    ))
                 }
             } catch (e: IOException) {
-                alert(Alert(e.message ?: "사진을 읽지 못했습니다."))
+                alert(Alert(e.message ?: tr("사진을 읽지 못했습니다.", "Could not read the photo.")))
             } finally {
                 scanning = false
                 if (captured) scanner.deletePhoto()

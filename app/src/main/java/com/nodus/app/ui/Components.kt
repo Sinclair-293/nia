@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import com.nodus.app.tr
 
 val ControlShape = RoundedCornerShape(10.dp)
 val CardShape = RoundedCornerShape(12.dp)
@@ -237,9 +238,9 @@ fun EditDialog(
             TextButton({
                 onSave(text)
                 onDismiss()
-            }, enabled = text.isNotBlank()) { Text("저장") }
+            }, enabled = text.isNotBlank()) { Text(tr("저장", "Save")) }
         },
-        dismissButton = { TextButton(onDismiss) { Text("취소") } },
+        dismissButton = { TextButton(onDismiss) { Text(tr("취소", "Cancel")) } },
     )
 }
 

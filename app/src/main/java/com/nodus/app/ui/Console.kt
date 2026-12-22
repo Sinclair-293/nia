@@ -33,12 +33,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import com.nodus.app.Language
 import com.nodus.app.logic.consoleOrigin
 import com.nodus.app.logic.consoleRuntime
 import com.nodus.app.logic.takeWhole
 import com.nodus.app.net.int
 import com.nodus.app.net.str
 import com.nodus.app.state.ArtifactState
+import com.nodus.app.tr
 
 data class ConsoleLine(val text: String, val isError: Boolean)
 
@@ -73,8 +75,8 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
         received = 0
         lastCode = code
         running = true
-        status = "준비 중"
-        execute("run($runId, ${gson.toJson(runtime)}, ${gson.toJson(code)})")
+        status = tr("준비 중", "Preparing")
+        execute("run($runId, ${gson.toJson(runtime)}, ${gson.toJson(code)}, ${Language.english})")
         if (generation == 0 || unavailable) generation++
         unavailable = false
     }
@@ -83,7 +85,7 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
         runId++
         execute("stop()")
         running = false
-        status = "중단됨"
+        status = tr("중단됨", "Stopped")
     }
 
     private fun execute(script: String) {
@@ -107,7 +109,10 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
             onGone = {
                 webView = null
                 loaded = false
-                if (running) finish("실행이 강제 종료되었습니다. 무한 루프나 메모리 초과가 원인일 수 있습니다.")
+                if (running) finish(tr(
+                    "실행이 강제 종료되었습니다. 무한 루프나 메모리 초과가 원인일 수 있습니다.",
+                    "The program was forcibly stopped. An infinite loop or running out of memory may be the cause.",
+                ))
                 generation++
             },
         ).also { webView = it }
@@ -115,7 +120,10 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
 
     private fun fail() {
         unavailable = true
-        finish("Android System WebView를 사용할 수 없습니다. Play 스토어에서 업데이트하거나 사용 설정 후 다시 실행하세요.")
+        finish(tr(
+            "Android System WebView를 사용할 수 없습니다. Play 스토어에서 업데이트하거나 사용 설정 후 다시 실행하세요.",
+            "Android System WebView is not available. Update or enable it in the Play Store, then run again.",
+        ))
     }
 
     fun release(view: View) {
@@ -133,7 +141,10 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
         when (data.str("type")) {
             "out" -> print(text, false)
             "err" -> print(text, true)
-            "status" -> status = if (text == "loading") "Python 로딩 중 (첫 실행은 수 초 소요)" else "실행 중"
+            "status" -> status = if (text == "loading") tr(
+                "Python 로딩 중 (첫 실행은 수 초 소요)",
+                "Loading Python (takes a few seconds the first time)",
+            ) else tr("실행 중", "Running")
             "done" -> finish(null)
         }
     }
@@ -149,7 +160,7 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
     private fun finish(error: String?) {
         if (error != null) lines += ConsoleLine(error, true)
         running = false
-        status = if (lines.any { it.isError }) "오류 발생" else "완료"
+        status = if (lines.any { it.isError }) tr("오류 발생", "Error occurred") else tr("완료", "Done")
     }
 
     private companion object {
@@ -175,7 +186,10 @@ fun ConsoleTab(state: ArtifactState, runner: ConsoleRunner, onAnalyze: (String) 
     if (runtime == null) {
         Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
             Text(
-                "콘솔 지원 언어: Python, JavaScript\nC, 어셈블리는 저장 후 Termux나 PC에서 컴파일하세요.",
+                tr(
+                    "콘솔 지원 언어: Python, JavaScript\nC, 어셈블리는 저장 후 Termux나 PC에서 컴파일하세요.",
+                    "The console supports Python and JavaScript.\nFor C and assembly, save the file and compile it in Termux or on a PC.",
+                ),
                 textAlign = TextAlign.Center,
                 fontSize = 13.sp,
                 color = Palette.Muted,
@@ -198,14 +212,14 @@ fun ConsoleTab(state: ArtifactState, runner: ConsoleRunner, onAnalyze: (String) 
                 color = if (!runner.running && runner.lines.any { it.isError }) Palette.Error else Palette.Muted,
             )
             if (runner.running) {
-                TextAction("중단", color = Palette.Error, onClick = runner::stop)
+                TextAction(tr("중단", "Stop"), color = Palette.Error, onClick = runner::stop)
             } else {
-                TextAction("다시 실행") { runner.start(runtime, state.code) }
+                TextAction(tr("다시 실행", "Run again")) { runner.start(runtime, state.code) }
             }
         }
         if (runner.lines.any { it.isError }) {
             PrimaryButton({ onAnalyze(runner.errorLog) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 10.dp)) {
-                Text("AI로 에러 분석")
+                Text(tr("AI로 에러 분석", "Analyze error with AI"))
             }
         }
         SelectionContainer {

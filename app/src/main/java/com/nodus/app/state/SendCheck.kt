@@ -12,8 +12,10 @@ import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.find
 import com.nodus.app.logic.formatSize
 import com.nodus.app.logic.formatUsd
+import com.nodus.app.logic.isFree
 import com.nodus.app.logic.rate
 import com.nodus.app.logic.searchMode
+import com.nodus.app.tr
 
 private const val MAX_REQUEST_ATTACHMENT_BYTES = 20L * 1024 * 1024
 
@@ -41,12 +43,21 @@ class SendCheck(
     private fun setupProblem(model: String): Alert? {
         val direct = catalog.directProvider(model)
         return when {
-            direct == null && config.settings.apiKey.isBlank() -> Alert("OpenRouter API 키를 먼저 등록하세요.", AlertAction.SETTINGS)
-            model.isBlank() -> Alert("모델을 먼저 선택하세요.", AlertAction.SETTINGS)
+            direct == null && config.settings.apiKey.isBlank() -> Alert(tr(
+                "OpenRouter API 키를 먼저 등록하세요.",
+                "Register your OpenRouter API key first.",
+            ), AlertAction.SETTINGS)
+            model.isBlank() -> Alert(tr("모델을 먼저 선택하세요.", "Select a model first."), AlertAction.SETTINGS)
             catalog.find(model)?.media == true ->
-                Alert("$model 모델은 그림·음성·영상을 만드는 모델이라 지원하지 않습니다. 다른 모델을 선택하세요.", AlertAction.SETTINGS)
+                Alert(tr(
+                    "$model 모델은 그림·음성·영상을 만드는 모델이라 지원하지 않습니다. 다른 모델을 선택하세요.",
+                    "$model creates images, audio, or video and is not supported. Choose another model.",
+                ), AlertAction.SETTINGS)
             direct != null && config.settings.searchMode != SearchMode.OFF ->
-                Alert("${direct.label}에 직접 연결하는 모델은 웹 검색을 지원하지 않습니다. 웹 검색을 끄고 다시 보내세요.")
+                Alert(tr(
+                    "${direct.label}에 직접 연결하는 모델은 웹 검색을 지원하지 않습니다. 웹 검색을 끄고 다시 보내세요.",
+                    "Models connected directly to ${direct.label} do not support web search. Turn off web search and send again.",
+                ))
             else -> null
         }
     }
@@ -55,10 +66,13 @@ class SendCheck(
         // 지난 질문의 이미지는 빼고 보낼 수 있지만, 지금 묻는 이미지가 빠지면 답이 틀린다.
         val question = history.lastOrNull { it.role == Role.USER && it.content != FollowUp.ESCALATE && it.content != FollowUp.CONTINUE }
         if (question != null && question.attachments.any { it.isImage } && !catalog.readsImages(model)) {
-            return Alert("$model 모델은 이미지를 읽지 못합니다. 이미지를 지원하는 모델을 선택하세요.")
+            return Alert(tr("$model 모델은 이미지를 읽지 못합니다. 이미지를 지원하는 모델을 선택하세요.", "$model cannot read images. Choose a model that supports images."))
         }
         if (history.sumOf { m -> m.attachments.sumOf { it.size } } > MAX_REQUEST_ATTACHMENT_BYTES) {
-            return Alert("대화의 첨부 파일 합계가 ${formatSize(MAX_REQUEST_ATTACHMENT_BYTES)}를 초과했습니다. 새 대화를 시작하세요.")
+            return Alert(tr(
+                "대화의 첨부 파일 합계가 ${formatSize(MAX_REQUEST_ATTACHMENT_BYTES)}를 초과했습니다. 새 대화를 시작하세요.",
+                "The attachments in this chat exceed ${formatSize(MAX_REQUEST_ATTACHMENT_BYTES)} in total. Start a new chat.",
+            ))
         }
         return null
     }
@@ -66,15 +80,21 @@ class SendCheck(
     private fun limitProblem(model: String): Alert? {
         spending.reachedLimit?.let {
             return Alert(
-                "설정한 사용 한도(${formatUsd(it)})에 도달했습니다. 설정에서 한도를 늘리거나 사용량을 초기화하세요.",
+                tr(
+                    "설정한 사용 한도(${formatUsd(it)})에 도달했습니다. 설정에서 한도를 늘리거나 사용량을 초기화하세요.",
+                    "You have reached your usage limit (${formatUsd(it)}). Raise the limit or reset the usage in Settings.",
+                ),
                 AlertAction.SETTINGS,
             )
         }
         // 제공사는 금액을 알려 주지 않으므로, 목록에 가격이 없으면 얼마를 썼는지 셀 수 없어 한도도 지킬 수 없다.
         if (catalog.directProvider(model) != null && spending.limitLeft != null && catalog.find(model)?.rate(0) == null) {
             return Alert(
-                "$model 모델은 목록에 가격이 없어 사용 한도를 적용할 수 없습니다. " +
-                    "모델 목록을 새로고침하거나, 한도 없이 쓰려면 설정에서 한도 잠금을 끄세요.",
+                tr("$model 모델은 목록에 가격이 없어 사용 한도를 적용할 수 없습니다. ", "$model has no price in the list, so the usage limit cannot be applied. ") +
+                    tr(
+                        "모델 목록을 새로고침하거나, 한도 없이 쓰려면 설정에서 한도 잠금을 끄세요.",
+                        "Refresh the model list, or turn off Limit lock in Settings to use it without a limit.",
+                    ),
                 AlertAction.SETTINGS,
             )
         }
@@ -91,23 +111,37 @@ class SendCheck(
         val inputFactor = if (PromptCache.supports(settings, models.first())) PromptCache.WRITE_FACTOR else 1.0
         val input = tokens.estimate(models.first(), history)
         fun plan(available: Double?) =
-            SpendPlanner.plan(settings.maxTokens, routed.map(catalog::find), input, available, inputFactor)
+            SpendPlanner.planRoute(settings.maxTokens, routed.map(catalog::find), input, available, inputFactor)
 
         var plan = plan(listOfNotNull(left, limitLeft).minOrNull())
         // 조회에 실패해 옛 잔액만 안다면 그사이 충전했을 수 있으므로 막지 않고 서버의 판단에 맡긴다.
         if (plan is SpendPlanner.Plan.Insufficient && spending.balanceError != null) plan = plan(limitLeft)
         if (plan is SpendPlanner.Plan.Send) return plan
         if (limitLeft != null && (left == null || limitLeft < left || spending.balanceError != null)) {
-            alert(Alert("남은 사용 한도(${formatUsd(limitLeft)})로는 전송할 수 없습니다.", AlertAction.SETTINGS))
+            alert(Alert(tr(
+                "남은 사용 한도(${formatUsd(limitLeft)})로는 전송할 수 없습니다.",
+                "Your remaining usage limit (${formatUsd(limitLeft)}) is not enough to send this.",
+            ), AlertAction.SETTINGS))
             return null
         }
         spending.refreshBalance()
         val shown = formatUsd(left ?: 0.0)
         alert(
             if (spending.balance?.isKeyLimit == true) {
-                Alert("API 키 한도가 부족합니다 (잔여 $shown). OpenRouter 키 설정에서 한도를 늘리세요.")
+                Alert(tr(
+                    "API 키 한도가 부족합니다 (잔여 $shown). OpenRouter 키 설정에서 한도를 늘리세요.",
+                    "Your API key's limit is not enough ($shown left). Raise it in the OpenRouter key settings.",
+                ))
+            } else if (catalog.find(models.first())?.isFree == true) {
+                Alert(tr(
+                    "잔액이 마이너스($shown)입니다. OpenRouter는 이때 무료 모델도 막으므로, 잔액이 0보다 커지도록 충전하세요.",
+                    "Your balance is negative ($shown). OpenRouter then blocks free models too, so top up until it is above zero.",
+                ), AlertAction.TOP_UP)
             } else {
-                Alert("선불 크레딧이 부족합니다 (잔액 $shown). 충전하거나 더 저렴한 모델을 선택하세요.", AlertAction.TOP_UP)
+                Alert(tr(
+                    "선불 크레딧이 부족합니다 (잔액 $shown). 충전하거나 더 저렴한 모델을 선택하세요.",
+                    "Not enough prepaid credit (balance $shown). Top up or choose a cheaper model.",
+                ), AlertAction.TOP_UP)
             },
         )
         return null

@@ -2,12 +2,15 @@ package com.nodus.app.logic
 
 import com.nodus.app.data.AppSettings
 import com.nodus.app.data.ModelInfo
+import com.nodus.app.tr
 
 /** OpenRouter가 대화를 넘겨도 되는 제공사의 범위. 지키는지는 요청마다 OpenRouter가 확인한다. */
-enum class DataPolicy(val label: String) {
-    ANY("제한 없음"),
-    NO_TRAINING("학습 차단"),
-    NO_RETENTION("보관 안 함");
+enum class DataPolicy(private val ko: String, private val en: String) {
+    ANY("제한 없음", "No restriction"),
+    NO_TRAINING("학습 차단", "No training"),
+    NO_RETENTION("보관 안 함", "No retention");
+
+    val label: String get() = tr(ko, en)
 
     companion object {
         fun of(name: String): DataPolicy = entries.firstOrNull { it.name == name } ?: NO_TRAINING

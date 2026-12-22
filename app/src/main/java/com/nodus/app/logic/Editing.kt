@@ -1,5 +1,6 @@
 package com.nodus.app.logic
 
+import com.nodus.app.tr
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
@@ -79,18 +80,27 @@ fun artifactFileName(language: String, now: LocalDateTime): String {
 }
 
 object ErrorAnalysis {
-    const val INSTRUCTION =
-        "다음 에러 로그의 근본 원인을 1줄로 요약하고, 불필요한 서론 없이 수정된 해결 코드만 즉시 제시하라"
+    private const val KOREAN = "다음 에러 로그의 근본 원인을 1줄로 요약하고, 불필요한 서론 없이 수정된 해결 코드만 즉시 제시하라"
+    private const val ENGLISH =
+        "Summarize the root cause of the following error log in one line, then give only the corrected code with no unnecessary introduction"
+    val INSTRUCTION: String get() = tr(KOREAN, ENGLISH)
+
+    /** 어느 언어로든 에러 분석을 요청한 메시지인지 */
+    fun matches(message: String): Boolean = message.startsWith(KOREAN) || message.startsWith(ENGLISH)
+
     private const val MAX_LOG = 8000
 
     fun fromLog(log: String): String = "$INSTRUCTION\n\n${block(log)}"
 
     fun fromCode(language: String, code: String, log: String): String =
-        "$INSTRUCTION\n\n[코드]\n${fencedAs(code, language)}\n\n[에러 로그]\n${block(log)}"
+        tr(
+            "$INSTRUCTION\n\n[코드]\n${fencedAs(code, language)}\n\n[에러 로그]\n${block(log)}",
+            "$INSTRUCTION\n\n[Code]\n${fencedAs(code, language)}\n\n[Error log]\n${block(log)}",
+        )
 
     /** 오류의 핵심은 보통 끝에 있으므로 길면 앞부분을 버린다. */
     private fun block(log: String): String {
         val text = log.trim('\n')
-        return fencedAs(if (text.length > MAX_LOG) "(앞부분 생략)\n" + text.takeLast(MAX_LOG) else text, "")
+        return fencedAs(if (text.length > MAX_LOG) tr("(앞부분 생략)\n", "(beginning omitted)\n") + text.takeLast(MAX_LOG) else text, "")
     }
 }

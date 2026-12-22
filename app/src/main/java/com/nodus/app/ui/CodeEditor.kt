@@ -54,6 +54,7 @@ import com.nodus.app.logic.EDITOR_TAB
 import com.nodus.app.logic.lineNumbers
 import com.nodus.app.logic.maskHidden
 import com.nodus.app.state.ArtifactState
+import com.nodus.app.tr
 
 /** 글자를 칠 때마다 전체를 다시 강조하므로 큰 파일에서는 끈다. */
 private const val HIGHLIGHT_LIMIT = 20_000
@@ -107,7 +108,7 @@ fun CodeEditor(state: ArtifactState) {
                                     if (action != null && event.type == KeyEventType.KeyDown) action()
                                     action != null
                                 }
-                                .semantics { contentDescription = "코드 편집기" },
+                                .semantics { contentDescription = tr("코드 편집기", "Code editor") },
                             textStyle = editorStyle,
                             cursorBrush = SolidColor(Palette.Highlight),
                             keyboardOptions = KeyboardOptions(
@@ -125,8 +126,8 @@ fun CodeEditor(state: ArtifactState) {
             Modifier.fillMaxWidth().background(Palette.Raised).horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ToolIcon(Icons.AutoMirrored.Rounded.Undo, "실행 취소", state.canUndo, state::undo)
-            ToolIcon(Icons.AutoMirrored.Rounded.Redo, "다시 실행", state.canRedo, state::redo)
+            ToolIcon(Icons.AutoMirrored.Rounded.Undo, tr("실행 취소", "Undo"), state.canUndo, state::undo)
+            ToolIcon(Icons.AutoMirrored.Rounded.Redo, tr("다시 실행", "Redo"), state.canRedo, state::redo)
             // 384dp 폭(S24+ 기본 설정)에서 모든 키가 스크롤 없이 보이는 크기
             val key = if (LocalLayout.current == Layout.PHONE) 28 else 44
             ToolKey("Tab", key + 8) { state.insert(EDITOR_TAB) }

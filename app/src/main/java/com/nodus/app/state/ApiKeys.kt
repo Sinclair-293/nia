@@ -8,6 +8,7 @@ import com.nodus.app.net.ApiException
 import com.nodus.app.net.DirectClient
 import com.nodus.app.net.OpenRouterClient
 import com.nodus.app.net.Provider
+import com.nodus.app.tr
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -83,11 +84,17 @@ class ApiKeys(
                 config.update { provider.withKey(it, key) }
                 val limited = models?.filter(provider::isLimited)
                 val note = when {
-                    limited == null -> "이 키로는 모델 목록을 볼 수 없어 승인된 모델을 확인하지 못했습니다."
-                    limited.isEmpty() -> "이 키의 모델 목록에 승인이 필요한 모델이 없습니다. 제공사의 승인 여부를 확인하세요."
-                    else -> "사용할 수 있는 모델: ${limited.joinToString(", ")}"
+                    limited == null -> tr(
+                        "이 키로는 모델 목록을 볼 수 없어 승인된 모델을 확인하지 못했습니다.",
+                        "This key cannot list models, so approved models could not be checked.",
+                    )
+                    limited.isEmpty() -> tr(
+                        "이 키의 모델 목록에 승인이 필요한 모델이 없습니다. 제공사의 승인 여부를 확인하세요.",
+                        "This key's model list has no models that require approval. Check with the provider whether you have been approved.",
+                    )
+                    else -> tr("사용할 수 있는 모델: ${limited.joinToString(", ")}", "Available models: ${limited.joinToString(", ")}")
                 }
-                alert(Alert("${provider.label} API 키를 등록했습니다.\n\n$note", isError = false))
+                alert(Alert(tr("${provider.label} API 키를 등록했습니다.\n\n$note", "${provider.label} API key registered.\n\n$note"), isError = false))
                 onSaved()
             } catch (e: IOException) {
                 providerError = provider to failure(e, provider)
@@ -100,5 +107,8 @@ class ApiKeys(
     fun removeProvider(provider: Provider) = config.update { provider.withKey(it, "") }
 
     private fun failure(e: IOException, provider: Provider?) =
-        if (e is ApiException && e.code == 401) "유효하지 않은 키입니다." else "키를 확인하지 못했습니다. ${describeError(e, provider)}"
+        if (e is ApiException && e.code == 401) tr("유효하지 않은 키입니다.", "The key is not valid.") else tr(
+            "키를 확인하지 못했습니다. ${describeError(e, provider)}",
+            "Could not check the key. ${describeError(e, provider)}",
+        )
 }

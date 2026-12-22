@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nodus.app.tr
 
 @Composable
 fun FullScreen(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
@@ -42,7 +43,7 @@ fun FullScreen(title: String, onClose: () -> Unit, content: @Composable ColumnSc
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
             Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "뒤로") }
+                IconButton(onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("뒤로", "Back")) }
                 Text(title, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
             }
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Alignment.TopCenter) {
@@ -94,7 +95,7 @@ fun NumberField(label: String, value: String, modifier: Modifier = Modifier, sav
         modifier = modifier,
         label = { Text(label) },
         isError = !valid,
-        supportingText = if (valid) null else ({ Text("저장 안 됨 · 0 이상의 숫자를 입력하세요.") }),
+        supportingText = if (valid) null else ({ Text(tr("저장 안 됨 · 0 이상의 숫자를 입력하세요.", "Not saved · enter a number that is 0 or higher.")) }),
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
     )

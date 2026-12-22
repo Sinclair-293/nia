@@ -23,13 +23,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowUp
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -63,6 +61,7 @@ import com.nodus.app.logic.hiddenCount
 import com.nodus.app.logic.parseSegments
 import com.nodus.app.logic.revealHidden
 import com.nodus.app.logic.telemetry
+import com.nodus.app.tr
 
 @Composable
 fun UserBubble(vm: ChatViewModel, message: ChatMessage, onBranch: (() -> Unit)?) {
@@ -82,7 +81,7 @@ fun UserBubble(vm: ChatViewModel, message: ChatMessage, onBranch: (() -> Unit)?)
                     var showOriginal by remember { mutableStateOf(false) }
                     if (message.original.isNotEmpty()) {
                         Text(
-                            if (showOriginal) "원문 · 압축본 보기" else "압축본 · 원문 보기",
+                            if (showOriginal) tr("원문 · 압축본 보기", "Original · show compressed") else tr("압축본 · 원문 보기", "Compressed · show original"),
                             Modifier.clickable { showOriginal = !showOriginal }.padding(vertical = 4.dp),
                             fontSize = 11.sp,
                         )
@@ -95,12 +94,12 @@ fun UserBubble(vm: ChatViewModel, message: ChatMessage, onBranch: (() -> Unit)?)
             }
             Box(
                 Modifier.size(LocalLayout.current.touch + 8.dp, 32.dp)
-                    .clickable(enabled = onBranch != null, onClickLabel = "수정/분기") { onBranch?.invoke() },
+                    .clickable(enabled = onBranch != null, onClickLabel = tr("수정/분기", "Edit/branch")) { onBranch?.invoke() },
                 Alignment.CenterEnd,
             ) {
                 Icon(
                     Icons.AutoMirrored.Rounded.CallSplit,
-                    "수정/분기",
+                    tr("수정/분기", "Edit/branch"),
                     Modifier.padding(end = 4.dp).size(16.dp),
                     tint = if (onBranch != null) Palette.Faint else Palette.Disabled,
                 )
@@ -142,7 +141,7 @@ fun AssistantMessage(vm: ChatViewModel, message: ChatMessage, streaming: Boolean
             if (message.citations.isNotEmpty()) {
                 Box(inset) {
                     MarkdownText(
-                        "**출처**\n" + message.citations.joinToString("\n") {
+                        tr("**출처**\n", "**Sources**\n") + message.citations.joinToString("\n") {
                             "- [${it.title.replace(Regex("[\\[\\]\n]"), " ")}](${it.url.replace(")", "%29")})"
                         },
                     )
@@ -150,7 +149,7 @@ fun AssistantMessage(vm: ChatViewModel, message: ChatMessage, streaming: Boolean
             }
             message.error?.let {
                 // 직접 멈춘 것은 문제가 아니므로 빨간색으로 알리지 않는다.
-                if (it == ChatMessage.STOPPED) Text(it, inset, color = Palette.Faint, fontSize = 13.sp) else ErrorText(it, inset)
+                if (it == ChatMessage.STOPPED) Text(tr(it, "Stopped"), inset, color = Palette.Faint, fontSize = 13.sp) else ErrorText(it, inset)
             }
             if (streaming) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().height(1.dp), trackColor = Palette.Border)
@@ -170,32 +169,29 @@ private fun AnswerActions(vm: ChatViewModel, message: ChatMessage, editable: Boo
     val written = message.content.isNotBlank()
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (written) {
-            SmallIcon(Icons.Rounded.ContentCopy, "답변 복사") { copy(message.content) }
-            SmallIcon(Icons.Rounded.Share, "답변 공유") { share(message.content) }
-            val speaking = vm.speakingId == message.id
-            SmallIcon(
-                if (speaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
-                if (speaking) "읽기 중지" else "소리 내어 읽기",
-                if (speaking) Palette.Highlight else Palette.Muted,
-            ) { vm.toggleSpeaking(message) }
+            SmallIcon(Icons.Rounded.ContentCopy, tr("답변 복사", "Copy answer")) { copy(message.content) }
+            SmallIcon(Icons.Rounded.Share, tr("답변 공유", "Share answer")) { share(message.content) }
         }
         if (editable) {
-            SmallIcon(Icons.Rounded.Refresh, "다시 생성", onClick = vm::regenerate)
+            SmallIcon(Icons.Rounded.Refresh, tr("다시 생성", "Regenerate"), onClick = vm::regenerate)
             EscalateButton(vm)
         }
         Spacer(Modifier.weight(1f))
         val pages = message.versions.size + 1
         if (pages > 1) {
             val at = message.versionIndex
-            SmallIcon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "이전 답변", enabled = at > 0 && !vm.busy) { vm.showVersion(message, at - 1) }
+            SmallIcon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, tr(
+                "이전 답변",
+                "Previous answer",
+            ), enabled = at > 0 && !vm.busy) { vm.showVersion(message, at - 1) }
             Meta("${at + 1}/$pages", strong = true)
-            SmallIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "다음 답변", enabled = at < pages - 1 && !vm.busy) {
+            SmallIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, tr("다음 답변", "Next answer"), enabled = at < pages - 1 && !vm.busy) {
                 vm.showVersion(message, at + 1)
             }
         }
     }
     if (editable && written && message.error != null) {
-        Box(Modifier.padding(horizontal = 6.dp)) { TextAction("이어서 생성", onClick = vm::continueAnswer) }
+        Box(Modifier.padding(horizontal = 6.dp)) { TextAction(tr("이어서 생성", "Continue"), onClick = vm::continueAnswer) }
     }
 }
 
@@ -205,7 +201,7 @@ private fun EscalateButton(vm: ChatViewModel) {
     var open by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     Box {
-        SmallIcon(Icons.Rounded.KeyboardDoubleArrowUp, "에스컬레이션") { open = true }
+        SmallIcon(Icons.Rounded.KeyboardDoubleArrowUp, tr("에스컬레이션", "Escalate")) { open = true }
         Menu(open, { open = false }) {
             val target = vm.settings.escalationModel
             if (target.isNotBlank()) {
@@ -213,14 +209,14 @@ private fun EscalateButton(vm: ChatViewModel) {
                 DropdownMenuItem(
                     {
                         Column(Modifier.padding(vertical = 8.dp)) {
-                            Text("에스컬레이션", fontSize = 14.sp)
+                            Text(tr("에스컬레이션", "Escalate"), fontSize = 14.sp)
                             Meta(target.substringAfter('/'))
                             if (problem != null) {
                                 ErrorText(problem)
                             } else {
-                                val effort = vm.escalationEffort(target)?.let { "추론 $it" }
-                                val cost = vm.escalationCost(target)?.let { "입력 약 ${formatUsd(it)}" }
-                                val pdf = "PDF 제외".takeIf { cost != null && vm.current.attachments.any { it.isPdf } }
+                                val effort = vm.escalationEffort(target)?.let { tr("추론 $it", "reasoning $it") }
+                                val cost = vm.escalationCost(target)?.let { tr("입력 약 ${formatUsd(it)}", "input about ${formatUsd(it)}") }
+                                val pdf = tr("PDF 제외", "excl. PDF").takeIf { cost != null && vm.current.attachments.any { it.isPdf } }
                                 listOfNotNull(effort, cost, pdf).takeIf { it.isNotEmpty() }?.let { Meta(it.joinToString(" · ")) }
                             }
                         }
@@ -233,7 +229,7 @@ private fun EscalateButton(vm: ChatViewModel) {
                 )
             }
             DropdownMenuItem(
-                { Text("모델 직접 선택", fontSize = 14.sp) },
+                { Text(tr("모델 직접 선택", "Choose a model"), fontSize = 14.sp) },
                 {
                     open = false
                     choosing = true
@@ -252,7 +248,7 @@ private fun Reasoning(text: String) {
         Modifier.fillMaxWidth().padding(horizontal = 12.dp).card().clickable { open = !open }.padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Meta("추론 과정 · ${text.length}자 · ${if (open) "접기" else "펼치기"}")
+        Meta(tr("추론 과정 · ${text.length}자 · ${if (open) "접기" else "펼치기"}", "Reasoning · ${text.length} chars · ${if (open) "hide" else "show"}"))
         if (open) Text(text, fontSize = 13.sp, lineHeight = 20.sp, color = Palette.Muted)
     }
 }
@@ -270,9 +266,12 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
     }
     val hidden = remember(code) { hiddenCount(code.code) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).card()) {
-        CardHeader(code.language.ifEmpty { "code" }, if (total > CARD_LINES) "${total}줄 중 ${CARD_LINES}줄" else "") {
-            TextAction("복사") { copy(code.code) }
-            TextAction("Artifacts 열기", enabled = code.closed) { onOpen(code) }
+        CardHeader(code.language.ifEmpty { "code" }, if (total > CARD_LINES) tr(
+            "${total}줄 중 ${CARD_LINES}줄",
+            "$CARD_LINES of $total lines",
+        ) else "") {
+            TextAction(tr("복사", "Copy")) { copy(code.code) }
+            TextAction(tr("Artifacts 열기", "Open in Artifacts"), enabled = code.closed) { onOpen(code) }
         }
         if (hidden > 0) HiddenWarning(hidden, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp))
         Text(
@@ -289,7 +288,10 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
 /** 보이지 않는 문자가 섞인 코드에 붙이는 경고 */
 @Composable
 fun HiddenWarning(count: Int, modifier: Modifier = Modifier) =
-    ErrorText("보이지 않는 문자 ${count}개가 섞여 있습니다. 눈에 보이는 것과 다르게 동작할 수 있으니 실행하거나 복사하기 전에 확인하세요.", modifier)
+    ErrorText(tr(
+        "보이지 않는 문자 ${count}개가 섞여 있습니다. 눈에 보이는 것과 다르게 동작할 수 있으니 실행하거나 복사하기 전에 확인하세요.",
+        "Hidden characters found: $count. This code may not do what it appears to do, so check it before you run or copy it.",
+    ), modifier)
 
 /** /nc의 결과. 열이 맞도록 줄을 바꾸지 않고 가로로 스크롤한다. */
 @Composable
@@ -297,7 +299,7 @@ fun TerminalBox(text: String) {
     val copy = rememberCopy()
     val shown = remember(text) { markProblems(text, lastLineOnly = true) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).card()) {
-        CardHeader("TCP") { TextAction("복사") { copy(text) } }
+        CardHeader("TCP") { TextAction(tr("복사", "Copy")) { copy(text) } }
         SelectionContainer {
             Text(
                 shown,
@@ -320,11 +322,11 @@ private fun CardHeader(title: String, note: String = "", actions: @Composable Ro
         actions()
     }
 
-/** "오류:"로 시작하는 줄을 빨간색으로 바꾼다. TCP 결과에서는 서버가 보낸 글이 섞이지 않게 상태를 적은 마지막 줄만 본다. */
+/** "오류:"나 "Error:"로 시작하는 줄을 빨간색으로 바꾼다. TCP 결과에서는 서버가 보낸 글이 섞이지 않게 상태를 적은 마지막 줄만 본다. */
 private fun markProblems(text: String, lastLineOnly: Boolean): AnnotatedString = buildAnnotatedString {
     val lines = text.split("\n")
     lines.forEachIndexed { index, line ->
-        val problem = line.startsWith("오류:") && (!lastLineOnly || index == lines.lastIndex)
+        val problem = (line.startsWith("오류:") || line.startsWith("Error:")) && (!lastLineOnly || index == lines.lastIndex)
         if (problem) withStyle(SpanStyle(color = Palette.Error, fontWeight = FontWeight.Medium)) { append(line) } else append(line)
         if (index < lines.lastIndex) append("\n")
     }

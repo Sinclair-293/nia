@@ -1,6 +1,7 @@
 package com.nodus.app.net
 
 import com.nodus.app.data.Citation
+import com.nodus.app.tr
 import java.io.IOException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
@@ -57,7 +58,7 @@ internal fun eventStream(
                 fail(e)
             } catch (e: RuntimeException) {
                 // 예상과 다른 형식의 응답 때문에 앱이 종료되지 않게 한다.
-                fail(IOException("응답을 해석할 수 없습니다.", e))
+                fail(IOException(tr("응답을 해석할 수 없습니다.", "Could not parse the response."), e))
             }
         }
     })

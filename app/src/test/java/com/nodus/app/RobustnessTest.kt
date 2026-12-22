@@ -10,7 +10,6 @@ import com.nodus.app.logic.cost
 import com.nodus.app.logic.makeTitle
 import com.nodus.app.logic.renderMath
 import com.nodus.app.logic.rouletteCandidates
-import com.nodus.app.logic.speakable
 import com.nodus.app.logic.takeWhole
 import com.nodus.app.net.ApiException
 import com.nodus.app.net.GitHubClient
@@ -120,7 +119,6 @@ class RobustnessTest {
             val started = System.nanoTime()
             inlineText(text)
             renderMath(text)
-            speakable(text)
             Compression.tidy(text)
             isTableSeparator(text)
             val millis = (System.nanoTime() - started) / 1_000_000
@@ -130,14 +128,12 @@ class RobustnessTest {
         assertEquals("너무 긴 식은 원문 그대로", formula, renderMath(formula))
         val address = "https://x.com/" + "a".repeat(200_000)
         assertEquals("주소", inlineText("[주소]($address)").text)
-        assertEquals(" 주소 ", " " + speakable("[주소]($address)") + " ")
     }
 
     @Test
     fun markdownKeepsItsMeaning() {
         assertEquals("위키 끝", inlineText("[위키](https://a.b/c_(d)) 끝").text)
         assertEquals("위키 끝", inlineText("""[위키](https://a.b "제목") 끝""").text)
-        assertEquals("위키 끝", speakable("[위키](https://a.b/c_(d)) 끝"))
         assertEquals("arr[0] 값", inlineText("arr[0] 값").text)
         assertEquals("C#", headingText("C#"))
         assertEquals("닫음", headingText("닫음 ##"))

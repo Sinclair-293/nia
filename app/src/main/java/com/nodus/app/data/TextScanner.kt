@@ -14,6 +14,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.nodus.app.logic.OcrLine
 import com.nodus.app.logic.hasHangul
 import com.nodus.app.logic.layoutOcr
+import com.nodus.app.tr
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.resume
@@ -48,18 +49,18 @@ class TextScanner(private val context: Context) {
             val lines = if (hasHangul(korean)) korean else recognize(bitmap, TextRecognizerOptions.DEFAULT_OPTIONS).ifEmpty { korean }
             layoutOcr(lines)
         } catch (e: IOException) {
-            throw IOException("이미지를 읽을 수 없습니다. ${e.message.orEmpty()}".trim(), e)
+            throw IOException(tr("이미지를 읽을 수 없습니다. ${e.message.orEmpty()}", "Could not read the image. ${e.message.orEmpty()}").trim(), e)
         } catch (e: SecurityException) {
-            throw IOException("이미지를 열 권한이 없습니다. 다시 선택하세요.", e)
+            throw IOException(tr("이미지를 열 권한이 없습니다. 다시 선택하세요.", "No permission to open the image. Select it again."), e)
         } catch (e: OutOfMemoryError) {
-            throw IOException("이미지가 너무 커서 처리할 수 없습니다.", e)
+            throw IOException(tr("이미지가 너무 커서 처리할 수 없습니다.", "The image is too large to process."), e)
         } catch (e: LinkageError) {
-            throw IOException("이 기기에서 OCR 엔진을 불러올 수 없습니다.", e)
+            throw IOException(tr("이 기기에서 OCR 엔진을 불러올 수 없습니다.", "The OCR engine could not be loaded on this device."), e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: RuntimeException) {
             // 사진을 건네준 앱이나 OCR 엔진이 어떤 예외를 던질지 알 수 없다.
-            throw IOException("이미지를 읽을 수 없습니다.", e)
+            throw IOException(tr("이미지를 읽을 수 없습니다.", "Could not read the image."), e)
         }
     }
 
@@ -84,7 +85,10 @@ class TextScanner(private val context: Context) {
             val text = suspendCancellableCoroutine<Text> { continuation ->
                 recognizer.process(InputImage.fromBitmap(bitmap, 0))
                     .addOnSuccessListener { continuation.resume(it) }
-                    .addOnFailureListener { continuation.resumeWithException(IOException("OCR 실패: ${it.message}", it)) }
+                    .addOnFailureListener { continuation.resumeWithException(IOException(tr(
+                        "OCR 실패: ${it.message}",
+                        "OCR failed: ${it.message}",
+                    ), it)) }
             }
             text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
                 val p = line.cornerPoints?.takeIf { it.size == 4 } ?: return@mapNotNull null

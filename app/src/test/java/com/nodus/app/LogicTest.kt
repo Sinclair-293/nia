@@ -193,6 +193,23 @@ class LogicTest {
         assertEquals(Plan.Insufficient, plan(16000, -0.01, m = free))
     }
 
+    /** 유료 예비 모델 때문에 무료 모델까지 크레딧을 요구하면 안 된다. */
+    @Test
+    fun freeModelNeedsNoCredit() {
+        val paid = ModelInfo("p", contextLength = 100_000, promptPrice = 1e-6, completionPrice = 1e-5, maxOutput = 8000)
+        val free = paid.copy(id = "f", promptPrice = 0.0, completionPrice = 0.0)
+        fun plan(available: Double?, vararg models: ModelInfo?) = SpendPlanner.planRoute(16000, models.toList(), 1000, available)
+        assertEquals(Plan.Send(8000, false, alone = true), plan(0.0, free, paid))
+        assertEquals("무료 답변은 잔액 때문에 짧아지지 않는다", Plan.Send(8000, false, alone = true), plan(0.02, free, paid))
+        assertEquals(Plan.Send(8000, false), plan(10.0, free, paid))
+        assertEquals(Plan.Send(8000, false), plan(null, free, paid))
+        assertEquals("OpenRouter는 잔액이 마이너스면 무료 모델도 막는다", Plan.Insufficient, plan(-0.01, free, paid))
+        assertEquals(Plan.Insufficient, plan(0.0, paid, free))
+        assertEquals(Plan.Send(1880, true), plan(0.02, paid, paid))
+        val cheap = paid.copy(id = "c", promptPrice = 1e-8, completionPrice = 1e-7)
+        assertEquals("싼 주력 모델도 비싼 예비 모델 때문에 막히지 않는다", Plan.Send(8000, false, alone = true), plan(0.0011, cheap, paid))
+    }
+
     @Test
     fun reportsRemainingBudget() {
         val s = AppSettings(budgetLock = true, dailyLimit = 1.0, totalLimit = 5.0)

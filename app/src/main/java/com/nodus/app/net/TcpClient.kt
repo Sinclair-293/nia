@@ -1,5 +1,6 @@
 package com.nodus.app.net
 
+import com.nodus.app.tr
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -32,9 +33,12 @@ class TcpClient(private val timeout: Int = 3000, private val total: Long = 30_00
         // 이름 조회(DNS)에는 제한 시간을 걸 수 없으므로 연결까지 걸린 전체 시간을 따로 잰다.
         val timer = launch {
             delay(timeout.toLong())
-            if (!connected.get()) close(SocketTimeoutException("${timeout / 1000}초 안에 연결하지 못했습니다."))
+            if (!connected.get()) close(SocketTimeoutException(tr(
+                "${timeout / 1000}초 안에 연결하지 못했습니다.",
+                "Could not connect within ${timeout / 1000} seconds.",
+            )))
             delay(total - timeout)
-            trySend(TcpEvent.End("최대 시간 ${total / 1000}초가 지나 연결 종료"))
+            trySend(TcpEvent.End(tr("최대 시간 ${total / 1000}초가 지나 연결 종료", "Connection closed: ${total / 1000}-second time limit reached")))
             close()
         }
         // 이름 조회는 중간에 멈출 수 없어, 취소가 그것을 기다리지 않도록 별도 범위에서 실행한다.
@@ -43,7 +47,7 @@ class TcpClient(private val timeout: Int = 3000, private val total: Long = 30_00
                 socket.use {
                     val start = System.nanoTime()
                     val address = InetSocketAddress(host, port)
-                    if (address.isUnresolved) throw UnknownHostException("호스트를 찾을 수 없습니다: $host")
+                    if (address.isUnresolved) throw UnknownHostException(tr("호스트를 찾을 수 없습니다: $host", "Host not found: $host"))
                     it.connect(address, timeout)
                     connected.set(true)
                     it.soTimeout = timeout
@@ -75,13 +79,13 @@ class TcpClient(private val timeout: Int = 3000, private val total: Long = 30_00
             val count = try {
                 input.read(buffer, 0, minOf(buffer.size, MAX_BYTES - received))
             } catch (_: SocketTimeoutException) {
-                return "${timeout / 1000}초 동안 수신 데이터가 없어 연결 종료"
+                return tr("${timeout / 1000}초 동안 수신 데이터가 없어 연결 종료", "Connection closed: no data received for ${timeout / 1000} seconds")
             }
-            if (count < 0) return "서버가 연결을 종료함"
+            if (count < 0) return tr("서버가 연결을 종료함", "The server closed the connection")
             received += count
             emit(buffer.copyOf(count))
         }
-        return "${MAX_BYTES / 1024}KB를 수신해 연결 종료"
+        return tr("${MAX_BYTES / 1024}KB를 수신해 연결 종료", "Connection closed: received ${MAX_BYTES / 1024} KB")
     }
 
     companion object {
@@ -90,10 +94,13 @@ class TcpClient(private val timeout: Int = 3000, private val total: Long = 30_00
         fun describe(e: IOException): String {
             val message = e.message.orEmpty()
             return when {
-                "refused" in message || "ECONNREFUSED" in message -> "연결이 거부되었습니다. 포트가 닫혀 있습니다."
-                "ENETUNREACH" in message || "EHOSTUNREACH" in message -> "호스트까지 가는 경로가 없습니다. Wi-Fi나 VPN을 확인하세요."
-                "reset" in message || "ECONNRESET" in message -> "서버가 연결을 강제로 끊었습니다 (RST)."
-                e is SocketTimeoutException && "연결하지" !in message -> "연결 시간이 초과되었습니다."
+                "refused" in message || "ECONNREFUSED" in message -> tr("연결이 거부되었습니다. 포트가 닫혀 있습니다.", "Connection refused. The port is closed.")
+                "ENETUNREACH" in message || "EHOSTUNREACH" in message -> tr(
+                    "호스트까지 가는 경로가 없습니다. Wi-Fi나 VPN을 확인하세요.",
+                    "No route to the host. Check your Wi-Fi or VPN.",
+                )
+                "reset" in message || "ECONNRESET" in message -> tr("서버가 연결을 강제로 끊었습니다 (RST).", "The server reset the connection (RST).")
+                e is SocketTimeoutException && "연결하지" !in message && "Could not connect" !in message -> tr("연결 시간이 초과되었습니다.", "The connection timed out.")
                 else -> message.ifEmpty { e.javaClass.simpleName }
             }
         }

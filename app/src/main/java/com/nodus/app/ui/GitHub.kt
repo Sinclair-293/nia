@@ -50,7 +50,9 @@ import com.nodus.app.Screen
 import com.nodus.app.logic.lineCount
 import com.nodus.app.logic.normalizeRepo
 import com.nodus.app.logic.searchPaths
+import com.nodus.app.plural
 import com.nodus.app.state.PushDraft
+import com.nodus.app.tr
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,33 +69,36 @@ fun GitHubSheet(vm: ChatViewModel) {
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding().padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
             if (!github.configured) {
-                ErrorText("GitHub 토큰과 저장소를 먼저 설정하세요.", Modifier.padding(vertical = 14.dp))
+                ErrorText(tr("GitHub 토큰과 저장소를 먼저 설정하세요.", "Set your GitHub token and repository first."), Modifier.padding(vertical = 14.dp))
                 PrimaryButton({
                     github.closeSheet()
                     vm.screen = Screen.SETTINGS
-                }) { Text("설정 열기") }
+                }) { Text(tr("설정 열기", "Open Settings")) }
                 return@ModalBottomSheet
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     ModelName(s.githubRepo, size = 15.sp)
-                    Meta(if (github.loading) "불러오는 중" else s.githubBranch)
+                    Meta(if (github.loading) tr("불러오는 중", "Loading") else s.githubBranch)
                 }
-                SmallIcon(Icons.Rounded.Refresh, "파일 목록 새로고침", enabled = !github.loading, onClick = github::refresh)
+                SmallIcon(Icons.Rounded.Refresh, tr("파일 목록 새로고침", "Refresh file list"), enabled = !github.loading, onClick = github::refresh)
             }
             var query by remember { mutableStateOf("") }
             val results = remember(github.paths, query) { searchPaths(github.paths, query) }
             CompactTextField(
                 query,
                 { query = it },
-                "파일 검색 (${results.size}/${github.paths.size})",
+                tr("파일 검색 (${results.size}/${github.paths.size})", "Search files (${results.size}/${github.paths.size})"),
                 Modifier.fillMaxWidth().padding(vertical = 10.dp),
                 singleLine = true,
             )
             github.error?.let { ErrorText(it, Modifier.padding(vertical = 6.dp)) }
             if (github.truncated) {
                 Text(
-                    "저장소가 커서 일부 파일만 표시됩니다. 목록에 없으면 전체 경로를 입력하세요.",
+                    tr(
+                        "저장소가 커서 일부 파일만 표시됩니다. 목록에 없으면 전체 경로를 입력하세요.",
+                        "The repository is large, so only some files are shown. If a file is missing, enter its full path.",
+                    ),
                     Modifier.padding(vertical = 6.dp),
                     fontSize = 12.sp,
                     color = Palette.Muted,
@@ -107,7 +112,7 @@ fun GitHubSheet(vm: ChatViewModel) {
                 if (results.isEmpty() && !github.loading && github.error == null) {
                     item {
                         Text(
-                            if (github.paths.isEmpty()) "파일 없음" else "검색 결과 없음",
+                            if (github.paths.isEmpty()) tr("파일 없음", "No files") else tr("검색 결과 없음", "No results"),
                             Modifier.padding(12.dp),
                             fontSize = 13.sp,
                             color = Palette.Muted,
@@ -148,17 +153,20 @@ private fun RepoRow(vm: ChatViewModel, path: String) {
         val error = github.fileError
         val inset = Modifier.padding(horizontal = 12.dp)
         if (error != null) ErrorText(error, inset.padding(bottom = 12.dp))
-        else Meta(file?.let { "${lineCount(it.text)}줄 · sha ${it.link.sha.take(7)}" } ?: "읽는 중", inset, strong = true)
+        else Meta(file?.let { tr(
+            "${lineCount(it.text)}줄 · sha ${it.link.sha.take(7)}",
+            "${plural(lineCount(it.text), "line")} · sha ${it.link.sha.take(7)}",
+        ) } ?: tr("읽는 중", "Reading"), inset, strong = true)
         if (error == null) {
             Row(inset.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryButton({ file?.let(vm::openRepoFile) }, enabled = file != null) {
-                    Text("Artifacts에서 열기", fontSize = 13.sp, maxLines = 1)
+                    Text(tr("Artifacts에서 열기", "Open in Artifacts"), fontSize = 13.sp, maxLines = 1)
                 }
                 SoftButton(
                     { file?.let(vm::askAboutRepoFile) },
                     Modifier.weight(1f, fill = false),
                     enabled = file != null && !vm.attaching,
-                ) { Text("이 파일로 AI 질문", fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ) { Text(tr("이 파일로 AI 질문", "Ask AI about this file"), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -183,11 +191,14 @@ fun PushDialog(vm: ChatViewModel, draft: PushDraft) {
                 Text("${draft.repo} @ ${draft.branch}", fontFamily = JetBrainsMono, fontSize = 12.sp)
                 // 저장소에서 연 파일은 sha가 그 경로에 묶여 있어 바꿀 수 없다.
                 val fixed = draft.artifact.link != null
-                DialogField(if (fixed) "파일 경로 (고정)" else "파일 경로", draft.path, draft::changePath, draft.busy || fixed, singleLine = true)
-                DialogField("커밋 메시지", draft.message, { draft.message = it }, draft.busy, singleLine = false)
+                DialogField(if (fixed) tr("파일 경로 (고정)", "File path (fixed)") else tr(
+                    "파일 경로",
+                    "File path",
+                ), draft.path, draft::changePath, draft.busy || fixed, singleLine = true)
+                DialogField(tr("커밋 메시지", "Commit message"), draft.message, { draft.message = it }, draft.busy, singleLine = false)
                 if (draft.conflict) {
                     TextButton({ github.discardForLatest(vm::replaceWithLatest) }, enabled = !draft.busy) {
-                        Text("수정본을 버리고 최신 파일 열기")
+                        Text(tr("수정본을 버리고 최신 파일 열기", "Discard edits and open the latest file"))
                     }
                 }
             }
@@ -195,12 +206,12 @@ fun PushDialog(vm: ChatViewModel, draft: PushDraft) {
         confirmButton = {
             TextButton(github::confirmPush, enabled = !draft.busy) {
                 Text(
-                    if (draft.busy) "푸시 중" else if (question != null) "덮어쓰기" else "커밋 및 푸시",
+                    if (draft.busy) tr("푸시 중", "Pushing") else if (question != null) tr("덮어쓰기", "Overwrite") else tr("커밋 및 푸시", "Commit and push"),
                     color = if (question != null && !draft.busy) Palette.Error else Color.Unspecified,
                 )
             }
         },
-        dismissButton = { TextButton(github::cancelPush, enabled = !draft.busy) { Text("취소") } },
+        dismissButton = { TextButton(github::cancelPush, enabled = !draft.busy) { Text(tr("취소", "Cancel")) } },
     )
 }
 
@@ -235,22 +246,25 @@ fun GitHubForm(vm: ChatViewModel) {
         token,
         { token = it },
         Modifier.fillMaxWidth(),
-        label = { Text(if (hasToken) "토큰 등록됨 (…${s.githubToken.takeLast(4)}) · 변경 시에만 입력" else "Personal Access Token") },
+        label = { Text(if (hasToken) tr(
+            "토큰 등록됨 (…${s.githubToken.takeLast(4)}) · 변경 시에만 입력",
+            "Token …${s.githubToken.takeLast(4)} · enter to change",
+        ) else "Personal Access Token") },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         // 비밀번호 칸으로 알려야 키보드가 토큰을 학습하거나 추천 단어로 보이지 않는다.
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Field(repo, { repo = it }, Modifier.weight(3f), label = { Text("저장소 (owner/repo)") }, singleLine = true)
-        Field(branch, { branch = it }, Modifier.weight(2f), label = { Text("브랜치") }, singleLine = true)
+        Field(repo, { repo = it }, Modifier.weight(3f), label = { Text(tr("저장소 (owner/repo)", "owner/repo")) }, singleLine = true)
+        Field(branch, { branch = it }, Modifier.weight(2f), label = { Text(tr("브랜치", "Branch")) }, singleLine = true)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         SoftButton({
             val name = normalizeRepo(repo)
             invalid = when {
-                !hasToken && token.isBlank() -> "토큰을 입력하세요."
-                name == null -> "저장소는 owner/repo 형식으로 입력하세요."
+                !hasToken && token.isBlank() -> tr("토큰을 입력하세요.", "Enter a token.")
+                name == null -> tr("저장소는 owner/repo 형식으로 입력하세요.", "Enter the repository as owner/repo.")
                 else -> null
             }
             if (invalid == null && name != null) {
@@ -259,17 +273,20 @@ fun GitHubForm(vm: ChatViewModel) {
                 vm.saveGitHub(token.trim().ifEmpty { s.githubToken }, name, branch)
                 token = ""
             }
-        }, enabled = !github.loading) { Text("저장 및 연결 확인") }
-        if (hasToken) SoftButton({ vm.saveGitHub("", s.githubRepo, s.githubBranch) }) { Text("토큰 삭제") }
+        }, enabled = !github.loading) { Text(tr("저장 및 연결 확인", "Save and test")) }
+        if (hasToken) SoftButton({ vm.saveGitHub("", s.githubRepo, s.githubBranch) }) { Text(tr("토큰 삭제", "Delete token")) }
     }
     val error = invalid ?: github.error
     when {
         error != null -> ErrorText(error)
-        github.loading -> Text("확인 중", fontSize = 12.sp, color = Palette.Muted)
-        github.loadedFrom != null -> Meta("연결됨 · 파일 ${github.paths.size}개", strong = true)
+        github.loading -> Text(tr("확인 중", "Checking"), fontSize = 12.sp, color = Palette.Muted)
+        github.loadedFrom != null -> Meta(tr("연결됨 · 파일 ${github.paths.size}개", "Connected · ${plural(github.paths.size, "file")}"), strong = true)
     }
     Text(
-        "fine-grained 토큰에 이 저장소 하나와 Contents: Read and write 권한만 부여하는 것을 권장합니다. 토큰은 이 기기에만 저장됩니다.",
+        tr(
+            "fine-grained 토큰에 이 저장소 하나와 Contents: Read and write 권한만 부여하는 것을 권장합니다. 토큰은 이 기기에만 저장됩니다.",
+            "We recommend a fine-grained token limited to this one repository with only the Contents: Read and write permission. The token is stored only on this device.",
+        ),
         fontSize = 12.sp,
         lineHeight = 18.sp,
         color = Palette.Faint,

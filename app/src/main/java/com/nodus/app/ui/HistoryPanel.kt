@@ -44,6 +44,7 @@ import com.nodus.app.data.Backup
 import com.nodus.app.data.ChatSession
 import com.nodus.app.logic.searchSessions
 import com.nodus.app.logic.searchSnippet
+import com.nodus.app.tr
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -73,17 +74,20 @@ fun HistoryPanel(vm: ChatViewModel, close: () -> Unit) {
                 modifier = Modifier.weight(1f),
             ) {
                 Icon(Icons.Rounded.Add, null, Modifier.size(20.dp))
-                Text("새 대화", Modifier.padding(start = 8.dp))
+                Text(tr("새 대화", "New chat"), Modifier.padding(start = 8.dp))
             }
             SoftButton({
                 vm.newChat(temporary = true)
                 close()
-            }) { Text("임시 대화") }
+            }) { Text(tr("임시 대화", "Temporary")) }
         }
-        CompactTextField(query, { query = it }, "대화 검색", Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true)
+        CompactTextField(query, { query = it }, tr("대화 검색", "Search chats"), Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true)
         LazyColumn(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (found.isEmpty()) {
-                item { Text(if (query.isBlank()) "저장된 대화 없음" else "검색 결과 없음", Modifier.padding(12.dp), color = Palette.Muted) }
+                item { Text(if (query.isBlank()) tr(
+                    "저장된 대화 없음",
+                    "No saved chats",
+                ) else tr("검색 결과 없음", "No results"), Modifier.padding(12.dp), color = Palette.Muted) }
             }
             items(found, key = { it.id }) { session ->
                 SessionRow(
@@ -102,8 +106,8 @@ fun HistoryPanel(vm: ChatViewModel, close: () -> Unit) {
     }
 
     renaming?.let { session ->
-        EditDialog("이름 변경", session.title, { renaming = null }, { vm.renameSession(session.id, it) }) { value, onChange ->
-            CompactTextField(value, onChange, "대화 이름", Modifier.fillMaxWidth(), singleLine = true, color = Palette.Button)
+        EditDialog(tr("이름 변경", "Rename"), session.title, { renaming = null }, { vm.renameSession(session.id, it) }) { value, onChange ->
+            CompactTextField(value, onChange, tr("대화 이름", "Chat name"), Modifier.fillMaxWidth(), singleLine = true, color = Palette.Button)
         }
     }
     deleting?.let { session -> DeleteDialog(session.title, { deleting = null }) { vm.deleteSession(session.id) } }
@@ -120,11 +124,14 @@ private fun SessionRow(session: ChatSession, query: String, selected: Boolean, o
                 Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 snippet?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, color = Palette.Muted) }
                 Meta(
-                    (if (session.temporary) "임시 · " else "") + "${time.format(Date(session.updatedAt))} · ${session.model.substringAfter('/')}",
+                    (if (session.temporary) tr(
+                        "임시 · ",
+                        "Temporary · ",
+                    ) else "") + "${time.format(Date(session.updatedAt))} · ${session.model.substringAfter('/')}",
                     strong = selected,
                 )
             }
-            if (session.pinned) Icon(Icons.Rounded.PushPin, "고정됨", Modifier.size(14.dp), tint = Palette.Highlight)
+            if (session.pinned) Icon(Icons.Rounded.PushPin, tr("고정됨", "Pinned"), Modifier.size(14.dp), tint = Palette.Highlight)
             menu()
         }
     }
@@ -136,7 +143,7 @@ private fun SessionMenu(vm: ChatViewModel, session: ChatSession, onRename: () ->
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ open = true }) {
-            Icon(Icons.Rounded.MoreVert, "대화 메뉴", Modifier.size(20.dp), tint = Palette.Faint)
+            Icon(Icons.Rounded.MoreVert, tr("대화 메뉴", "Chat menu"), Modifier.size(20.dp), tint = Palette.Faint)
         }
         Menu(open, { open = false }) {
             @Composable
@@ -144,10 +151,10 @@ private fun SessionMenu(vm: ChatViewModel, session: ChatSession, onRename: () ->
                 open = false
                 action()
             }
-            if (!session.temporary) entry(if (session.pinned) "고정 해제" else "고정") { vm.togglePin(session.id) }
-            entry("이름 변경", action = onRename)
-            entry("공유") { share(Backup.exportMarkdown(listOf(session))) }
-            entry("삭제", Palette.Error, onDelete)
+            if (!session.temporary) entry(if (session.pinned) tr("고정 해제", "Unpin") else tr("고정", "Pin")) { vm.togglePin(session.id) }
+            entry(tr("이름 변경", "Rename"), action = onRename)
+            entry(tr("공유", "Share")) { share(Backup.exportMarkdown(listOf(session))) }
+            entry(tr("삭제", "Delete"), Palette.Error, onDelete)
         }
     }
 }
@@ -163,13 +170,13 @@ private fun BackupButtons(vm: ChatViewModel) {
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) vm.importBackup(it)
     }
-    Text("전체 백업", Modifier.padding(top = 14.dp, start = 12.dp), fontSize = 12.sp, color = Palette.Faint)
+    Text(tr("전체 백업", "Back up all"), Modifier.padding(top = 14.dp, start = 12.dp), fontSize = 12.sp, color = Palette.Faint)
     Row {
-        TextButton({ exportJson.launch("nodus-backup.json") }) { Text("JSON 저장") }
-        TextButton({ exportMarkdown.launch("nodus-backup.md") }) { Text("Markdown 저장") }
+        TextButton({ exportJson.launch("nodus-backup.json") }) { Text(tr("JSON 저장", "Save JSON")) }
+        TextButton({ exportMarkdown.launch("nodus-backup.md") }) { Text(tr("Markdown 저장", "Save Markdown")) }
     }
     // 파일 관리자마다 JSON의 MIME 타입을 다르게 보고하므로 모든 파일을 허용하고 내용으로 검증한다.
-    TextButton({ import.launch(arrayOf("*/*")) }) { Text("JSON 백업 불러오기") }
+    TextButton({ import.launch(arrayOf("*/*")) }) { Text(tr("JSON 백업 불러오기", "Import JSON backup")) }
 }
 
 @Composable
@@ -177,13 +184,13 @@ private fun DeleteDialog(title: String, onDismiss: () -> Unit, onDelete: () -> U
     onDismissRequest = onDismiss,
     modifier = Modifier.dialogBorder(),
     shape = DialogShape,
-    title = { Text("대화를 삭제할까요?") },
-    text = { Text("\"$title\" 대화는 삭제 후 복구할 수 없습니다.") },
+    title = { Text(tr("대화를 삭제할까요?", "Delete this chat?")) },
+    text = { Text(tr("\"$title\" 대화는 삭제 후 복구할 수 없습니다.", "\"$title\" cannot be recovered after it is deleted.")) },
     confirmButton = {
         TextButton({
             onDelete()
             onDismiss()
-        }) { Text("삭제", color = Palette.Error) }
+        }) { Text(tr("삭제", "Delete"), color = Palette.Error) }
     },
-    dismissButton = { TextButton(onDismiss) { Text("취소") } },
+    dismissButton = { TextButton(onDismiss) { Text(tr("취소", "Cancel")) } },
 )

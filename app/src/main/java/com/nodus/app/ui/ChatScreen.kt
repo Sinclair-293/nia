@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.data.Role
 import com.nodus.app.logic.Netcat
+import com.nodus.app.tr
 
 @Composable
 fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit) {
@@ -59,7 +60,10 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
             if (vm.keyMissing) ApiKeyForm(vm)
             if (session.temporary) {
-                Text("임시 대화 · 저장되지 않으며 다른 대화로 이동하면 삭제됩니다.", fontSize = 13.sp, lineHeight = 20.sp, color = Palette.Muted)
+                Text(tr(
+                    "임시 대화 · 저장되지 않으며 다른 대화로 이동하면 삭제됩니다.",
+                    "Temporary chat · not saved, and deleted when you switch to another chat.",
+                ), fontSize = 13.sp, lineHeight = 20.sp, color = Palette.Muted)
             }
         }
         return

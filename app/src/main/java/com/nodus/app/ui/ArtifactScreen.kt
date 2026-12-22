@@ -66,17 +66,20 @@ import com.nodus.app.logic.revealHidden
 import com.nodus.app.logic.sandboxOrigin
 import com.nodus.app.logic.takeWhole
 import com.nodus.app.state.ArtifactState
+import com.nodus.app.tr
 import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class ArtifactTab(val label: String) {
-    VIEW("코드 보기"),
-    EDIT("직접 편집"),
-    PREVIEW("웹/3D 미리보기"),
-    CONSOLE("콘솔 실행"),
+private enum class ArtifactTab(private val ko: String, private val en: String) {
+    VIEW("코드 보기", "View"),
+    EDIT("직접 편집", "Edit"),
+    PREVIEW("웹/3D 미리보기", "Web/3D preview"),
+    CONSOLE("콘솔 실행", "Console");
+
+    val label: String get() = tr(ko, en)
 }
 
 @Composable
@@ -103,14 +106,14 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                 // S24+ 세로 폭에서는 글자 버튼까지 넣으면 제목이 보이지 않아 아래 줄로 내린다.
                 val narrow = maxWidth < 480.dp
                 val actions: @Composable () -> Unit = {
-                    TextAction("채팅에 첨부", onClick = vm::attachArtifactToChat)
+                    TextAction(tr("채팅에 첨부", "Attach to chat"), onClick = vm::attachArtifactToChat)
                     TextAction("GitHub Push", onClick = vm::pushArtifact)
                 }
                 Column {
                     Row(Modifier.height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SmallIcon(Icons.Rounded.Close, "닫기", onClick = vm::closeArtifact)
+                        SmallIcon(Icons.Rounded.Close, tr("닫기", "Close"), onClick = vm::closeArtifact)
                         Text(
-                            state.title + if (state.modified) " (수정됨)" else "",
+                            state.title + if (state.modified) tr(" (수정됨)", " (edited)") else "",
                             Modifier.weight(1f).padding(horizontal = 8.dp),
                             fontFamily = JetBrainsMono,
                             fontWeight = FontWeight.Medium,
@@ -120,12 +123,12 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                         )
                         if (!narrow) actions()
                         if (tab == ArtifactTab.PREVIEW && document != null) {
-                            SmallIcon(Icons.Rounded.Refresh, "미리보기 새로고침") { reload++ }
+                            SmallIcon(Icons.Rounded.Refresh, tr("미리보기 새로고침", "Refresh preview")) { reload++ }
                         }
-                        SmallIcon(Icons.Rounded.Download, "Download 폴더에 저장") {
+                        SmallIcon(Icons.Rounded.Download, tr("Download 폴더에 저장", "Save to Download folder")) {
                             save(state.link?.name ?: artifactFileName(state.language, LocalDateTime.now()), state.code)
                         }
-                        SmallIcon(Icons.Rounded.ContentCopy, "코드 복사") { copy(state.code) }
+                        SmallIcon(Icons.Rounded.ContentCopy, tr("코드 복사", "Copy code")) { copy(state.code) }
                     }
                     if (narrow) Row(Modifier.padding(start = 8.dp)) { actions() }
                 }
@@ -159,7 +162,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                     } else {
                         Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                             Text(
-                                "미리보기 지원 형식: HTML, SVG, JavaScript(Three.js)",
+                                tr("미리보기 지원 형식: HTML, SVG, JavaScript(Three.js)", "Preview supports HTML, SVG, and JavaScript (Three.js)"),
                                 textAlign = TextAlign.Center,
                                 fontSize = 13.sp,
                                 color = Palette.Muted,
@@ -182,11 +185,11 @@ private fun rememberSave(): (String, String) -> Unit {
         scope.launch(Dispatchers.Main.immediate) {
             try {
                 saveToDownloads(context, name, text)
-                Toast.makeText(context, "Download/$name 저장 완료", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, tr("Download/$name 저장 완료", "Saved to Download/$name"), Toast.LENGTH_SHORT).show()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                fail("저장 실패: ${e.message}")
+                fail(tr("저장 실패: ${e.message}", "Save failed: ${e.message}"))
             }
         }
     }
@@ -210,7 +213,7 @@ private fun CodeView(state: ArtifactState, hideMachineCode: Boolean, onHideMachi
     Column(Modifier.fillMaxSize().background(Palette.Background)) {
         if (hasMachineCode) {
             Row(Modifier.padding(start = 8.dp)) {
-                TextAction(if (hide) "기계어 보기" else "기계어 숨기기") { onHideMachineCode(!hide) }
+                TextAction(if (hide) tr("기계어 보기", "Show machine code") else tr("기계어 숨기기", "Hide machine code")) { onHideMachineCode(!hide) }
             }
         }
         SelectionContainer {
@@ -251,7 +254,10 @@ private fun WebPreview(document: String, storageKey: String, dialogs: () -> Bool
     Column(Modifier.fillMaxSize()) {
         if (crashed) {
             Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-                ErrorText("미리보기가 응답하지 않아 종료되었습니다. 새로고침하면 다시 실행됩니다.", Modifier.padding(24.dp))
+                ErrorText(tr(
+                    "미리보기가 응답하지 않아 종료되었습니다. 새로고침하면 다시 실행됩니다.",
+                    "The preview stopped responding and was closed. Refresh to run it again.",
+                ), Modifier.padding(24.dp))
             }
         } else {
             AndroidView(
@@ -265,7 +271,10 @@ private fun WebPreview(document: String, storageKey: String, dialogs: () -> Bool
                             dialogs,
                             onConsole = { message ->
                                 if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR && errors.size < 20) {
-                                    errors += "${takeWhole(message.message(), MAX_ERROR_LENGTH)} (줄 ${message.lineNumber()})"
+                                    errors += tr(
+                                        "${takeWhole(message.message(), MAX_ERROR_LENGTH)} (줄 ${message.lineNumber()})",
+                                        "${takeWhole(message.message(), MAX_ERROR_LENGTH)} (line ${message.lineNumber()})",
+                                    )
                                 }
                             },
                             onGone = { crashed = true },

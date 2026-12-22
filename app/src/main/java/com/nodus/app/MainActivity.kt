@@ -2,6 +2,7 @@ package com.nodus.app
 
 import android.content.ContentResolver
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -53,6 +54,12 @@ class MainActivity : ComponentActivity() {
         // file:// 주소나 이 앱의 주소를 받으면 다른 앱이 이 앱의 내부 파일(API 키 등)을 첨부하게 만들 수 있다.
         val safe = files.filter { it.scheme == ContentResolver.SCHEME_CONTENT && !isOwnAuthority(it.authority, packageName) }
         vm.receiveShared(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty(), safe)
+    }
+
+    /** 기기 언어를 바꿔도 액티비티를 다시 만들지 않으므로(configChanges) 여기서 반영한다. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        vm.applyLanguage()
     }
 
     override fun onStart() {

@@ -6,6 +6,8 @@ import com.nodus.app.Alert
 import com.nodus.app.data.Backup
 import com.nodus.app.data.BackupData
 import com.nodus.app.logic.readLimited
+import com.nodus.app.plural
+import com.nodus.app.tr
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,18 +29,18 @@ class BackupTool(
     fun export(uri: Uri, markdown: Boolean) {
         val snapshot = chats.list.filterNot { it.temporary }
         val personal = config.personalization
-        report("내보내기") {
+        report(tr("내보내기", "Export")) {
             withContext(Dispatchers.IO) {
                 val text = if (markdown) Backup.exportMarkdown(snapshot) else Backup.exportJson(snapshot, personal)
-                val out = resolver.openOutputStream(uri, "wt") ?: throw IOException("파일을 열 수 없습니다.")
+                val out = resolver.openOutputStream(uri, "wt") ?: throw IOException(tr("파일을 열 수 없습니다.", "Could not open the file."))
                 out.use { it.write(text.toByteArray()) }
             }
-            "대화 ${snapshot.size}개를 내보냈습니다."
+            tr("대화 ${snapshot.size}개를 내보냈습니다.", "Exported ${plural(snapshot.size, "chat")}.")
         }
     }
 
     /** @param locked 답변이나 출력을 받고 있어 바꾸면 안 되는 대화의 ID */
-    fun import(uri: Uri, locked: () -> Set<String>) = report("불러오기") {
+    fun import(uri: Uri, locked: () -> Set<String>) = report(tr("불러오기", "Import")) {
         val data = withContext(Dispatchers.IO) { read(uri) }
         // 같은 대화가 있으면 더 최근에 수정된 쪽을 남긴다. 생성 중인 대화는 건드리지 않는다.
         val existing = chats.list.associateBy { it.id }
@@ -52,15 +54,24 @@ class BackupTool(
         data.personalization?.let(config::merge)
         // 남이 만든 백업이면 모든 답변에 영향을 주는 지시가 들어 있을 수 있다.
         val changed = if (config.personalization == before) "" else {
-            "\n\n메모리·맞춤 설정도 추가되었습니다. 모든 답변에 반영되므로 설정의 메모리·맞춤 설정에서 내용을 확인하세요."
+            tr(
+                "\n\n메모리·맞춤 설정도 추가되었습니다. 모든 답변에 반영되므로 설정의 메모리·맞춤 설정에서 내용을 확인하세요.",
+                "\n\nMemory & personalization was also added. It applies to every answer, so review it in Settings under Memory & personalization.",
+            )
         }
-        "대화 ${incoming.size}개를 불러왔습니다. (이미 최신인 ${data.sessions.size - incoming.size}개 제외)$changed"
+        tr(
+            "대화 ${incoming.size}개를 불러왔습니다. (이미 최신인 ${data.sessions.size - incoming.size}개 제외)$changed",
+            "Imported ${plural(incoming.size, "chat")}. (${data.sessions.size - incoming.size} already up to date)$changed",
+        )
     }
 
     private fun read(uri: Uri): BackupData {
-        val stream = resolver.openInputStream(uri) ?: throw IOException("파일을 열 수 없습니다.")
+        val stream = resolver.openInputStream(uri) ?: throw IOException(tr("파일을 열 수 없습니다.", "Could not open the file."))
         val bytes = stream.use { readLimited(it, MAX_BACKUP_BYTES) }
-            ?: throw IOException("파일이 너무 큽니다. 최대 ${MAX_BACKUP_BYTES / 1024 / 1024}MB입니다.")
+            ?: throw IOException(tr(
+                "파일이 너무 큽니다. 최대 ${MAX_BACKUP_BYTES / 1024 / 1024}MB입니다.",
+                "The file is too large. The limit is ${MAX_BACKUP_BYTES / 1024 / 1024} MB.",
+            ))
         return Backup.importJson(bytes.toString(Charsets.UTF_8))
     }
 
@@ -73,7 +84,7 @@ class BackupTool(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Alert("$what 실패: ${e.message}")
+                    Alert(tr("$what 실패: ${e.message}", "$what failed: ${e.message}"))
                 },
             )
         }

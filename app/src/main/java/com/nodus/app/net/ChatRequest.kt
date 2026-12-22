@@ -15,6 +15,7 @@ import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.fenced
 import com.nodus.app.logic.policy
 import com.nodus.app.logic.searchMode
+import com.nodus.app.tr
 import java.util.Base64
 
 object ChatRequest {
@@ -140,13 +141,19 @@ object ChatRequest {
         if (message.content.isNotBlank()) parts.add(textPart(message.content))
         for (file in message.attachments) {
             if (file.isImage && !vision) {
-                parts.add(textPart("[이미지 ${file.name}: 이 모델은 이미지를 읽지 못해 제외함]"))
+                parts.add(textPart(tr(
+                    "[이미지 ${file.name}: 이 모델은 이미지를 읽지 못해 제외함]",
+                    "[Image ${file.name}: left out because this model cannot read images]",
+                )))
                 continue
             }
             val bytes = readFile(file)
             parts.add(
                 when {
-                    bytes == null -> textPart("[첨부 파일 ${file.name}: 이 기기에 파일이 없어 내용을 보내지 못함]")
+                    bytes == null -> textPart(tr(
+                        "[첨부 파일 ${file.name}: 이 기기에 파일이 없어 내용을 보내지 못함]",
+                        "[Attachment ${file.name}: contents not sent because the file is not on this device]",
+                    ))
                     file.isImage -> JsonObject().apply {
                         addProperty("type", "image_url")
                         add("image_url", JsonObject().apply {
@@ -160,7 +167,7 @@ object ChatRequest {
                             addProperty("file_data", "data:application/pdf;base64," + Base64.getEncoder().encodeToString(bytes))
                         })
                     }
-                    else -> textPart("첨부 파일: ${file.name}\n" + fenced(bytes.toString(Charsets.UTF_8), file.name))
+                    else -> textPart(tr("첨부 파일: ${file.name}\n", "Attachment: ${file.name}\n") + fenced(bytes.toString(Charsets.UTF_8), file.name))
                 },
             )
         }

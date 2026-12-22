@@ -17,6 +17,8 @@ import com.nodus.app.logic.isRepoPath
 import com.nodus.app.logic.lineCount
 import com.nodus.app.net.ApiException
 import com.nodus.app.net.GitHubClient
+import com.nodus.app.plural
+import com.nodus.app.tr
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -142,7 +144,7 @@ class GitHubState(
         fileError = null
         if (path == null) return
         if (!isRepoPath(path)) {
-            fileError = "올바른 경로가 아닙니다."
+            fileError = tr("올바른 경로가 아닙니다.", "This is not a valid path.")
             return
         }
         val config = settings()
@@ -159,9 +161,12 @@ class GitHubState(
         val content = client.content(token, repo, branch, path)
         val bytes = content.bytes
         if (bytes == null || content.size > AttachmentStore.MAX_TEXT_BYTES) {
-            throw IOException("파일이 너무 큽니다 (${formatSize(content.size)}). 최대 ${AttachmentStore.MAX_TEXT_BYTES / 1024}KB입니다.")
+            throw IOException(tr(
+                "파일이 너무 큽니다 (${formatSize(content.size)}). 최대 ${AttachmentStore.MAX_TEXT_BYTES / 1024}KB입니다.",
+                "The file is too large (${formatSize(content.size)}). The limit is ${AttachmentStore.MAX_TEXT_BYTES / 1024} KB.",
+            ))
         }
-        val text = decodeUtf8(bytes) ?: throw IOException("UTF-8 텍스트 파일만 열 수 있습니다.")
+        val text = decodeUtf8(bytes) ?: throw IOException(tr("UTF-8 텍스트 파일만 열 수 있습니다.", "Only UTF-8 text files can be opened."))
         val crlf = isAllCrlf(text)
         return RepoFile(RepoLink(repo, branch, path, content.sha, crlf), if (crlf) text.replace("\r\n", "\n") else text)
     }
@@ -193,9 +198,9 @@ class GitHubState(
         val code = draft.artifact.code
         draft.error = when {
             draft.busy -> return
-            !isRepoPath(path) -> "올바른 파일 경로를 입력하세요. 예: src/main.c"
-            message.isEmpty() -> "커밋 메시지를 입력하세요."
-            link != null && !draft.artifact.modified -> "변경된 내용이 없습니다."
+            !isRepoPath(path) -> tr("올바른 파일 경로를 입력하세요. 예: src/main.c", "Enter a valid file path. Example: src/main.c")
+            message.isEmpty() -> tr("커밋 메시지를 입력하세요.", "Enter a commit message.")
+            link != null && !draft.artifact.modified -> tr("변경된 내용이 없습니다.", "There are no changes.")
             else -> null
         }
         if (draft.error != null) return
@@ -225,7 +230,10 @@ class GitHubState(
                 draft.artifact.markPushed(code, RepoLink(draft.repo, draft.branch, path, pushed.sha, crlf))
                 if (loadedFrom == "${draft.repo}@${draft.branch}" && path !in paths) paths = (paths + path).sorted()
                 if (push === draft) push = null
-                toast("푸시 완료: ${path.substringAfterLast('/')} (${pushed.commit.take(7)})")
+                toast(tr(
+                    "푸시 완료: ${path.substringAfterLast('/')} (${pushed.commit.take(7)})",
+                    "Pushed: ${path.substringAfterLast('/')} (${pushed.commit.take(7)})",
+                ))
             } catch (e: IOException) {
                 val stale = e is ApiException && (e.code == 409 || e.code == 422 && "sha" in e.message.orEmpty())
                 val latest = if (stale) runCatching { find(token, draft, path) } else null
@@ -233,7 +241,10 @@ class GitHubState(
                 if (latest != null && latest.isSuccess && latest.getOrNull()?.sha != sent) {
                     draft.conflict = true
                     remember(draft, latest.getOrNull())
-                    draft.question = "불러온 이후 원격 파일이 변경되었습니다. 덮어쓰면 원격의 변경 내용이 사라집니다."
+                    draft.question = tr(
+                        "불러온 이후 원격 파일이 변경되었습니다. 덮어쓰면 원격의 변경 내용이 사라집니다.",
+                        "The remote file has changed since you loaded it. Overwriting it will discard the remote changes.",
+                    )
                 } else {
                     draft.error = describe(e)
                 }
@@ -257,10 +268,16 @@ class GitHubState(
 
     private fun ask(draft: PushDraft, existing: GitHubClient.Content, code: String) {
         remember(draft, existing)
-        val before = existing.bytes?.let(::decodeUtf8)?.let { "${lineCount(it)}줄" } ?: formatSize(existing.size)
+        val before = existing.bytes?.let(::decodeUtf8)?.let { tr(
+            "${lineCount(it)}줄",
+            plural(lineCount(it), "line"),
+        ) } ?: formatSize(existing.size)
         val stale = draft.based?.takeIf { it.repoPath == draft.path.trim() }?.let { it.repoSha != existing.sha } ?: false
-        draft.question = "이미 존재하는 파일입니다. 기존 $before 전체를 현재 코드 ${lineCount(code)}줄로 덮어씁니다." +
-            if (stale) " AI에 전송한 이후 원격 파일이 변경되었습니다." else ""
+        draft.question = tr(
+            "이미 존재하는 파일입니다. 기존 $before 전체를 현재 코드 ${lineCount(code)}줄로 덮어씁니다.",
+            "This file already exists. All of its contents ($before) will be overwritten with the current code (${plural(lineCount(code), "line")}).",
+        ) +
+            if (stale) tr(" AI에 전송한 이후 원격 파일이 변경되었습니다.", " The remote file has changed since it was sent to the AI.") else ""
     }
 
     /** 충돌했을 때 내 수정본을 버리고 원격의 최신 파일을 연다. */
@@ -282,14 +299,17 @@ class GitHubState(
     }
 
     private fun describe(e: IOException): String {
-        if (e !is ApiException) return e.message ?: "네트워크 오류"
+        if (e !is ApiException) return e.message ?: tr("네트워크 오류", "Network error")
         val hint = when (e.code) {
-            401 -> "토큰이 올바르지 않거나 만료되었습니다."
-            403 -> "토큰 권한(Contents: Read and write), 브랜치 보호, 요청 한도를 확인하세요."
-            404 -> "저장소, 브랜치, 경로와 토큰의 접근 권한을 확인하세요."
-            409 -> "브랜치 보호 규칙이나 동시 변경 여부를 확인하세요."
+            401 -> tr("토큰이 올바르지 않거나 만료되었습니다.", "The token is invalid or has expired.")
+            403 -> tr(
+                "토큰 권한(Contents: Read and write), 브랜치 보호, 요청 한도를 확인하세요.",
+                "Check the token permission (Contents: Read and write), branch protection, and rate limits.",
+            )
+            404 -> tr("저장소, 브랜치, 경로와 토큰의 접근 권한을 확인하세요.", "Check the repository, branch, path, and the token's access.")
+            409 -> tr("브랜치 보호 규칙이나 동시 변경 여부를 확인하세요.", "Check branch protection rules or whether someone else changed it at the same time.")
             else -> ""
         }
-        return "GitHub 오류 ${e.code}: ${e.message} $hint".trim()
+        return tr("GitHub 오류 ${e.code}: ${e.message} $hint", "GitHub error ${e.code}: ${e.message} $hint").trim()
     }
 }

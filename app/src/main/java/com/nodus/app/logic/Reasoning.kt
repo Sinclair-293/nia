@@ -1,17 +1,20 @@
 package com.nodus.app.logic
 
 import com.nodus.app.data.ModelInfo
+import com.nodus.app.tr
 
 /** OpenRouter의 reasoning.effort 값. 약한 순서로 둔다. */
-enum class ReasoningEffort(val slug: String, val label: String) {
-    AUTO("", "자동"),
-    NONE("none", "끄기"),
-    MINIMAL("minimal", "최소"),
-    LOW("low", "낮음"),
-    MEDIUM("medium", "보통"),
-    HIGH("high", "높음"),
-    XHIGH("xhigh", "매우 높음"),
-    MAX("max", "최대");
+enum class ReasoningEffort(val slug: String, private val ko: String, private val en: String) {
+    AUTO("", "자동", "Auto"),
+    NONE("none", "끄기", "Off"),
+    MINIMAL("minimal", "최소", "Minimal"),
+    LOW("low", "낮음", "Low"),
+    MEDIUM("medium", "보통", "Medium"),
+    HIGH("high", "높음", "High"),
+    XHIGH("xhigh", "매우 높음", "Very high"),
+    MAX("max", "최대", "Max");
+
+    val label: String get() = tr(ko, en)
 
     companion object {
         val LEVELS = entries.filter { it >= MINIMAL }
@@ -56,7 +59,7 @@ fun reasoningOptions(model: ModelInfo?): List<Pair<ReasoningEffort, String>> {
         add(ReasoningEffort.AUTO to ReasoningEffort.AUTO.label)
         if (!support.mandatory) add(ReasoningEffort.NONE to ReasoningEffort.NONE.label)
         // 강도 구분이 없는 모델은 켜기만 고를 수 있다. OpenRouter는 켜기를 medium으로 처리한다.
-        if (levels.isEmpty()) add(ReasoningEffort.MEDIUM to "켜기") else levels.forEach { add(it to it.label) }
+        if (levels.isEmpty()) add(ReasoningEffort.MEDIUM to tr("켜기", "On")) else levels.forEach { add(it to it.label) }
     }
 }
 
@@ -69,17 +72,20 @@ fun appliedOption(model: ModelInfo?, wanted: ReasoningEffort): ReasoningEffort =
 
 /** 설정 화면에 보여 줄, 이 모델에 실제로 적용되는 값 */
 fun reasoningLabel(model: ModelInfo?, wanted: ReasoningEffort): String {
-    val support = model?.reasoning ?: return if (model == null) "모델 정보 없음 (기본값 사용)" else "추론 미지원"
+    val support = model?.reasoning ?: return if (model == null) tr(
+        "모델 정보 없음 (기본값 사용)",
+        "No model information (uses the default)",
+    ) else tr("추론 미지원", "Reasoning not supported")
     return when (val choice = reasoningFor(model, wanted)) {
-        ReasoningChoice.On -> "켜짐 (강도 구분 없음)"
+        ReasoningChoice.On -> tr("켜짐 (강도 구분 없음)", "On (no effort levels)")
         is ReasoningChoice.Effort -> choice.effort.label + when {
             choice.effort == wanted -> ""
-            wanted == ReasoningEffort.NONE -> " (끄기 미지원 모델)"
-            else -> " (가장 가까운 강도 적용)"
+            wanted == ReasoningEffort.NONE -> tr(" (끄기 미지원 모델)", " (this model cannot turn it off)")
+            else -> tr(" (가장 가까운 강도 적용)", " (closest supported level)")
         }
         ReasoningChoice.Default -> when {
-            wanted != ReasoningEffort.AUTO -> "항상 켜짐 (조절 미지원)"
-            else -> "모델 기본값" + (ReasoningEffort.ofSlug(support.defaultEffort)?.let { " (${it.label})" } ?: "")
+            wanted != ReasoningEffort.AUTO -> tr("항상 켜짐 (조절 미지원)", "Always on (not adjustable)")
+            else -> tr("모델 기본값", "Model default") + (ReasoningEffort.ofSlug(support.defaultEffort)?.let { " (${it.label})" } ?: "")
         }
     }
 }

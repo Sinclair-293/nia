@@ -18,13 +18,16 @@ object AnswerNotice {
 
     fun show(context: Context, failed: Boolean) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "답변 완료", NotificationManager.IMPORTANCE_DEFAULT))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, tr("답변 완료", "Answer finished"), NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         manager.notify(
             ID,
             Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(if (failed) "답변을 끝까지 받지 못했습니다" else "답변이 완료되었습니다")
+                .setContentTitle(if (failed) tr(
+                    "답변을 끝까지 받지 못했습니다",
+                    "The answer was not fully received",
+                ) else tr("답변이 완료되었습니다", "Your answer is ready"))
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build(),
@@ -44,7 +47,7 @@ class GenerationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
             getSystemService(NotificationManager::class.java)
-                .createNotificationChannel(NotificationChannel(CHANNEL, "답변 생성", NotificationManager.IMPORTANCE_LOW))
+                .createNotificationChannel(NotificationChannel(CHANNEL, tr("답변 생성", "Generating answer"), NotificationManager.IMPORTANCE_LOW))
             val notification = Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(getString(R.string.app_name))

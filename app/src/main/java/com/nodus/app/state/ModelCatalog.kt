@@ -18,6 +18,8 @@ import com.nodus.app.logic.searchMode
 import com.nodus.app.logic.withRetention
 import com.nodus.app.net.OpenRouterClient
 import com.nodus.app.net.Provider
+import com.nodus.app.plural
+import com.nodus.app.tr
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -76,7 +78,10 @@ class ModelCatalog(
                 val shown = loaded.filter { !it.media }
                 val added = shown.count { it.id !in known }
                 models = loaded
-                if (manual) toast("모델 ${shown.size}개" + if (known.isEmpty()) "" else " · 새로 추가 ${added}개")
+                if (manual) toast(tr(
+                    "모델 ${shown.size}개",
+                    plural(shown.size, "model"),
+                ) + if (known.isEmpty()) "" else tr(" · 새로 추가 ${added}개", " · $added new"))
                 error = null
                 updatedAt = System.currentTimeMillis()
                 retention.await()?.let { models = loaded.withRetention(it) }

@@ -2,6 +2,7 @@ package com.nodus.app.net
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.nodus.app.tr
 import java.io.IOException
 import java.util.Base64
 import java.util.concurrent.TimeUnit
@@ -45,10 +46,13 @@ class GitHubClient(baseUrl: String = "https://api.github.com/") {
     suspend fun content(token: String, repo: String, branch: String, path: String): Content {
         val root = call(token, Request.Builder().url(contentUrl(repo, path).addQueryParameter("ref", branch).build()))
         val sha = root.str("sha")
-        if (root.str("type") != "file" || sha == null) throw IOException("파일이 아닌 경로입니다.")
+        if (root.str("type") != "file" || sha == null) throw IOException(tr("파일이 아닌 경로입니다.", "This path is not a file."))
         val bytes = root.str("content")?.takeIf { root.str("encoding") == "base64" }?.let { text ->
             // GitHub은 60자마다 줄바꿈을 넣어 보내므로 MIME 디코더를 쓴다.
-            runCatching { Base64.getMimeDecoder().decode(text) }.getOrElse { throw IOException("파일 내용을 해석할 수 없습니다.") }
+            runCatching { Base64.getMimeDecoder().decode(text) }.getOrElse { throw IOException(tr(
+                "파일 내용을 해석할 수 없습니다.",
+                "Could not decode the file contents.",
+            )) }
         }
         return Content(sha, root.dbl("size")?.toLong() ?: 0, bytes)
     }
@@ -74,7 +78,7 @@ class GitHubClient(baseUrl: String = "https://api.github.com/") {
             Request.Builder().url(contentUrl(repo, path).build()).put(body.toString().toRequestBody("application/json".toMediaType())),
         )
         return Pushed(
-            root.obj("content")?.str("sha") ?: throw IOException("푸시 응답 형식이 다릅니다."),
+            root.obj("content")?.str("sha") ?: throw IOException(tr("푸시 응답 형식이 다릅니다.", "Unexpected response format from the push.")),
             root.obj("commit")?.str("sha").orEmpty(),
         )
     }
@@ -92,10 +96,13 @@ class GitHubClient(baseUrl: String = "https://api.github.com/") {
             val json = runCatching { JsonParser.parseString(text) }.getOrNull()
             if (!response.isSuccessful) {
                 val message = json?.takeIf { it.isJsonObject }?.asJsonObject?.str("message")
-                throw ApiException(response.code, message ?: "알 수 없는 오류")
+                throw ApiException(response.code, message ?: tr("알 수 없는 오류", "Unknown error"))
             }
             // 폴더를 조회하면 객체 대신 배열이 온다.
-            json?.takeIf { it.isJsonObject }?.asJsonObject ?: throw IOException("파일이 아닌 경로이거나 응답 형식이 다릅니다.")
+            json?.takeIf { it.isJsonObject }?.asJsonObject ?: throw IOException(tr(
+                "파일이 아닌 경로이거나 응답 형식이 다릅니다.",
+                "This path is not a file, or the response format is unexpected.",
+            ))
         }
     }
 }

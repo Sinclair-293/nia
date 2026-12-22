@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.core.content.edit
 import com.google.gson.Gson
+import com.nodus.app.tr
 
 /** 암호화해서 저장하는 값 */
 private data class Secrets(
@@ -21,10 +22,10 @@ class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device
 
     /** 지금 저장돼 있는 값. 설정을 바꿀 때마다 다시 암호화하지 않으려고 기억한다. */
     private var stored = Secrets()
-    private var problem: String? = null
+    private var problem: (() -> String)? = null
 
     /** 키를 저장하거나 열지 못했으면 사용자에게 보여 줄 말. 한 번만 돌려준다. */
-    fun takeProblem(): String? = problem.also { problem = null }
+    fun takeProblem(): String? = problem?.invoke().also { problem = null }
 
     var settings: AppSettings
         get() {
@@ -49,7 +50,12 @@ class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device
                 // 평문으로 대신 저장하지 않는다. 지금 값은 앱이 켜져 있는 동안만 쓴다.
                 if (!seal(secrets)) {
                     vault.edit(commit = true) { clear() }
-                    problem = "기기의 보안 저장소를 쓸 수 없어 키를 저장하지 못했습니다. 앱을 다시 열면 키를 다시 입력해야 합니다."
+                    problem = {
+                        tr(
+                            "기기의 보안 저장소를 쓸 수 없어 키를 저장하지 못했습니다. 앱을 다시 열면 키를 다시 입력해야 합니다.",
+                            "The device's secure storage is not available, so your keys were not saved. You will need to enter them again the next time you open the app.",
+                        )
+                    }
                 }
             }
             write("settings", value.with(Secrets()))
@@ -85,7 +91,12 @@ class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device
         } catch (e: Exception) {
             // 일시적인 오류일 수 있으므로 저장된 값은 새 키를 입력할 때까지 지우지 않는다.
             Log.e("PrefsStore", "저장된 키를 열지 못함", e)
-            problem = "저장된 키를 열 수 없습니다. 앱을 다시 열어도 같으면 설정에서 API 키와 GitHub 토큰을 다시 입력하세요."
+            problem = {
+                tr(
+                    "저장된 키를 열 수 없습니다. 앱을 다시 열어도 같으면 설정에서 API 키와 GitHub 토큰을 다시 입력하세요.",
+                    "The saved keys could not be opened. If this still happens after reopening the app, enter your API keys and GitHub token again in Settings.",
+                )
+            }
             Secrets()
         }
     }

@@ -22,35 +22,71 @@ import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.logic.Notice
 import com.nodus.app.logic.parseNotices
+import com.nodus.app.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** 동작이 바뀌어 정보가 가는 곳이 달라지면 함께 고친다. */
-private val privacy = listOf(
-    "개발자에게 보내는 정보" to "없습니다. 앱에 자체 서버가 없어 대화, 첨부 파일, API 키가 개발자에게 전달되지 않습니다.",
-    "AI 답변" to "대화, 첨부 파일, 시스템 프롬프트, 메모리·맞춤 설정을 OpenRouter와 그 뒤의 모델 제공사에 보냅니다. " +
-        "Anthropic·OpenAI 키를 등록하면 해당 모델은 그 회사에 직접 보냅니다. 보관 기간과 학습 이용 여부는 각 회사의 정책을 따릅니다.",
-    "대화 데이터 보호" to "기본값은 '학습 차단'이며, 설정에서 대화를 보관하지 않는 제공사로만 보내게 할 수 있습니다. OpenRouter를 거치는 답변과 프롬프트 압축에 적용되고, " +
-        "웹 검색, 유료 PDF OCR, 직접 연결한 Anthropic·OpenAI 모델에는 적용되지 않습니다.",
-    "OCR" to "사진은 기기 안에서만 처리합니다.",
-    "진단 정보" to "앱에 넣은 Google ML Kit의 진단 정보 전송과 WebView의 사용 통계 수집을 꺼 두었습니다. 웹 미리보기나 콘솔이 비정상 종료됐을 때의 보고는 " +
-        "앱이 끌 수 없으며, 기기 설정에서 진단 데이터 공유에 동의한 경우에만 Google에 전송됩니다.",
-    "웹 검색" to "켰을 때만 검색합니다. 검색어가 OpenRouter를 거쳐 검색 회사(Exa 또는 모델 제공사의 검색)에 전달됩니다.",
-    "음성" to "음성 입력과 소리 내어 읽기는 기기에 설치된 음성 앱이 처리하며, 그 앱의 정책을 따릅니다.",
-    "GitHub" to "연동했을 때만, 요청한 파일 읽기와 커밋을 위해 GitHub에 연결합니다.",
-    "/nc와 미리보기" to "/nc는 입력한 주소로 암호화 없이 연결합니다. 웹 미리보기와 콘솔의 코드는 인터넷에 접속할 수 있으므로 실행하기 전에 확인하세요.",
-    "기기에 저장하는 정보" to "대화, 첨부 파일, 설정은 다른 앱이 읽을 수 없는 앱 전용 공간에 저장합니다. API 키와 GitHub 토큰은 암호화합니다. " +
-        "백업 파일에는 키가 없지만 대화는 암호화되지 않습니다.",
-    "삭제" to "대화는 목록에서 삭제할 수 있고, 앱을 삭제하면 앱 전용 공간의 정보가 모두 지워집니다. 내보낸 파일과 제공사에 보낸 내용은 남을 수 있습니다.",
+private val privacy get() = listOf(
+    tr("개발자에게 보내는 정보", "Information sent to the developer") to tr(
+        "없습니다. 앱에 자체 서버가 없어 대화, 첨부 파일, API 키가 개발자에게 전달되지 않습니다.",
+        "None. The app has no server of its own, so your chats, attachments, and API keys never reach the developer.",
+    ),
+    tr("AI 답변", "AI answers") to tr(
+        "대화, 첨부 파일, 시스템 프롬프트, 메모리·맞춤 설정을 OpenRouter와 그 뒤의 모델 제공사에 보냅니다. ",
+        "Your chats, attachments, system prompt, and memory & personalization are sent to OpenRouter and the model provider behind it. ",
+    ) +
+        tr(
+            "Anthropic·OpenAI 키를 등록하면 해당 모델은 그 회사에 직접 보냅니다. 보관 기간과 학습 이용 여부는 각 회사의 정책을 따릅니다.",
+            "If you register an Anthropic or OpenAI key, those models are reached directly at that company. Retention periods and use for training follow each company's policy.",
+        ),
+    tr("대화 데이터 보호", "Chat data protection") to tr(
+        "기본값은 '학습 차단'이며, 설정에서 대화를 보관하지 않는 제공사로만 보내게 할 수 있습니다. OpenRouter를 거치는 답변과 프롬프트 압축에 적용되고, ",
+        "The default is No training, and in Settings you can choose to send chats only to providers that do not retain them. This applies to answers and prompt compression that go through OpenRouter, ",
+    ) +
+        tr(
+            "웹 검색, 유료 PDF OCR, 직접 연결한 Anthropic·OpenAI 모델에는 적용되지 않습니다.",
+            "but not to web search, paid PDF OCR, or directly connected Anthropic and OpenAI models.",
+        ),
+    "OCR" to tr("사진은 기기 안에서만 처리합니다.", "Photos are processed only on your device."),
+    tr("진단 정보", "Diagnostics") to tr(
+        "앱에 넣은 Google ML Kit의 진단 정보 전송과 WebView의 사용 통계 수집을 꺼 두었습니다. 웹 미리보기나 콘솔이 비정상 종료됐을 때의 보고는 ",
+        "Diagnostics from the built-in Google ML Kit and WebView usage statistics are turned off. Reports about a crash of the web preview or console ",
+    ) +
+        tr(
+            "앱이 끌 수 없으며, 기기 설정에서 진단 데이터 공유에 동의한 경우에만 Google에 전송됩니다.",
+            "cannot be turned off by the app, and are sent to Google only if you agreed to share diagnostic data in your device settings.",
+        ),
+    tr("웹 검색", "Web search") to tr(
+        "켰을 때만 검색합니다. 검색어가 OpenRouter를 거쳐 검색 회사(Exa 또는 모델 제공사의 검색)에 전달됩니다.",
+        "Searches only when turned on. Search queries go through OpenRouter to a search company (Exa or the model provider's own search).",
+    ),
+    "GitHub" to tr(
+        "연동했을 때만, 요청한 파일 읽기와 커밋을 위해 GitHub에 연결합니다.",
+        "Connects to GitHub only if you set it up, to read the files you request and to commit.",
+    ),
+    tr("/nc와 미리보기", "/nc and previews") to tr(
+        "/nc는 입력한 주소로 암호화 없이 연결합니다. 웹 미리보기와 콘솔의 코드는 인터넷에 접속할 수 있으므로 실행하기 전에 확인하세요.",
+        "/nc connects to the address you enter without encryption. Code in the web preview and console can access the internet, so check it before you run it.",
+    ),
+    tr("기기에 저장하는 정보", "Information stored on the device") to tr(
+        "대화, 첨부 파일, 설정은 다른 앱이 읽을 수 없는 앱 전용 공간에 저장합니다. API 키와 GitHub 토큰은 암호화합니다. ",
+        "Chats, attachments, and settings are stored in the app's private storage, which other apps cannot read. API keys and the GitHub token are encrypted. ",
+    ) +
+        tr("백업 파일에는 키가 없지만 대화는 암호화되지 않습니다.", "Backup files contain no keys, but the chats in them are not encrypted."),
+    tr("삭제", "Deletion") to tr(
+        "대화는 목록에서 삭제할 수 있고, 앱을 삭제하면 앱 전용 공간의 정보가 모두 지워집니다. 내보낸 파일과 제공사에 보낸 내용은 남을 수 있습니다.",
+        "You can delete chats from the list, and uninstalling the app erases everything in its private storage. Exported files and content already sent to providers may remain.",
+    ),
 )
 
 @Composable
 fun AboutScreen(vm: ChatViewModel) {
     val context = LocalContext.current
-    FullScreen("개인정보·오픈소스 라이선스", { vm.screen = Screen.SETTINGS }) {
+    FullScreen(tr("개인정보·오픈소스 라이선스", "Privacy & open-source licenses"), { vm.screen = Screen.SETTINGS }) {
         val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
         Hint("Nodus $version")
-        Section("개인정보") {
+        Section(tr("개인정보", "Privacy")) {
             privacy.forEach { (title, text) ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -59,8 +95,8 @@ fun AboutScreen(vm: ChatViewModel) {
             }
         }
         val notices by produceState(emptyList<Notice>()) { value = loadNotices(context) }
-        Section("오픈소스 라이선스") {
-            Hint("이름을 누르면 전문이 표시됩니다.")
+        Section(tr("오픈소스 라이선스", "Open-source licenses")) {
+            Hint(tr("이름을 누르면 전문이 표시됩니다.", "Tap a name to see the full text."))
             Column { notices.forEach { NoticeRow(it) } }
         }
     }

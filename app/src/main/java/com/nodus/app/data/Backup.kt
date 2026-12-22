@@ -11,6 +11,7 @@ import com.nodus.app.net.items
 import com.nodus.app.net.money
 import com.nodus.app.net.obj
 import com.nodus.app.net.str
+import com.nodus.app.tr
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,7 +49,7 @@ object Backup {
 
     fun importJson(text: String): BackupData {
         val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
-        require(root != null && root.str("format") == FORMAT) { "Nodus JSON 백업 파일이 아닙니다." }
+        require(root != null && root.str("format") == FORMAT) { tr("Nodus JSON 백업 파일이 아닙니다.", "This is not a Nodus JSON backup file.") }
         val sessions = root.items("sessions").filter { it.isJsonObject }
             .map { decodeSession(it.asJsonObject) }
         return BackupData(sessions, root.obj("personalization")?.let(::decodePersonalization))
@@ -56,18 +57,21 @@ object Backup {
 
     fun exportMarkdown(sessions: List<ChatSession>): String = buildString {
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-        append("# Nodus 대화 백업\n")
+        append(tr("# Nodus 대화 백업\n", "# Nodus chat backup\n"))
         for (session in sessions) {
             append("\n---\n\n## ${session.title}\n\n")
-            append("- 모델: ${session.model}\n- 마지막 수정: ${time.format(Date(session.updatedAt))}\n")
+            append(tr(
+                "- 모델: ${session.model}\n- 마지막 수정: ${time.format(Date(session.updatedAt))}\n",
+                "- Model: ${session.model}\n- Last modified: ${time.format(Date(session.updatedAt))}\n",
+            ))
             for (message in session.messages) {
                 val who = when (message.role) {
-                    Role.USER -> "사용자"
+                    Role.USER -> tr("사용자", "User")
                     Role.ASSISTANT -> "AI (${message.model})"
-                    else -> "안내"
+                    else -> tr("안내", "Notice")
                 }
                 append("\n### $who\n\n${message.content}\n")
-                message.attachments.forEach { append("\n첨부: ${it.name}\n") }
+                message.attachments.forEach { append(tr("\n첨부: ${it.name}\n", "\nAttachment: ${it.name}\n")) }
                 message.error?.let { append("\n> $it\n") }
                 message.citations.forEach { append("\n- [${it.title}](${it.url})") }
                 if (message.citations.isNotEmpty()) append("\n")
@@ -80,7 +84,7 @@ object Backup {
         val updated = o.dbl("updatedAt")?.toLong() ?: now
         return ChatSession(
             id = o.str("id")?.takeIf { safeId.matches(it) } ?: UUID.randomUUID().toString(),
-            title = o.str("title") ?: "가져온 대화",
+            title = o.str("title") ?: tr("가져온 대화", "Imported chat"),
             model = o.str("model").orEmpty(),
             createdAt = o.dbl("createdAt")?.toLong() ?: updated,
             updatedAt = updated,

@@ -1,5 +1,7 @@
 package com.nodus.app.logic
 
+import com.nodus.app.plural
+import com.nodus.app.tr
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 
@@ -10,9 +12,20 @@ sealed interface NcCommand {
 
 object Netcat {
     const val PREFIX = "> /nc"
-    const val RUNNING = "[진행 중]"
-    private const val USAGE = "사용법: /nc <IP> <PORT> [페이로드]\n" +
-        "이스케이프: \\x90 \\n \\r \\t \\0 \\\\ (줄바꿈 자동 추가 없음, 끝 공백은 \\x20)"
+    val RUNNING: String get() = tr("[진행 중]", "[Running]")
+
+    /** 연결 중에 끊긴 결과면 상태를 [reason]으로 바꾸고, 아니면 null. 그사이 언어를 바꿨을 수 있어 둘 다 확인한다. */
+    fun interrupted(content: String, reason: String): String? {
+        if (!content.startsWith(PREFIX)) return null
+        val mark = listOf("[진행 중]", "[Running]").firstOrNull(content::endsWith) ?: return null
+        return content.removeSuffix(mark) + reason
+    }
+
+    private val USAGE: String get() = tr("사용법: /nc <IP> <PORT> [페이로드]\n", "Usage: /nc <IP> <PORT> [payload]\n") +
+        tr(
+            "이스케이프: \\x90 \\n \\r \\t \\0 \\\\ (줄바꿈 자동 추가 없음, 끝 공백은 \\x20)",
+            "Escapes: \\x90 \\n \\r \\t \\0 \\\\ (no newline is added; write a trailing space as \\x20)",
+        )
     private const val MAX_TEXT = 4000
     private const val MAX_HEX = 1024
     private const val COLUMNS = 8 // S24+ 세로 화면에서 스크롤 없이 한 줄에 들어간다.
@@ -23,13 +36,16 @@ object Netcat {
     /** /nc 명령이 아니면 null. */
     fun parse(input: String): NcCommand? {
         val rest = (command.matchEntire(input.trim()) ?: return null).groupValues[1]
-        val (host, portText, payload) = (arguments.matchEntire(rest) ?: return NcCommand.Invalid("오류: 주소와 포트를 입력하세요.\n$USAGE")).destructured
+        val (host, portText, payload) = (arguments.matchEntire(rest) ?: return NcCommand.Invalid(tr(
+            "오류: 주소와 포트를 입력하세요.\n$USAGE",
+            "Error: Enter an address and a port.\n$USAGE",
+        ))).destructured
         val port = portText.toIntOrNull()?.takeIf { it in 1..65535 }
-            ?: return NcCommand.Invalid("오류: 포트는 1~65535 사이의 숫자여야 합니다.\n$USAGE")
+            ?: return NcCommand.Invalid(tr("오류: 포트는 1~65535 사이의 숫자여야 합니다.\n$USAGE", "Error: The port must be a number from 1 to 65535.\n$USAGE"))
         val bytes = try {
             unescape(payload)
         } catch (e: IllegalArgumentException) {
-            return NcCommand.Invalid("오류: ${e.message}\n$USAGE")
+            return NcCommand.Invalid(tr("오류: ${e.message}\n$USAGE", "Error: ${e.message}\n$USAGE"))
         }
         return NcCommand.Request(host.removeSurrounding("[", "]"), port, bytes)
     }
@@ -60,7 +76,7 @@ object Netcat {
             }
             val hex = text.drop(i + 2).take(2)
             require(text.getOrNull(i + 1) == 'x' && hex.length == 2 && hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
-                "해석할 수 없는 이스케이프: ${text.drop(i).take(4)}"
+                tr("해석할 수 없는 이스케이프: ${text.drop(i).take(4)}", "Unknown escape: ${text.drop(i).take(4)}")
             }
             out.write(hex.toInt(16))
             i += 4
@@ -116,21 +132,21 @@ object Netcat {
     /** @param status 끝난 이유 또는 [RUNNING] */
     fun report(input: String, connection: String?, sent: ByteArray?, received: ByteArray, status: String): String = buildString {
         append("> ").append(input.trim())
-        if (connection != null) append("\n연결  ").append(connection)
+        if (connection != null) append(tr("\n연결  ", "\nConnected  ")).append(connection)
         if (sent != null) {
-            append("\n송신  ${sent.size}바이트")
+            append(tr("\n송신  ${sent.size}바이트", "\nSent  ${plural(sent.size, "byte")}"))
             if (sent.isNotEmpty()) append("\n").append(limitedDump(sent))
         }
-        if (connection != null) append("\n수신  ${received.size}바이트")
+        if (connection != null) append(tr("\n수신  ${received.size}바이트", "\nReceived  ${plural(received.size, "byte")}"))
         if (received.isNotEmpty()) {
             val text = printable(received)
-            append("\n--- 텍스트 ---\n").append(text.take(MAX_TEXT).trimEnd('\n'))
-            if (text.length > MAX_TEXT) append("\n(뒤의 ${text.length - MAX_TEXT}자 생략)")
+            append(tr("\n--- 텍스트 ---\n", "\n--- TEXT ---\n")).append(text.take(MAX_TEXT).trimEnd('\n'))
+            if (text.length > MAX_TEXT) append(tr("\n(뒤의 ${text.length - MAX_TEXT}자 생략)", "\n(last ${text.length - MAX_TEXT} characters omitted)"))
             append("\n--- HEX ---\n").append(limitedDump(received))
         }
         append("\n").append(status)
     }
 
     private fun limitedDump(bytes: ByteArray) = hexDump(bytes.copyOf(minOf(bytes.size, MAX_HEX))) +
-        if (bytes.size > MAX_HEX) "\n(뒤의 ${bytes.size - MAX_HEX}바이트 생략)" else ""
+        if (bytes.size > MAX_HEX) tr("\n(뒤의 ${bytes.size - MAX_HEX}바이트 생략)", "\n(last ${bytes.size - MAX_HEX} bytes omitted)") else ""
 }

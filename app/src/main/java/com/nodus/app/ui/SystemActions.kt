@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import com.nodus.app.tr
 
 @Composable
 fun rememberCopy(): (String) -> Unit {
@@ -20,7 +21,7 @@ fun rememberCopy(): (String) -> Unit {
             try {
                 clipboard.setPrimaryClip(ClipData.newPlainText("Nodus", text))
             } catch (_: RuntimeException) {
-                fail("내용이 너무 길어 복사할 수 없습니다. 파일로 저장하세요.")
+                fail(tr("내용이 너무 길어 복사할 수 없습니다. 파일로 저장하세요.", "The content is too long to copy. Save it as a file."))
             }
         }
     }
@@ -38,7 +39,7 @@ fun rememberShare(): (String) -> Unit {
             try {
                 context.startActivity(Intent.createChooser(send, null))
             } catch (_: RuntimeException) {
-                fail("내용이 너무 길어 공유할 수 없습니다. 파일로 저장하세요.")
+                fail(tr("내용이 너무 길어 공유할 수 없습니다. 파일로 저장하세요.", "The content is too long to share. Save it as a file."))
             }
         }
     }
@@ -57,7 +58,7 @@ fun rememberAccountPage(page: String): () -> Unit {
         {
             runCatching {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openrouter.ai/settings/$page")))
-            }.onFailure { fail("브라우저를 열 수 없습니다.") }
+            }.onFailure { fail(tr("브라우저를 열 수 없습니다.", "Could not open a browser.")) }
         }
     }
 }

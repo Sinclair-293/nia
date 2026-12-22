@@ -1,6 +1,7 @@
 package com.nodus.app.logic
 
 import com.nodus.app.data.ModelInfo
+import com.nodus.app.tr
 
 /** 프롬프트를 줄인다. 코드 블록 안은 어떤 단계에서도 바꾸지 않는다. */
 object Compression {
@@ -44,7 +45,7 @@ object Compression {
             val count = end - i
             when {
                 lines[i].isEmpty() -> repeat(minOf(count, 2)) { out += "" }
-                count >= 3 -> out += "${lines[i]} (같은 줄 ${count}회)"
+                count >= 3 -> out += tr("${lines[i]} (같은 줄 ${count}회)", "${lines[i]} (same line ${count} times)")
                 else -> repeat(count) { out += lines[i] }
             }
             i = end

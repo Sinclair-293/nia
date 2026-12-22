@@ -3,12 +3,15 @@ package com.nodus.app.logic
 import com.nodus.app.data.AppSettings
 import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.Role
+import com.nodus.app.tr
 
 /** 이전 대화를 제공사의 캐시에 저장할 때. */
-enum class CachePolicy(val label: String) {
-    OFF("끔"),
-    AUTO("자동"),
-    ALWAYS("항상");
+enum class CachePolicy(private val ko: String, private val en: String) {
+    OFF("끔", "Off"),
+    AUTO("자동", "Auto"),
+    ALWAYS("항상", "Always");
+
+    val label: String get() = tr(ko, en)
 
     companion object {
         fun of(name: String): CachePolicy = entries.firstOrNull { it.name == name } ?: AUTO

@@ -1,6 +1,7 @@
 package com.nodus.app.logic
 
 import com.nodus.app.data.ModelInfo
+import com.nodus.app.tr
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.util.Locale
@@ -29,6 +30,10 @@ fun ModelInfo.rate(inputTokens: Int, now: ZonedDateTime = ZonedDateTime.now()): 
     return if (rule != null) rule.prompt to rule.completion else (promptPrice ?: return null) to (completionPrice ?: return null)
 }
 
+/** 입력 길이나 시간대와 상관없이 토큰 요금이 없는 모델 */
+val ModelInfo.isFree: Boolean
+    get() = promptPrice == 0.0 && completionPrice == 0.0 && priceRules.all { it.prompt == 0.0 && it.completion == 0.0 }
+
 /**
  * 요청 하나의 요금. 가격을 모르면 null이다.
  * @param cached 입력 중 캐시에서 읽은 토큰
@@ -48,9 +53,15 @@ fun ModelInfo.cost(input: Int, output: Int, cached: Int = 0, written: Int = 0): 
 /** 가격이 바뀌는 조건을 알려 준다. 가격이 하나뿐이면 null이다. */
 fun priceRuleLabel(model: ModelInfo): String? {
     val tiers = model.priceRules.filter { it.minTokens > 0 }.sortedBy { it.minTokens }.map {
-        "입력 ${contextLabel(it.minTokens)} 토큰부터 ${perMillion(it.prompt)} / ${perMillion(it.completion)}"
+        tr(
+            "입력 ${contextLabel(it.minTokens)} 토큰부터 ${perMillion(it.prompt)} / ${perMillion(it.completion)}",
+            "From ${contextLabel(it.minTokens)} input tokens: ${perMillion(it.prompt)} / ${perMillion(it.completion)}",
+        )
     }
-    val timed = if (model.priceRules.any { it.start != null || it.days.isNotEmpty() }) listOf("시간대·요일별 요금 상이") else emptyList()
+    val timed = if (model.priceRules.any { it.start != null || it.days.isNotEmpty() }) listOf(tr(
+        "시간대·요일별 요금 상이",
+        "Price varies by time or day",
+    )) else emptyList()
     return (tiers + timed).joinToString(" · ").ifEmpty { null }
 }
 
@@ -63,10 +74,13 @@ fun List<ModelInfo>.find(slug: String): ModelInfo? =
 
 /** 지금 시각에 짧은 요청에 적용되는 100만 토큰당 가격 */
 fun priceLabel(model: ModelInfo): String {
-    val (input, output) = model.rate(0) ?: return "가격 변동"
+    val (input, output) = model.rate(0) ?: return tr("가격 변동", "Variable price")
     return when {
-        input == 0.0 && output == 0.0 -> if (model.chat) "무료" else "토큰 외 단위 과금 또는 무료"
-        else -> "입력 ${perMillion(input)} · 출력 ${perMillion(output)} (1M 토큰당)"
+        input == 0.0 && output == 0.0 -> if (model.chat) tr("무료", "Free") else tr("토큰 외 단위 과금 또는 무료", "Free or billed by a unit other than tokens")
+        else -> tr(
+            "입력 ${perMillion(input)} · 출력 ${perMillion(output)} (1M 토큰당)",
+            "Input ${perMillion(input)} · Output ${perMillion(output)} (per 1M)",
+        )
     }
 }
 
@@ -93,9 +107,24 @@ object SpendPlanner {
     private const val INPUT_MARGIN = 1.2
 
     sealed interface Plan {
-        /** maxTokens가 null이면 보내지 않는다. limited는 금액 때문에 줄였다는 뜻이다. */
-        data class Send(val maxTokens: Int?, val limited: Boolean) : Plan
+        /**
+         * maxTokens가 null이면 보내지 않는다. limited는 금액 때문에 줄였다는 뜻이다.
+         * alone이면 예비 모델을 쓸 돈이 없으므로 첫 모델에만 보낸다.
+         */
+        data class Send(val maxTokens: Int?, val limited: Boolean, val alone: Boolean = false) : Plan
         data object Insufficient : Plan
+    }
+
+    /**
+     * 예비 모델까지 쓸 수 있는 계획을 세우되, 예비 모델의 가격 때문에 막히면 첫 모델에만 보낸다.
+     * 첫 모델이 무료면 예비 모델의 가격 때문에 답변이 짧아지지도 않게 한다.
+     */
+    fun planRoute(requested: Int, models: List<ModelInfo?>, inputTokens: Int, available: Double?, inputFactor: Double = 1.0): Plan {
+        val all = plan(requested, models, inputTokens, available, inputFactor)
+        if (models.size < 2 || (all is Plan.Send && !all.limited)) return all
+        val first = plan(requested, models.take(1), inputTokens, available, inputFactor)
+        val better = first is Plan.Send && (all is Plan.Insufficient || models.first()?.isFree == true)
+        return if (better) first.copy(alone = true) else all
     }
 
     /**

@@ -2,6 +2,7 @@ package com.nodus.app.logic
 
 import com.nodus.app.data.AppSettings
 import com.nodus.app.data.UsageRecord
+import com.nodus.app.tr
 import java.util.Locale
 
 object RefusalDetector {
@@ -74,8 +75,8 @@ fun parseMemoryCommand(input: String): String? =
     memoryCommand.matchEntire(input.trim())?.let { it.groupValues[1].trim() }
 
 fun makeTitle(firstMessage: String): String {
-    if (firstMessage.startsWith(ErrorAnalysis.INSTRUCTION)) return "에러 분석"
-    val line = firstMessage.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return "새 대화"
+    if (ErrorAnalysis.matches(firstMessage)) return tr("에러 분석", "Error analysis")
+    val line = firstMessage.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return tr("새 대화", "New chat")
     return if (line.length > 32) takeWhole(line, 32) + "…" else line
 }
 

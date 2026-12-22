@@ -6,6 +6,7 @@ import com.nodus.app.logic.NcCommand
 import com.nodus.app.logic.Netcat
 import com.nodus.app.net.TcpClient
 import com.nodus.app.net.TcpEvent
+import com.nodus.app.tr
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -25,7 +26,8 @@ class NetcatRunner(private val chats: Conversations) {
         val received = ByteArrayOutputStream()
         var connection: String? = null
         var sent: ByteArray? = null
-        var status = Netcat.RUNNING
+        val running = Netcat.RUNNING
+        var status = running
         var changed = false
         fun show() {
             changed = false
@@ -49,12 +51,12 @@ class NetcatRunner(private val chats: Conversations) {
                 }
                 changed = event !is TcpEvent.End
             }
-            if (status == Netcat.RUNNING) status = "연결 종료"
+            if (status == running) status = tr("연결 종료", "Connection closed")
         } catch (e: CancellationException) {
-            status = ChatMessage.STOPPED
+            status = tr(ChatMessage.STOPPED, "Stopped")
             throw e
         } catch (e: IOException) {
-            status = "오류: ${TcpClient.describe(e)}"
+            status = tr("오류: ${TcpClient.describe(e)}", "Error: ${TcpClient.describe(e)}")
         } finally {
             painter.cancel()
             show()

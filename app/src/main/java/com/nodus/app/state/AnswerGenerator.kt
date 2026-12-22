@@ -23,6 +23,7 @@ import com.nodus.app.net.ChatRequest
 import com.nodus.app.net.DirectClient
 import com.nodus.app.net.DirectRequest
 import com.nodus.app.net.OpenRouterClient
+import com.nodus.app.tr
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -102,7 +103,7 @@ class AnswerGenerator(
     private suspend fun receive(sessionId: String, models: List<String>, plan: SpendPlanner.Plan.Send, turn: Turn) {
         val settings = config.settings.let { if (turn.review) FollowUp.reviewSettings(it) else it }
         val primary = models.first()
-        val fallback = models.getOrNull(1)
+        val fallback = models.getOrNull(1).takeUnless { plan.alone }
         val first = Attempt(settings, sessionId, primary, fallback, plan, turn).run()
         // models 라우팅으로 이미 예비 모델이 답했다면 다시 시도할 이유가 없다.
         if (fallback == null || !first.refused || sameModel(first.model, fallback)) return
@@ -110,7 +111,10 @@ class AnswerGenerator(
         val history = chats.messages(sessionId).filterNot { it.id == first.messageId }
         val next = check.plan(history + turn.extra, listOf(fallback)) ?: return
         chats.replaceMessage(sessionId, first.messageId) {
-            ChatMessage(id = it.id, role = Role.NOTICE, content = "응답 거절 감지 · 예비 모델($fallback)로 자동 전환")
+            ChatMessage(id = it.id, role = Role.NOTICE, content = tr(
+                "응답 거절 감지 · 예비 모델($fallback)로 자동 전환",
+                "Refusal detected · switched to the fallback model ($fallback)",
+            ))
         }
         Attempt(settings, sessionId, fallback, null, next, turn).run()
     }
@@ -121,7 +125,10 @@ class AnswerGenerator(
             ?.takeIf { it.role == Role.ASSISTANT && it.content.isBlank() && it.versions.isNotEmpty() } ?: return
         chats.replaceMessage(sessionId, blank.id) { it.withoutBlank(turn.shown) }
         if (blank.error != ChatMessage.STOPPED) {
-            alert(Alert("${blank.error ?: "모델이 답변을 거절했습니다."}\n\n새 답변을 받지 못해 이전 답변을 유지합니다."))
+            alert(Alert(tr(
+                "${blank.error ?: "모델이 답변을 거절했습니다."}\n\n새 답변을 받지 못해 이전 답변을 유지합니다.",
+                "${blank.error ?: "The model refused to answer."}\n\nNo new answer was received, so the previous answer is kept.",
+            )))
         }
     }
 
@@ -235,13 +242,25 @@ class AnswerGenerator(
             val blank = answer.text.isBlank()
             return when {
                 answer.finish == "length" && blank ->
-                    "추론에 응답 토큰을 모두 써서 답변이 없습니다. " +
-                        if (plan.limited) "잔액이나 사용 한도가 부족하므로 설정에서 추론 강도를 낮추세요."
-                        else "설정에서 추론 강도를 낮추거나 최대 응답 토큰을 늘리세요."
+                    tr("추론에 응답 토큰을 모두 써서 답변이 없습니다. ", "All response tokens were used for reasoning, so there is no answer. ") +
+                        if (plan.limited) tr(
+                            "잔액이나 사용 한도가 부족하므로 설정에서 추론 강도를 낮추세요.",
+                            "Your balance or usage limit is low, so lower the reasoning effort in Settings.",
+                        )
+                        else tr("설정에서 추론 강도를 낮추거나 최대 응답 토큰을 늘리세요.", "Lower the reasoning effort or raise the maximum response tokens in Settings.")
                 answer.finish == "length" && plan.limited ->
-                    "잔액 또는 사용 한도에 맞춘 ${plan.maxTokens}토큰 제한에 도달해 답변이 잘렸습니다."
-                answer.finish == "length" -> "최대 응답 토큰에 도달해 답변이 잘렸습니다. 설정에서 늘리세요."
-                blank && answer.finish != "content_filter" && answer.finish != "refusal" -> "모델이 빈 응답을 보냈습니다."
+                    tr(
+                        "잔액 또는 사용 한도에 맞춘 ${plan.maxTokens}토큰 제한에 도달해 답변이 잘렸습니다.",
+                        "The answer was cut off at ${plan.maxTokens} tokens, the most your balance or usage limit allows.",
+                    )
+                answer.finish == "length" -> tr(
+                    "최대 응답 토큰에 도달해 답변이 잘렸습니다. 설정에서 늘리세요.",
+                    "The answer was cut off at the maximum response tokens. Raise it in Settings.",
+                )
+                blank && answer.finish != "content_filter" && answer.finish != "refusal" -> tr(
+                    "모델이 빈 응답을 보냈습니다.",
+                    "The model sent an empty response.",
+                )
                 else -> null
             }
         }

@@ -10,6 +10,7 @@ import com.nodus.app.logic.policy
 import com.nodus.app.net.ChatRequest
 import com.nodus.app.net.OpenRouterClient
 import com.nodus.app.net.StreamEvent
+import com.nodus.app.tr
 import java.io.IOException
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -34,27 +35,36 @@ class PromptCompressor(
         fun result(output: String, how: String): Result {
             val after = estimateTokens(output)
             val saved = if (before > 0) (before - after) * 100 / before else 0
-            return Result(output, "압축: 약 $before -> ${after}토큰 (-$saved%) · $how")
+            return Result(output, tr("압축: 약 $before -> ${after}토큰 (-$saved%) · $how", "Compressed: about $before -> $after tokens (-$saved%) · $how"))
         }
 
         val settings = config.settings
         // 제공사에 직접 보내려는 글을 압축하려고 다른 회사의 모델에 보내지 않는다.
-        if (catalog.directProvider(settings.primaryModel) != null) return result(tidy, "공백과 중복만 정리 (직접 연결 모델은 AI 압축 안 함)")
+        if (catalog.directProvider(settings.primaryModel) != null) return result(tidy, tr(
+            "공백과 중복만 정리 (직접 연결 모델은 AI 압축 안 함)",
+            "only whitespace and duplicates removed (AI compression is not used for directly connected models)",
+        ))
         val apiKey = settings.apiKey.trim()
-        val masked = Compression.mask(tidy)?.takeIf { apiKey.isNotEmpty() } ?: return result(tidy, "공백과 중복만 정리")
+        val masked = Compression.mask(tidy)?.takeIf { apiKey.isNotEmpty() } ?: return result(tidy, tr(
+            "공백과 중복만 정리",
+            "only whitespace and duplicates removed",
+        ))
         val available = listOfNotNull(spending.balance?.remaining, spending.limitLeft).minOrNull()
         // 보관하지 않는 제공사는 학습에도 쓰지 않으므로, 두 단계 모두 그런 제공사가 없는 모델은 건너뛴다.
         val candidates = if (settings.policy == DataPolicy.ANY) catalog.models else catalog.models.filter { it.noRetention != false }
         val model = Compression.chooseModel(candidates, catalog.find(settings.primaryModel), masked.tokens, available)
-            ?: return result(tidy, "공백과 중복만 정리 (AI 압축 효과 없음)")
+            ?: return result(tidy, tr("공백과 중복만 정리 (AI 압축 효과 없음)", "only whitespace and duplicates removed (AI compression would not help)"))
 
         val reply = ask(apiKey, model.id, masked)
         val output = reply.text?.takeIf { reply.complete }?.let(masked::restore)
         val price = reply.cost?.let { " ${formatUsd(it)}" }.orEmpty()
         return when {
             output != null -> result(output, "${model.id.substringAfter('/')}$price")
-            reply.text != null -> result(tidy, "공백과 중복만 정리 (AI 결과에 누락이 있어 제외$price)")
-            else -> result(tidy, "공백과 중복만 정리 (AI 압축 실패)")
+            reply.text != null -> result(tidy, tr(
+                "공백과 중복만 정리 (AI 결과에 누락이 있어 제외$price)",
+                "only whitespace and duplicates removed (AI result dropped content and was discarded$price)",
+            ))
+            else -> result(tidy, tr("공백과 중복만 정리 (AI 압축 실패)", "only whitespace and duplicates removed (AI compression failed)"))
         }
     }
 

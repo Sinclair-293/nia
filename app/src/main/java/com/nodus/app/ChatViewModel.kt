@@ -61,11 +61,11 @@ import com.nodus.app.state.PromptCompressor
 import com.nodus.app.state.SandboxCleaner
 import com.nodus.app.state.SendCheck
 import com.nodus.app.state.SettingsState
-import com.nodus.app.state.SpeechState
 import com.nodus.app.state.Spending
 import com.nodus.app.state.StealthMode
 import com.nodus.app.state.TokenMeter
 import com.nodus.app.state.Turn
+import com.nodus.app.tr
 import java.time.LocalDateTime
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -113,7 +113,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private val config = SettingsState(prefs, show)
     private val stealthMode = StealthMode(app)
-    private val speech = SpeechState(app, viewModelScope, show)
     private val chats = Conversations(SessionStore(app)) { settings.primaryModel }
     private val composer = ComposerState(viewModelScope, files, TextScanner(app), chats, show, ::toast)
     private val shelf = ArtifactShelf()
@@ -141,7 +140,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         models.refresh()
         tokens.loadTokenizer(app)
         tokens.follow(::busy)
-        viewModelScope.launch { snapshotFlow { stealthMode.on }.collect { if (it) speech.stop() } }
         viewModelScope.launch { snapshotFlow { busy }.collect { GenerationService.setActive(app, it) } }
         viewModelScope.launch {
             while (true) {
@@ -152,7 +150,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        speech.shutdown()
         GenerationService.setActive(getApplication(), false)
     }
 
@@ -172,14 +169,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val settings: AppSettings get() = config.settings
     val personalization: Personalization get() = config.personalization
 
+    fun applyLanguage() = config.applyLanguage()
     fun updateSettings(change: (AppSettings) -> AppSettings) = config.update(change)
     fun updatePersonalization(change: (Personalization) -> Personalization) = config.updatePersonalization(change)
 
     var stealth: Boolean by stealthMode::on
     val stealthRestored: Boolean get() = stealthMode.restored
 
-    val speakingId: String? get() = speech.speakingId
-    fun toggleSpeaking(message: ChatMessage) = speech.toggle(message)
 
     // ---- 비용 ----
 
@@ -252,10 +248,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 이 모델에 검토를 맡길 수 없는 이유. 목록을 아직 받지 못했으면 막지 않는다. */
     fun escalationProblem(model: String): String? {
         if (catalog.isEmpty() || directProvider(model) != null) return null
-        val info = models.find(model) ?: return "목록에 없는 모델 · 설정에서 변경"
+        val info = models.find(model) ?: return tr("목록에 없는 모델 · 설정에서 변경", "Model not in the list · change it in Settings")
         return when {
-            !usable(info) -> "사용할 수 없는 모델 · 설정에서 변경"
-            againstPolicy(model) -> "대화를 보관하는 모델 · 설정에서 변경"
+            !usable(info) -> tr("사용할 수 없는 모델 · 설정에서 변경", "Model not available · change it in Settings")
+            againstPolicy(model) -> tr("대화를 보관하는 모델 · 설정에서 변경", "Model keeps chats · change it in Settings")
             else -> null
         }
     }
@@ -279,7 +275,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun receiveShared(text: String, uris: List<Uri>) {
         screen = Screen.CHAT
         if (text.isNotBlank()) composer.addText(text)
-        if (attaching && uris.isNotEmpty()) alert = Alert("다른 파일을 읽는 중입니다. 잠시 후 다시 공유하세요.") else attach(uris)
+        if (attaching && uris.isNotEmpty()) alert = Alert(tr(
+            "다른 파일을 읽는 중입니다. 잠시 후 다시 공유하세요.",
+            "Another file is still being read. Share again in a moment.",
+        )) else attach(uris)
     }
 
     /** 화면을 벗어난 앱은 언제든 종료될 수 있으므로 그때마다 저장한다. 임시 대화에서 쓴 내용은 남기지 않는다. */
@@ -355,7 +354,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val branched = chats.branchBefore(index)
         composer.deleteUnused(removed)
         saveDrafts()
-        if (branched) toast("새 분기 생성됨 · 원래 대화는 목록에 유지")
+        if (branched) toast(tr("새 분기 생성됨 · 원래 대화는 목록에 유지", "New branch created · the original chat stays in the list"))
     }
 
     // ---- 보내기 ----
@@ -394,9 +393,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 메모리에 저장하고 결과를 알리는 말을 돌려준다. */
     private fun remember(memory: String): String {
-        if (memory.isEmpty()) return "오류: 저장할 내용이 없습니다.\n사용법: /기억해 <내용> 또는 /memory <내용>"
+        if (memory.isEmpty()) return tr("오류: 저장할 내용이 없습니다.\n사용법: /기억해 <내용> 또는 /memory <내용>", "Error: Nothing to save.\nUsage: /memory <text>")
         updatePersonalization { it.copy(memories = it.memories + MemoryItem(text = memory)) }
-        return "메모리에 저장됨: $memory"
+        return tr("메모리에 저장됨: $memory", "Saved to memory: $memory")
     }
 
     private fun addNotice(text: String) = chats.append(current.id, ChatMessage(role = Role.NOTICE, content = text))
@@ -458,8 +457,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             ensureActive() // 중단했다면 여기서 끝나고 보내지 않는다.
             if (current.id != sessionId) {
-                val kept = if (input.trim().startsWith(text)) " 입력한 내용은 그대로 유지됩니다." else ""
-                alert = Alert("압축 중 다른 대화로 이동해 전송을 취소했습니다.$kept")
+                val kept = if (input.trim().startsWith(text)) tr(" 입력한 내용은 그대로 유지됩니다.", " Your text is still in the input box.") else ""
+                alert = Alert(tr("압축 중 다른 대화로 이동해 전송을 취소했습니다.$kept", "Sending was canceled because you switched chats during compression.$kept"))
                 return@launch
             }
             val original = if (result.text == text) "" else text
@@ -561,7 +560,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun analyzeArtifactError(log: String) {
         val state = artifact ?: return
         if (busy) {
-            alert = Alert("다른 답변을 생성 중입니다. 완료 후 다시 시도하세요.")
+            alert = Alert(tr("다른 답변을 생성 중입니다. 완료 후 다시 시도하세요.", "Another answer is being generated. Try again when it finishes."))
             return
         }
         if (submit(ErrorAnalysis.fromCode(state.language, state.code, log), emptyList())) closeArtifact()
@@ -587,7 +586,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun pushArtifact() {
         val state = artifact ?: return
         if (!github.configured) {
-            alert = Alert("GitHub 토큰과 저장소를 먼저 설정하세요.", AlertAction.SETTINGS)
+            alert = Alert(tr("GitHub 토큰과 저장소를 먼저 설정하세요.", "Set your GitHub token and repository first."), AlertAction.SETTINGS)
             return
         }
         // AI가 고친 코드라면 이 대화에 마지막으로 첨부한 같은 종류의 저장소 파일이 대상일 가능성이 높다.

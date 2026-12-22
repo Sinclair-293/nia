@@ -48,6 +48,7 @@ import com.nodus.app.data.PresetMode
 import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.priceLabel
 import com.nodus.app.logic.rouletteCandidates
+import com.nodus.app.tr
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -63,10 +64,13 @@ fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
 @Composable
 private fun TitleRow(vm: ChatViewModel, onMenu: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onMenu, Modifier.size(44.dp)) { Icon(Icons.Rounded.Menu, "대화 목록", Modifier.size(20.dp)) }
+        IconButton(onMenu, Modifier.size(44.dp)) { Icon(Icons.Rounded.Menu, tr("대화 목록", "Chat list"), Modifier.size(20.dp)) }
         Text(
             "Nodus",
-            Modifier.combinedClickable(onLongClickLabel = "시계 화면으로 가리기", onLongClick = { vm.stealth = true }) {}.padding(horizontal = 4.dp, vertical = 10.dp),
+            Modifier.combinedClickable(onLongClickLabel = tr(
+                "시계 화면으로 가리기",
+                "Hide behind a clock screen",
+            ), onLongClick = { vm.stealth = true }) {}.padding(horizontal = 4.dp, vertical = 10.dp),
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -76,7 +80,7 @@ private fun TitleRow(vm: ChatViewModel, onMenu: () -> Unit) {
             Icon(Icons.Rounded.AccountTree, "GitHub", Modifier.size(20.dp))
         }
         IconButton({ vm.screen = Screen.SETTINGS }, Modifier.size(44.dp)) {
-            Icon(Icons.Rounded.Settings, "설정", Modifier.size(20.dp))
+            Icon(Icons.Rounded.Settings, tr("설정", "Settings"), Modifier.size(20.dp))
         }
     }
 }
@@ -88,9 +92,9 @@ private fun BalanceText(vm: ChatViewModel, modifier: Modifier) {
     Text(
         when {
             balance == null -> "$ - / "
-            balance.isKeyLimit -> "한도 ${formatUsd(balance.remaining)}/"
+            balance.isKeyLimit -> tr("한도 ${formatUsd(balance.remaining)}/", "Limit ${formatUsd(balance.remaining)}/")
             else -> "${formatUsd(balance.remaining)} / "
-        } + "오늘 ${formatUsd(vm.usage.today)}",
+        } + tr("오늘 ${formatUsd(vm.usage.today)}", "Today ${formatUsd(vm.usage.today)}"),
         modifier.clickable(onClick = vm::refreshBalance).padding(horizontal = 8.dp, vertical = 10.dp),
         fontFamily = JetBrainsMono,
         // 좁은 화면이나 큰 글씨에서 금액이 잘리지 않게 줄인다.
@@ -113,7 +117,7 @@ private fun QuickRow(vm: ChatViewModel) {
         Box(Modifier.widthIn(max = if (LocalLayout.current == Layout.PHONE) 200.dp else 360.dp)) {
             var open by remember { mutableStateOf(false) }
             val name = spinning ?: vm.settings.primaryModel
-            QuickChip(name.substringAfter('/').ifEmpty { "모델 선택" }, "모델 전환", strong = true) { open = true }
+            QuickChip(name.substringAfter('/').ifEmpty { tr("모델 선택", "Select model") }, tr("모델 전환", "Switch model"), strong = true) { open = true }
             ModelDropdown(vm, open, vm.settings.primaryModel, { open = false }) { vm.selectModel(it) }
         }
         ModeChip(vm, Modifier.weight(1f, fill = false))
@@ -125,7 +129,7 @@ private fun QuickRow(vm: ChatViewModel) {
 private fun ModeChip(vm: ChatViewModel, modifier: Modifier) {
     Box(modifier) {
         var open by remember { mutableStateOf(false) }
-        QuickChip(PresetMode.of(vm.settings.mode).label, "모드 전환") { open = true }
+        QuickChip(PresetMode.of(vm.settings.mode).label, tr("모드 전환", "Switch mode")) { open = true }
         Menu(open, { open = false }) {
             PresetMode.entries.forEach { mode ->
                 val background = if (mode.name == vm.settings.mode) Palette.Selected else Color.Transparent
@@ -145,7 +149,7 @@ private const val SPIN_STEPS = 20
 private fun RouletteChip(vm: ChatViewModel, spinning: () -> Boolean, onSpin: (String?) -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    QuickChip("roulette", "모델 룰렛", Icons.Rounded.Casino) {
+    QuickChip("roulette", tr("모델 룰렛", "Model roulette"), Icons.Rounded.Casino) {
         val candidates = rouletteCandidates(vm.catalog.filterNot { vm.againstPolicy(it.id) }, vm.settings.primaryModel)
         if (spinning() || candidates.isEmpty()) return@QuickChip
         scope.launch {

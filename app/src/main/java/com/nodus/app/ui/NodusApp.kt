@@ -38,6 +38,7 @@ import com.nodus.app.Alert
 import com.nodus.app.AlertAction
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
+import com.nodus.app.tr
 import kotlinx.coroutines.launch
 
 @Composable
@@ -127,7 +128,7 @@ private fun AlertBox(vm: ChatViewModel, alert: Alert) {
         onDismissRequest = { vm.alert = null },
         modifier = Modifier.dialogBorder(),
         shape = DialogShape,
-        confirmButton = { TextButton({ vm.alert = null }) { Text("확인") } },
+        confirmButton = { TextButton({ vm.alert = null }) { Text(tr("확인", "OK")) } },
         dismissButton = {
             when (alert.action) {
                 AlertAction.NONE -> Unit
@@ -136,12 +137,12 @@ private fun AlertBox(vm: ChatViewModel, alert: Alert) {
                         vm.alert = null
                         vm.closeArtifact()
                         vm.screen = Screen.SETTINGS
-                    }) { Text("설정 열기") }
+                    }) { Text(tr("설정 열기", "Open Settings")) }
                 }
                 AlertAction.TOP_UP -> TextButton({
                     vm.alert = null
                     openTopUp()
-                }) { Text("충전 페이지 열기") }
+                }) { Text(tr("충전 페이지 열기", "Open top-up page")) }
             }
         },
         text = {

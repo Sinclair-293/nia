@@ -14,6 +14,7 @@ import com.nodus.app.logic.estimateTokens
 import com.nodus.app.logic.imageTokens
 import com.nodus.app.logic.isPdf
 import com.nodus.app.logic.readLimited
+import com.nodus.app.tr
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -30,15 +31,24 @@ class AttachmentStore(private val context: Context) {
         val type = context.contentResolver.getType(uri).orEmpty()
         // 이미지인데 종류를 모른다고 답하는 앱도 있어 확장자도 본다.
         if (type.startsWith("image/") && "svg" !in type || imageName.containsMatchIn(name)) return@withContext importImage(uri, name)
-        val stream = context.contentResolver.openInputStream(uri) ?: throw IOException("파일을 열 수 없습니다.")
+        val stream = context.contentResolver.openInputStream(uri) ?: throw IOException(tr("파일을 열 수 없습니다.", "Could not open the file."))
         val bytes = stream.use { readLimited(it, MAX_PDF_BYTES) }
-            ?: throw IOException("$name: 파일이 너무 큽니다. 최대 ${MAX_PDF_BYTES / 1024 / 1024}MB입니다.")
+            ?: throw IOException(tr(
+                "$name: 파일이 너무 큽니다. 최대 ${MAX_PDF_BYTES / 1024 / 1024}MB입니다.",
+                "$name: The file is too large. The limit is ${MAX_PDF_BYTES / 1024 / 1024} MB.",
+            ))
         val isPdf = isPdf(bytes)
         val content = if (isPdf) {
             bytes
         } else {
-            if (bytes.size > MAX_TEXT_BYTES) throw IOException("$name: 텍스트 파일은 최대 ${MAX_TEXT_BYTES / 1024}KB입니다.")
-            (decodeText(bytes) ?: throw IOException("$name: 이미지, PDF, 텍스트 파일만 첨부할 수 있습니다.")).toByteArray()
+            if (bytes.size > MAX_TEXT_BYTES) throw IOException(tr(
+                "$name: 텍스트 파일은 최대 ${MAX_TEXT_BYTES / 1024}KB입니다.",
+                "$name: Text files can be up to ${MAX_TEXT_BYTES / 1024} KB.",
+            ))
+            (decodeText(bytes) ?: throw IOException(tr(
+                "$name: 이미지, PDF, 텍스트 파일만 첨부할 수 있습니다.",
+                "$name: Only images, PDFs, and text files can be attached.",
+            ))).toByteArray()
         }
         save(Attachment(name = name, isPdf = isPdf, size = bytes.size.toLong()), content)
     }
@@ -46,7 +56,10 @@ class AttachmentStore(private val context: Context) {
     /** 저장소 파일이면 AI가 어느 파일인지 알 수 있도록 name에 전체 경로를 쓴다. */
     suspend fun import(name: String, text: String, link: RepoLink?): Attachment = withContext(Dispatchers.IO) {
         val bytes = text.toByteArray()
-        if (bytes.size > MAX_TEXT_BYTES) throw IOException("$name: 텍스트 파일은 최대 ${MAX_TEXT_BYTES / 1024}KB입니다.")
+        if (bytes.size > MAX_TEXT_BYTES) throw IOException(tr(
+            "$name: 텍스트 파일은 최대 ${MAX_TEXT_BYTES / 1024}KB입니다.",
+            "$name: Text files can be up to ${MAX_TEXT_BYTES / 1024} KB.",
+        ))
         save(
             Attachment(
                 name = name,
@@ -62,7 +75,7 @@ class AttachmentStore(private val context: Context) {
 
     private fun save(info: Attachment, content: ByteArray): Attachment {
         val text = if (info.isPdf || info.isImage) null else content.toString(Charsets.UTF_8)
-        if (text != null && text.isBlank()) throw IOException("${info.name}: 내용이 없습니다.")
+        if (text != null && text.isBlank()) throw IOException(tr("${info.name}: 내용이 없습니다.", "${info.name}: The file is empty."))
         dir.mkdirs()
         File(dir, info.id).writeBytes(content)
         return if (text == null) info else info.copy(tokens = estimateTokens(text))
@@ -82,7 +95,7 @@ class AttachmentStore(private val context: Context) {
                 }
             }
         } catch (e: IOException) {
-            throw IOException("$name: 이미지를 열 수 없습니다.", e)
+            throw IOException(tr("$name: 이미지를 열 수 없습니다.", "$name: Could not open the image."), e)
         }
         // JPEG에는 투명도가 없어 그대로 저장하면 투명한 부분이 검게 된다.
         val opaque = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
@@ -115,7 +128,7 @@ class AttachmentStore(private val context: Context) {
     private fun displayName(uri: Uri): String {
         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
-        return name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "파일"
+        return name ?: uri.lastPathSegment?.substringAfterLast('/') ?: tr("파일", "file")
     }
 
     companion object {

@@ -25,6 +25,7 @@ import com.nodus.app.Screen
 import com.nodus.app.data.MemoryItem
 import com.nodus.app.logic.FORMAT_CHIPS
 import com.nodus.app.logic.PromptBuilder
+import com.nodus.app.tr
 
 @Composable
 fun MemoryScreen(vm: ChatViewModel) {
@@ -33,22 +34,22 @@ fun MemoryScreen(vm: ChatViewModel) {
     var editing by remember { mutableStateOf<MemoryItem?>(null) }
     var showPrompt by remember { mutableStateOf(false) }
 
-    FullScreen("메모리·맞춤 설정", { vm.screen = Screen.CHAT }) {
+    FullScreen(tr("메모리·맞춤 설정", "Memory & personalization"), { vm.screen = Screen.CHAT }) {
         Toggle(
-            "메모리·맞춤 설정 적용",
-            "모든 대화의 시스템 프롬프트에 아래 내용 포함",
+            tr("메모리·맞춤 설정 적용", "Use memory & personalization"),
+            tr("모든 대화의 시스템 프롬프트에 아래 내용 포함", "Adds the content below to the system prompt of every chat"),
             p.enabled,
         ) { v -> vm.updatePersonalization { it.copy(enabled = v) } }
 
-        Section("장기 메모리") {
+        Section(tr("장기 메모리", "Long-term memory")) {
             p.memories.forEach { item ->
                 Surface(color = Palette.Raised, contentColor = Palette.Text, shape = ControlShape) {
                     Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(item.text, Modifier.weight(1f).padding(vertical = 10.dp), fontSize = 14.sp)
-                        IconButton({ editing = item }) { Icon(Icons.Rounded.Edit, "수정") }
+                        IconButton({ editing = item }) { Icon(Icons.Rounded.Edit, tr("수정", "Edit")) }
                         IconButton({
                             vm.updatePersonalization { it.copy(memories = it.memories.filterNot { m -> m.id == item.id }) }
-                        }) { Icon(Icons.Rounded.Delete, "삭제") }
+                        }) { Icon(Icons.Rounded.Delete, tr("삭제", "Delete")) }
                     }
                 }
             }
@@ -57,7 +58,7 @@ fun MemoryScreen(vm: ChatViewModel) {
                     value = newItem,
                     onValueChange = { newItem = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("기억할 내용") },
+                    placeholder = { Text(tr("기억할 내용", "Something to remember")) },
                 )
                 PrimaryButton(
                     onClick = {
@@ -66,32 +67,32 @@ fun MemoryScreen(vm: ChatViewModel) {
                     },
                     enabled = newItem.isNotBlank(),
                     modifier = Modifier.padding(start = 10.dp),
-                ) { Text("추가") }
+                ) { Text(tr("추가", "Add")) }
             }
         }
 
-        Section("선호 사항") {
+        Section(tr("선호 사항", "Preferences")) {
             Field(
                 value = p.preferences,
                 onValueChange = { v -> vm.updatePersonalization { it.copy(preferences = v) } },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("수준, 목적, 제약사항") },
+                placeholder = { Text(tr("수준, 목적, 제약사항", "Your level, goals, and constraints")) },
                 minLines = 3,
             )
         }
 
-        Section("답변 형식") {
+        Section(tr("답변 형식", "Answer format")) {
             Choices {
-                FORMAT_CHIPS.keys.forEach { chip ->
-                    val selected = chip in p.formatChips
+                FORMAT_CHIPS.forEach { chip ->
+                    val selected = chip.id in p.formatChips
                     Choice(
                         selected = selected,
                         onClick = {
                             vm.updatePersonalization {
-                                it.copy(formatChips = if (selected) it.formatChips - chip else it.formatChips + chip)
+                                it.copy(formatChips = if (selected) it.formatChips - chip.id else it.formatChips + chip.id)
                             }
                         },
-                        label = chip,
+                        label = chip.label,
                     )
                 }
             }
@@ -99,12 +100,15 @@ fun MemoryScreen(vm: ChatViewModel) {
                 value = p.customFormat,
                 onValueChange = { v -> vm.updatePersonalization { it.copy(customFormat = v) } },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("추가 규칙") },
+                placeholder = { Text(tr("추가 규칙", "Additional rules")) },
                 minLines = 2,
             )
         }
 
-        TextButton({ showPrompt = !showPrompt }) { Text(if (showPrompt) "최종 프롬프트 숨기기" else "최종 프롬프트 보기") }
+        TextButton({ showPrompt = !showPrompt }) { Text(if (showPrompt) tr(
+            "최종 프롬프트 숨기기",
+            "Hide final prompt",
+        ) else tr("최종 프롬프트 보기", "Show final prompt")) }
         if (showPrompt) Hint(PromptBuilder.build(vm.settings, p))
     }
 
@@ -114,7 +118,7 @@ fun MemoryScreen(vm: ChatViewModel) {
                 it.copy(memories = it.memories.map { m -> if (m.id == item.id) m.copy(text = text.trim()) else m })
             }
         }
-        EditDialog("메모리 수정", item.text, { editing = null }, save) { value, onChange ->
+        EditDialog(tr("메모리 수정", "Edit memory"), item.text, { editing = null }, save) { value, onChange ->
             Field(value, onChange, Modifier.fillMaxWidth())
         }
     }

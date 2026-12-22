@@ -6,12 +6,12 @@ const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/';
 const LIMIT = 200000;
 
 const shared = `
-let id = 0, sent = 0;
+let id = 0, sent = 0, english = false;
 function emit(type, text) {
   if (type === 'out' || type === 'err') {
     if (sent > ${LIMIT}) return;
     sent += text.length + 1;
-    if (sent > ${LIMIT}) text = text.slice(0, 1000) + '\\n(출력이 너무 많아 이후 내용은 생략합니다)';
+    if (sent > ${LIMIT}) text = text.slice(0, 1000) + '\\n' + (english ? '(too much output; the rest is omitted)' : '(출력이 너무 많아 이후 내용은 생략합니다)');
   }
   self.postMessage({ id, type, text });
 }
@@ -56,13 +56,13 @@ function clean(message) {
   return (at < 0 ? message : 'Traceback (most recent call last):\\n' + message.slice(at)).trimEnd();
 }
 self.onmessage = async (event) => {
-  id = event.data.id; sent = 0;
+  id = event.data.id; sent = 0; english = event.data.english;
   let py;
   try {
     emit('status', 'loading');
     py = await ready;
   } catch (e) {
-    emit('err', 'Pyodide를 불러오지 못했습니다. 인터넷 연결을 확인하세요. ' + e.message);
+    emit('err', (english ? 'Could not load Pyodide. Check your internet connection. ' : 'Pyodide를 불러오지 못했습니다. 인터넷 연결을 확인하세요. ') + e.message);
     emit('failed', '');
     return;
   }
@@ -96,7 +96,7 @@ for (const [name, type] of [['log','out'],['info','out'],['debug','out'],['warn'
   console[name] = (...args) => emit(type, args.map(show).join(' '));
 self.onunhandledrejection = (event) => emit('err', show(event.reason));
 self.onmessage = async (event) => {
-  id = event.data.id; sent = 0;
+  id = event.data.id; sent = 0; english = event.data.english;
   emit('status', 'running');
   try {
     await new (Object.getPrototypeOf(async function () {}).constructor)(event.data.code + '\\n//# sourceURL=main.js')();
@@ -107,7 +107,7 @@ self.onmessage = async (event) => {
 };
 `;
 
-let worker = null, kind = null, busy = false, current = 0, received = 0;
+let worker = null, kind = null, busy = false, current = 0, received = 0, inEnglish = false;
 function report(message) { console.log('@console' + JSON.stringify(message)); }
 // 실행한 코드가 self.postMessage를 직접 부르면 emit의 한도를 거치지 않으므로, 여유를 조금 더 두고 여기서도 센다.
 function relay(message) {
@@ -125,7 +125,8 @@ function stop() {
   if (worker) worker.terminate();
   worker = null; busy = false;
 }
-function run(id, language, code) {
+function run(id, language, code, english) {
+  inEnglish = english;
   // 파이썬 Worker는 초기화가 느려 놀고 있으면 다시 쓰고, 그 외에는 새로 만든다.
   if (busy || language !== 'python' || kind !== language) stop();
   current = id; kind = language; busy = true; received = 0;
@@ -134,12 +135,12 @@ function run(id, language, code) {
     worker = new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })), { type: 'module' });
     worker.onmessage = (event) => relay(event.data);
     worker.onerror = (event) => {
-      report({ id: current, type: 'err', text: event.message || '실행기를 시작하지 못했습니다.' });
+      report({ id: current, type: 'err', text: event.message || (inEnglish ? 'Could not start the runner.' : '실행기를 시작하지 못했습니다.') });
       report({ id: current, type: 'done', text: '' });
       stop();
     };
   }
-  worker.postMessage({ id, code });
+  worker.postMessage({ id, code, english });
 }
 </script>
 </body></html>

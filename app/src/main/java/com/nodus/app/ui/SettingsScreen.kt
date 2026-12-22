@@ -7,20 +7,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.nodus.app.AppLanguage
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.data.PdfEngine
 import com.nodus.app.data.PresetMode
+import com.nodus.app.tr
 import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(vm: ChatViewModel) {
-    FullScreen("설정", { vm.screen = Screen.CHAT }) {
+    FullScreen(tr("설정", "Settings"), { vm.screen = Screen.CHAT }) {
+        LanguageSection(vm)
         OpenRouterKeySection(vm)
         ProviderKeysSection(vm)
         DataPolicySection(vm)
         CreditsSection(vm)
-        Section("GitHub 연동") { GitHubForm(vm) }
+        Section(tr("GitHub 연동", "GitHub")) { GitHubForm(vm) }
         ModelsSection(vm)
         NotificationsSection(vm)
         ReasoningSection(vm)
@@ -29,22 +32,45 @@ fun SettingsScreen(vm: ChatViewModel) {
         WebSearchSection(vm)
         AnswerQualitySection(vm)
         PdfSection(vm)
-        SoftButton({ vm.screen = Screen.MEMORY }, Modifier.fillMaxWidth()) { Text("메모리·맞춤 설정") }
+        SoftButton({ vm.screen = Screen.MEMORY }, Modifier.fillMaxWidth()) { Text(tr("메모리·맞춤 설정", "Memory & personalization")) }
         SystemPromptSection(vm)
-        SoftButton({ vm.screen = Screen.ABOUT }, Modifier.fillMaxWidth()) { Text("개인정보·오픈소스 라이선스") }
+        SoftButton({ vm.screen = Screen.ABOUT }, Modifier.fillMaxWidth()) { Text(tr("개인정보·오픈소스 라이선스", "Privacy & open-source licenses")) }
+    }
+}
+
+/** 읽지 못하는 언어로 바꿨을 때도 찾을 수 있게 맨 위에 두고 제목에 두 언어를 함께 적는다. */
+@Composable
+private fun LanguageSection(vm: ChatViewModel) {
+    val chosen = AppLanguage.of(vm.settings.language)
+    Section("언어 · Language") {
+        Choices {
+            AppLanguage.entries.forEach { item ->
+                Choice(item == chosen, { vm.updateSettings { it.copy(language = item.name) } }, item.label)
+            }
+        }
+        Hint(tr(
+            "화면과 내장 프롬프트에 적용 · 이미 만든 대화와 직접 고친 프롬프트는 바뀌지 않음",
+            "Applies to the app and its built-in prompts · existing chats and prompts you edited stay as they are",
+        ))
     }
 }
 
 @Composable
 private fun NotificationsSection(vm: ChatViewModel) {
     val s = vm.settings
-    Section("알림") {
+    Section(tr("알림", "Notifications")) {
         val fail = LocalFail.current
         val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) vm.updateSettings { it.copy(notifyDone = true) }
-            else fail("알림 권한이 꺼져 있습니다. 시스템 설정에서 Nodus의 알림을 허용하세요.")
+            else fail(tr(
+                "알림 권한이 꺼져 있습니다. 시스템 설정에서 Nodus의 알림을 허용하세요.",
+                "Notifications are turned off. Allow notifications for Nodus in system settings.",
+            ))
         }
-        Toggle("답변 완료 알림", "다른 앱을 쓰는 동안 답변이 끝나면 알림 · 답변 내용은 표시하지 않음", s.notifyDone) { on ->
+        Toggle(tr("답변 완료 알림", "Notify when an answer is ready"), tr(
+            "다른 앱을 쓰는 동안 답변이 끝나면 알림 · 답변 내용은 표시하지 않음",
+            "Notifies you when an answer finishes while you use another app · the answer itself is not shown",
+        ), s.notifyDone) { on ->
             if (on) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else vm.updateSettings { it.copy(notifyDone = false) }
         }
     }
@@ -53,20 +79,23 @@ private fun NotificationsSection(vm: ChatViewModel) {
 @Composable
 private fun PdfSection(vm: ChatViewModel) {
     val s = vm.settings
-    Section("PDF 처리") {
+    Section(tr("PDF 처리", "PDF handling")) {
         Choices {
             PdfEngine.entries.forEach { item ->
                 Choice(s.pdfEngine == item.name, { vm.updateSettings { it.copy(pdfEngine = item.name) } }, item.label)
             }
         }
-        Hint("자동: PDF를 직접 읽지 못하는 모델은 유료 OCR 사용 (1,000쪽당 $2). 스캔한 PDF는 무료 텍스트 추출로 읽을 수 없습니다.")
+        Hint(tr(
+            "자동: PDF를 직접 읽지 못하는 모델은 유료 OCR 사용 (1,000쪽당 $2). 스캔한 PDF는 무료 텍스트 추출로 읽을 수 없습니다.",
+            "Auto: models that cannot read PDFs directly use paid OCR ($2 per 1,000 pages). Free text extraction cannot read scanned PDFs.",
+        ))
     }
 }
 
 @Composable
 private fun SystemPromptSection(vm: ChatViewModel) {
     val s = vm.settings
-    Section("시스템 프롬프트") {
+    Section(tr("시스템 프롬프트", "System prompt")) {
         val mode = PresetMode.of(s.mode)
         Choices {
             PresetMode.entries.forEach { item ->
@@ -77,14 +106,14 @@ private fun SystemPromptSection(vm: ChatViewModel) {
             value = s.promptOverrides[mode.name] ?: mode.prompt,
             onValueChange = { v -> vm.updateSettings { it.copy(promptOverrides = it.promptOverrides + (mode.name to v)) } },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("${mode.label} 기본 프롬프트") },
-            supportingText = { Text("비워 두면 내장 프롬프트 사용") },
+            label = { Text(tr("${mode.label} 기본 프롬프트", "${mode.label} default prompt")) },
+            supportingText = { Text(tr("비워 두면 내장 프롬프트 사용", "Leave empty to use the built-in prompt")) },
             minLines = 5,
             maxLines = 14,
         )
         if (mode.name in s.promptOverrides) {
             SoftButton({ vm.updateSettings { it.copy(promptOverrides = it.promptOverrides - mode.name) } }) {
-                Text("내장 프롬프트로 복원")
+                Text(tr("내장 프롬프트로 복원", "Restore built-in prompt"))
             }
         }
     }

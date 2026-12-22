@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 import com.nodus.app.data.Citation
 import com.nodus.app.data.ModelInfo
 import com.nodus.app.logic.NoRetentionModels
+import com.nodus.app.tr
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +44,7 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
 
     private fun read(response: Response, emit: (StreamEvent) -> Boolean) {
         if (!response.isSuccessful) throw apiError(response.code, response.body?.string().orEmpty())
-        val source = response.body?.source() ?: throw IOException("응답 본문이 비어 있습니다.")
+        val source = response.body?.source() ?: throw IOException(tr("응답 본문이 비어 있습니다.", "The response body is empty."))
         var finished = false
         var metaSent = false
         // 상태 코드가 200이어도 SSE가 아니라 오류 JSON이 올 수 있어, 첫 데이터가 오기 전의 글을 모아 둔다.
@@ -80,7 +81,7 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
                 emit(StreamEvent.Cite(Citation(cite.str("title") ?: url, url)))
             }
             if (choice != null && (choice.has("error") || choice.str("finish_reason") == "error")) {
-                throw errorIn(choice) ?: ApiException(0, "모델 제공사에서 오류가 발생했습니다.")
+                throw errorIn(choice) ?: ApiException(0, tr("모델 제공사에서 오류가 발생했습니다.", "The model provider reported an error."))
             }
             choice?.str("finish_reason")?.let {
                 // 모델이 검색을 요청했다는 뜻일 뿐이고 답변은 그 뒤에 온다.
@@ -98,9 +99,12 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
             }
         }
         if (finished) return
-        if (streamed || other.isBlank()) throw IOException("응답이 끝나기 전에 연결이 끊겼습니다.")
+        if (streamed || other.isBlank()) throw IOException(tr("응답이 끝나기 전에 연결이 끊겼습니다.", "The connection was lost before the response finished."))
         throw runCatching { JsonParser.parseString(other.toString()).asJsonObject }.getOrNull()?.let(::errorIn)
-            ?: IOException("서버가 답변이 아닌 다른 형식의 응답을 보냈습니다. 네트워크의 로그인 페이지나 프록시를 확인하세요.")
+            ?: IOException(tr(
+                "서버가 답변이 아닌 다른 형식의 응답을 보냈습니다. 네트워크의 로그인 페이지나 프록시를 확인하세요.",
+                "The server sent something other than an answer. Check for a network login page or a proxy.",
+            ))
     }
 
     /** 키가 유효하지 않으면 ApiException(401)을 던진다. */
@@ -109,13 +113,16 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
     /** OpenRouter의 모든 모델. 로그인 없이 조회할 수 있다. */
     suspend fun models(): List<ModelInfo> = withContext(Dispatchers.IO) {
         val url = base.newBuilder().addPathSegment("models").addQueryParameter("output_modalities", "all").build()
-        parseModels(getPublic(url)).ifEmpty { throw IOException("모델 목록 응답 형식이 다릅니다.") }
+        parseModels(getPublic(url)).ifEmpty { throw IOException(tr("모델 목록 응답 형식이 다릅니다.", "Unexpected format in the model list response.")) }
     }
 
     /** 대화를 보관하지 않는 제공사가 있는 모델. 로그인 없이 조회할 수 있다. */
     suspend fun noRetentionModels(): NoRetentionModels = withContext(Dispatchers.IO) {
         val url = base.newBuilder().addPathSegments("endpoints/zdr").build()
-        parseNoRetention(getPublic(url)).ifEmpty { throw IOException("보관 정책 응답 형식이 다릅니다.") }
+        parseNoRetention(getPublic(url)).ifEmpty { throw IOException(tr(
+            "보관 정책 응답 형식이 다릅니다.",
+            "Unexpected format in the retention policy response.",
+        )) }
     }
 
     private fun getPublic(url: HttpUrl): String = http.newCall(Request.Builder().url(url).build()).execute().use { response ->
@@ -131,7 +138,7 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
     suspend fun balance(apiKey: String): Balance = withContext(Dispatchers.IO) {
         try {
             val data = getData(apiKey, "credits")
-            val total = data.dbl("total_credits") ?: throw IOException("잔액 응답 형식이 다릅니다.")
+            val total = data.dbl("total_credits") ?: throw IOException(tr("잔액 응답 형식이 다릅니다.", "Unexpected format in the balance response."))
             Balance(total - (data.dbl("total_usage") ?: 0.0), isKeyLimit = false)
         } catch (e: ApiException) {
             if (e.code != 401 && e.code != 403) throw e
@@ -159,7 +166,7 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw apiError(response.code, text)
             runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()?.obj("data")
-                ?: throw IOException("응답 형식이 다릅니다.")
+                ?: throw IOException(tr("응답 형식이 다릅니다.", "Unexpected response format."))
         }
 
     private fun request(apiKey: String, path: String, id: String? = null): Request.Builder {

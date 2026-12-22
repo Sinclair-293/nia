@@ -48,6 +48,8 @@ import com.nodus.app.logic.policy
 import com.nodus.app.logic.priceLabel
 import com.nodus.app.logic.searchModels
 import com.nodus.app.net.Provider
+import com.nodus.app.plural
+import com.nodus.app.tr
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -93,17 +95,20 @@ fun ModelDropdown(
             onDismiss()
         }
         Row(Modifier.width(width).padding(start = 12.dp, end = 6.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            CompactTextField(query, { query = it }, "모델 검색 (${results.size}/${vm.catalog.size})", Modifier.weight(1f), singleLine = true, color = Palette.Button)
+            CompactTextField(query, { query = it }, tr(
+                "모델 검색 (${results.size}/${vm.catalog.size})",
+                "Search models (${results.size}/${vm.catalog.size})",
+            ), Modifier.weight(1f), singleLine = true, color = Palette.Button)
             IconButton({ vm.refreshModels(manual = true) }, Modifier.size(44.dp), enabled = !vm.loadingModels) {
-                Icon(Icons.Rounded.Refresh, "목록 새로고침", Modifier.size(18.dp))
+                Icon(Icons.Rounded.Refresh, tr("목록 새로고침", "Refresh list"), Modifier.size(18.dp))
             }
         }
         Row(Modifier.width(width).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Meta(modelsStatus(vm), Modifier.weight(1f))
-            TextAction(if (vm.newestFirst) "기본순 정렬" else "최신순 정렬") { vm.newestFirst = !vm.newestFirst }
+            TextAction(if (vm.newestFirst) tr("기본순 정렬", "Default order") else tr("최신순 정렬", "Newest first")) { vm.newestFirst = !vm.newestFirst }
         }
         vm.modelsError?.let {
-            ErrorText("목록 갱신 실패: $it", Modifier.width(width).padding(horizontal = 16.dp, vertical = 8.dp))
+            ErrorText(tr("목록 갱신 실패: $it", "Could not update the list: $it"), Modifier.width(width).padding(horizontal = 16.dp, vertical = 8.dp))
         }
         // DropdownMenu는 자식의 고유 크기를 재는데 LazyColumn은 이를 지원하지 않아 크기를 고정한다.
         Box(Modifier.size(width, if (phone) 320.dp else 480.dp)) {
@@ -112,7 +117,7 @@ fun ModelDropdown(
                 if ('/' in typed && vm.modelInfo(typed)?.let { it.media || vm.usable(it) } != true) {
                     item {
                         Text(
-                            "'$typed' 직접 사용",
+                            tr("'$typed' 직접 사용", "Use '$typed' as is"),
                             Modifier.fillMaxWidth().clickable { pick(typed) }.padding(horizontal = 16.dp, vertical = 12.dp),
                             color = Palette.Highlight,
                             fontSize = 13.sp,
@@ -120,12 +125,15 @@ fun ModelDropdown(
                     }
                 }
                 if (query.isBlank() && recent.isNotEmpty()) {
-                    item { GroupLabel("최근 사용") }
+                    item { GroupLabel(tr("최근 사용", "Recent")) }
                     items(recent, key = { "recent:${it.id}" }) { ModelRow(vm, it, it.id == selected) { pick(it.id) } }
-                    item { GroupLabel("전체") }
+                    item { GroupLabel(tr("전체", "All")) }
                 }
                 if (results.isEmpty() && vm.catalog.isNotEmpty()) {
-                    item { Hint("검색 결과 없음 · 그림·음성·영상을 만드는 모델은 표시하지 않습니다.", Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
+                    item { Hint(tr(
+                        "검색 결과 없음 · 그림·음성·영상을 만드는 모델은 표시하지 않습니다.",
+                        "No results · models that create images, audio, or video are not shown.",
+                    ), Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
                 }
                 items(results, key = { it.id }) { ModelRow(vm, it, it.id == selected, showDate = vm.newestFirst) { pick(it.id) } }
             }
@@ -145,7 +153,7 @@ private fun ModelRow(vm: ChatViewModel, model: ModelInfo, selected: Boolean, sho
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 ModelName(model.id, Modifier.weight(1f, fill = false), enabled = usable)
                 if (!usable) {
-                    Icon(Icons.Rounded.Lock, "사용 불가", Modifier.padding(start = 6.dp).size(13.dp), tint = Palette.Faint)
+                    Icon(Icons.Rounded.Lock, tr("사용 불가", "Not available"), Modifier.padding(start = 6.dp).size(13.dp), tint = Palette.Faint)
                 }
             }
             if (usable && model.contextLength > 0) {
@@ -154,18 +162,21 @@ private fun ModelRow(vm: ChatViewModel, model: ModelInfo, selected: Boolean, sho
         }
         val date = if (showDate && model.created > 0) registeredOn(model) else null
         val detail = when {
-            !model.chat -> listOf("채팅 불가 (${model.usage} 전용)")
-            !usable -> listOf("승인된 조직의 자체 키 필요" + if (Provider.of(model.id, true) != null) " · 설정에서 등록" else "")
+            !model.chat -> listOf(tr("채팅 불가 (${model.usage} 전용)", "Not for chat (${model.usage} only)"))
+            !usable -> listOf(tr(
+                "승인된 조직의 자체 키 필요",
+                "Requires an approved organization's own key",
+            ) + if (Provider.of(model.id, true) != null) tr(" · 설정에서 등록", " · register it in Settings") else "")
             else -> listOfNotNull(
                 priceLabel(model),
-                vm.directProvider(model.id)?.let { "${it.label} 키" },
-                "악용 방지용 보관 있음".takeIf { model.safetyRetention && vm.settings.policy == DataPolicy.NO_RETENTION },
-                "변동 요금".takeIf { model.priceRules.isNotEmpty() },
+                vm.directProvider(model.id)?.let { tr("${it.label} 키", "${it.label} key") },
+                tr("악용 방지용 보관 있음", "Retained for abuse prevention").takeIf { model.safetyRetention && vm.settings.policy == DataPolicy.NO_RETENTION },
+                tr("변동 요금", "Variable pricing").takeIf { model.priceRules.isNotEmpty() },
             )
         }
         Meta((listOfNotNull(date) + detail).joinToString(" · "), maxLines = 2, strong = selected)
-        if (usable && vm.againstPolicy(model.id)) ErrorText("대화를 보관하지 않는 제공사 없음")
-        if (usable && model.expires.isNotEmpty()) ErrorText("${model.expires} 종료 예정")
+        if (usable && vm.againstPolicy(model.id)) ErrorText(tr("대화를 보관하지 않는 제공사 없음", "No provider without chat retention"))
+        if (usable && model.expires.isNotEmpty()) ErrorText(tr("${model.expires} 종료 예정", "Ends ${model.expires}"))
     }
 }
 
@@ -174,9 +185,12 @@ private fun GroupLabel(text: String) =
     Text(text, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Palette.Highlight)
 
 fun modelsStatus(vm: ChatViewModel): String = when {
-    vm.loadingModels -> "불러오는 중"
-    vm.modelsUpdatedAt == 0L -> "모델 ${vm.catalog.size}개"
-    else -> "${vm.catalog.size}개 · " + SimpleDateFormat("M/d HH:mm", Locale.KOREA).format(Date(vm.modelsUpdatedAt)) + " 갱신"
+    vm.loadingModels -> tr("불러오는 중", "Loading")
+    vm.modelsUpdatedAt == 0L -> tr("모델 ${vm.catalog.size}개", plural(vm.catalog.size, "model"))
+    else -> tr(
+        "${vm.catalog.size}개 · ",
+        "${vm.catalog.size} · updated ",
+    ) + SimpleDateFormat("M/d HH:mm", Locale.KOREA).format(Date(vm.modelsUpdatedAt)) + tr(" 갱신", "")
 }
 
 private fun registeredOn(model: ModelInfo) = SimpleDateFormat("yy-MM-dd", Locale.KOREA).format(Date(model.created * 1000))

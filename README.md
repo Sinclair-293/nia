@@ -42,11 +42,11 @@ keyPassword=...
 | `state/Conversations.kt`, `state/ComposerState.kt` | 대화 목록과 저장, 입력창과 첨부 |
 | `state/SendCheck.kt`, `state/AnswerGenerator.kt`, `state/AnswerBuilder.kt` | 보내기 전 검사, 답변 받기와 재시도, 받은 조각을 메시지로 만들기 |
 | `state/Spending.kt`, `state/TokenMeter.kt`, `state/ModelCatalog.kt` | 사용액·잔액·한도, 토큰 추정, 모델 목록과 연결 경로 |
-| `state/` 나머지 | 설정, 키 확인, 프롬프트 압축, `/nc` 실행, 백업, GitHub, Artifacts, 위장 화면, 소리 내어 읽기 |
+| `state/` 나머지 | 설정, 키 확인, 프롬프트 압축, `/nc` 실행, 백업, GitHub, Artifacts, 위장 화면 |
 | `net/OpenRouterClient.kt`, `net/DirectClient.kt` | OpenRouter 연결, 승인 모델용 키로 Anthropic·OpenAI에 직접 연결 |
 | `net/ChatRequest.kt`, `net/EventStream.kt`, `net/ModelList.kt`, `net/ApiErrors.kt` | 요청 본문, SSE 해석, 모델 목록 해석, 오류 해석 |
 | `net/GitHubClient.kt`, `net/TcpClient.kt` | 저장소 읽기와 커밋, 원시 TCP 통신 |
-| `data/` | 저장하는 자료형, 설정·대화·목록·첨부·초안 파일, 백업, 오프라인 OCR, 음성 읽기 |
+| `data/` | 저장하는 자료형, 설정·대화·목록·첨부·초안 파일, 백업, 오프라인 OCR |
 | `logic/` | 시스템 프롬프트, 거절 감지, 비용 계산, 토크나이저, 명령 해석, 코드 블록과 수식 해석 |
 | `ui/ChatScreen.kt`, `ui/Messages.kt`, `ui/Composer.kt` | 채팅 화면, 메시지, 입력창 |
 | `ui/SettingsScreen.kt`, `ui/Settings*.kt`, `ui/MemoryScreen.kt` | 설정의 순서, 설정 항목들, 메모리·맞춤 설정 |
@@ -73,10 +73,10 @@ keyPassword=...
 - **이어서 생성**: 길이 제한, 중단, 연결 끊김으로 잘린 답변을 같은 모델로 이어 씁니다.
 - **이미지 첨부**: 긴 변 1568px 이하의 JPEG로 바꿔 전송하며 비전 토큰이 과금됩니다. 토큰 수는 `가로 x 세로 / 750`으로 어림한 값이고 모델마다 다릅니다. 글자만 필요하면 이미지를 전송하지 않는 OCR 스캔을 쓰세요.
 - **임시 대화**는 다른 대화로 옮기거나 앱이 종료되면 사라집니다. 대화, 쓰던 글, 고친 코드는 파일에 저장하지 않습니다. 첨부 파일은 전송하려면 기기에 복사해 두어야 해서, 대화를 벗어날 때(앱이 종료됐다면 다음에 열 때) 지웁니다. 임시 대화에서 미리보기나 콘솔을 썼다면 그 코드가 저장한 데이터도 이때 지웁니다. WebView에는 하나만 확실히 지우는 방법이 없어 다른 대화의 미리보기가 저장한 데이터도 함께 지워집니다. OpenRouter와 모델 제공사의 보관 정책은 그대로 적용됩니다.
-- **음성 입력과 읽기**는 기기에 설치된 음성 인식 앱과 TTS 엔진을 씁니다. 음성이 기기 밖에서 처리되는지는 그 앱의 설정에 달려 있습니다.
 - **수식**은 간단한 LaTeX만 유니코드 글자로 바꿔 보여 줍니다. 행렬이나 여러 단 분수는 조판하지 않습니다.
 - **공유 받기**: 다른 앱의 공유 메뉴에서 Nodus를 고르면 글, 이미지, PDF가 입력창에 들어갑니다. 자동으로 전송하지는 않습니다.
 - **코드 강조**: 언어별 규칙은 `ui/Highlight.kt`, 언어 이름과 확장자는 `logic/Languages.kt`에 있습니다. 어셈블리는 명령어를 자리로 알아보므로 x86, ARM, MIPS, RISC-V 등을 가리지 않습니다. 목록에 없는 언어에는 C 계열의 공통 규칙을 씁니다.
+- **언어**: 설정 맨 위에서 시스템 설정, 한국어, English 중에 고릅니다. 시스템 설정은 기기가 한국어면 한국어, 그 외에는 영어입니다. 화면, 오류 문구, 내장 페르소나 프롬프트가 함께 바뀌고, 이미 만든 대화와 직접 고친 프롬프트는 그대로입니다. 파일 선택기 같은 시스템 화면은 기기 언어를 따릅니다. 글은 `tr("한국어", "English")`로 두 언어를 나란히 적습니다(`Language.kt`).
 - **보이지 않는 문자**: 코드에 글자 방향을 뒤집는 문자나 폭이 없는 문자가 섞여 있으면 경고하고, 코드 보기에서는 `‹U+202E›`처럼, 편집기에서는 `�`로 보여 줍니다(Trojan Source, CVE-2021-42574). 복사, 저장, 푸시하는 코드는 바꾸지 않습니다. 모양이 비슷한 다른 문자(키릴 문자 а 등)는 찾지 않습니다. 목록은 `logic/HiddenText.kt`에 있습니다.
 - **링크**: 답변의 링크 글이 다른 사이트의 주소처럼 보이면 실제로 열리는 사이트를 괄호로 덧붙입니다.
 - **색**: 강조색은 마스 그린(Marrs Green, `#008C8C`)이고, 코드 강조는 IBM Carbon Gray 100의 `syntax` 토큰(`@carbon/themes` 11.88.0)입니다.

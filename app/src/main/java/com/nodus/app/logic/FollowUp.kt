@@ -2,12 +2,19 @@ package com.nodus.app.logic
 
 import com.nodus.app.data.AppSettings
 import com.nodus.app.data.ChatSession
+import com.nodus.app.tr
 
 /** 다른 모델에 이전 답변의 검토를 맡기거나, 끊긴 답변을 이어 쓰게 하는 지시. 대화에는 남기지 않고 요청에만 넣는다. */
 object FollowUp {
-    const val ESCALATE =
-        "위 답변은 다른 모델이 썼고 부족하거나 틀렸을 수 있다. 근거와 계산을 처음부터 직접 검증한 뒤, 내 원래 질문에 대한 완결된 답변을 새로 써라. " +
-            "이전 답변에 틀린 점이 있으면 맨 앞에 무엇이 왜 틀렸는지 짧게 밝히고, 맞는 내용은 그대로 살려라."
+    val ESCALATE: String get() =
+        tr(
+            "위 답변은 다른 모델이 썼고 부족하거나 틀렸을 수 있다. 근거와 계산을 처음부터 직접 검증한 뒤, 내 원래 질문에 대한 완결된 답변을 새로 써라. ",
+            "The answer above was written by another model and may be incomplete or wrong. Verify its reasoning and calculations yourself from the beginning, then write a new, complete answer to my original question. ",
+        ) +
+            tr(
+                "이전 답변에 틀린 점이 있으면 맨 앞에 무엇이 왜 틀렸는지 짧게 밝히고, 맞는 내용은 그대로 살려라.",
+                "If the previous answer has mistakes, briefly state first what was wrong and why, and keep what was correct.",
+            )
 
     /**
      * 검토에만 쓰는 설정. 자동으로 두면 상위 모델도 중간 강도로만 추론할 수 있어 '높음' 이상으로 올린다.
@@ -18,9 +25,15 @@ object FollowUp {
         maxTokens = settings.maxTokens.coerceIn(0, Int.MAX_VALUE / 2) * 2,
     )
 
-    const val CONTINUE =
-        "답변이 중간에 끊겼다. 끊긴 바로 다음 글자부터 이어서 써라. 이미 쓴 내용을 반복하거나 안내 문구를 붙이지 말고, " +
-            "코드 블록 안에서 끊겼으면 여는 펜스를 다시 쓰지 말고 코드를 이어라."
+    val CONTINUE: String get() =
+        tr(
+            "답변이 중간에 끊겼다. 끊긴 바로 다음 글자부터 이어서 써라. 이미 쓴 내용을 반복하거나 안내 문구를 붙이지 말고, ",
+            "Your answer was cut off. Continue from the very next character. Do not repeat what you already wrote or add any remarks, ",
+        ) +
+            tr(
+                "코드 블록 안에서 끊겼으면 여는 펜스를 다시 쓰지 말고 코드를 이어라.",
+                "and if it was cut off inside a code block, continue the code without writing the opening fence again.",
+            )
 
     private val reopened = Regex("""^\s*```[A-Za-z][\w+#-]*[ \t]*\n""")
 
@@ -59,13 +72,3 @@ fun searchSnippet(session: ChatSession, query: String): String? {
     val at = text.indexOf(word, ignoreCase = true)
     return text.substring((at - 12).coerceAtLeast(0), (at + word.length + 40).coerceAtMost(text.length)).replace('\n', ' ').trim()
 }
-
-private val markdownMarks = Regex("""[*_`#>|]+|^[ \t]*[-+]\s|\[([^\[\]]+)]\((?:[^()\n]+|\([^()\n]*\)){1,64}+\)""", RegexOption.MULTILINE)
-
-/** 소리 내어 읽을 글. 코드는 읽어도 알아듣기 어려워 뺀다. */
-fun speakable(markdown: String): String = parseSegments(markdown).joinToString("\n") {
-    when (it) {
-        is Segment.Text -> markdownMarks.replace(renderMath(it.text)) { mark -> mark.groupValues[1].ifEmpty { " " } }
-        is Segment.Code -> "코드는 생략합니다."
-    }
-}.trim()

@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nodus.app.Language
+import com.nodus.app.tr
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -64,7 +66,7 @@ fun StealthScreen(showHint: Boolean, onExit: () -> Unit, onBack: () -> Unit) {
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {},
-                onLongClickLabel = "채팅으로 돌아가기",
+                onLongClickLabel = tr("채팅으로 돌아가기", "Back to chat"),
                 onLongClick = onExit,
             )
             .safeDrawingPadding(),
@@ -80,7 +82,7 @@ fun StealthScreen(showHint: Boolean, onExit: () -> Unit, onBack: () -> Unit) {
         }
         if (hint) {
             Text(
-                "화면을 길게 누르면 돌아갑니다.",
+                tr("화면을 길게 누르면 돌아갑니다.", "Press and hold the screen to go back."),
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp),
                 color = Palette.Faint,
                 fontSize = 13.sp,
@@ -92,6 +94,8 @@ fun StealthScreen(showHint: Boolean, onExit: () -> Unit, onBack: () -> Unit) {
 internal class ClockText(val date: String, val time: String)
 
 internal fun clockText(now: LocalDateTime, is24Hour: Boolean): ClockText {
-    fun format(pattern: String) = now.format(DateTimeFormatter.ofPattern(pattern, Locale.KOREAN))
-    return if (is24Hour) ClockText(format("M월 d일 EEEE"), format("HH:mm")) else ClockText(format("M월 d일 EEEE a"), format("h:mm"))
+    val locale = if (Language.english) Locale.ENGLISH else Locale.KOREAN
+    fun format(pattern: String) = now.format(DateTimeFormatter.ofPattern(pattern, locale))
+    return if (is24Hour) ClockText(format(tr("M월 d일 EEEE", "EEEE, MMMM d")), format("HH:mm"))
+    else ClockText(format(tr("M월 d일 EEEE a", "EEEE, MMMM d, a")), format("h:mm"))
 }

@@ -5,6 +5,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.nodus.app.data.AppSettings
 import com.nodus.app.data.Role
+import com.nodus.app.tr
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -179,13 +180,16 @@ class DirectClient(
         http.newCall(request(provider, apiKey, path).get().build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw apiError(response.code, text)
-            val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull() ?: throw IOException("응답 형식이 다릅니다.")
+            val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull() ?: throw IOException(tr(
+                "응답 형식이 다릅니다.",
+                "Unexpected response format.",
+            ))
             root.items("data").filter { it.isJsonObject }.mapNotNull { it.asJsonObject.str("id") }
         }
     }
 
     private fun request(provider: Provider, apiKey: String, path: String): Request.Builder {
-        val url = bases.getValue(provider).resolve(path) ?: throw IOException("주소가 올바르지 않습니다.")
+        val url = bases.getValue(provider).resolve(path) ?: throw IOException(tr("주소가 올바르지 않습니다.", "The address is not valid."))
         val builder = Request.Builder().url(url)
         if (provider == Provider.OPENAI) return builder.bearer(apiKey)
         checkToken(apiKey)
@@ -194,7 +198,7 @@ class DirectClient(
 
     private fun read(provider: Provider, slug: String, response: Response, emit: (StreamEvent) -> Boolean) {
         if (!response.isSuccessful) throw apiError(response.code, response.body?.string().orEmpty())
-        val source = response.body?.source() ?: throw IOException("응답 본문이 비어 있습니다.")
+        val source = response.body?.source() ?: throw IOException(tr("응답 본문이 비어 있습니다.", "The response body is empty."))
         val reader = if (provider == Provider.ANTHROPIC) AnthropicReader(slug) else OpenAiReader(slug)
         var open = true
         while (true) {
@@ -205,7 +209,7 @@ class DirectClient(
             reader.read(event) { if (open) open = emit(it) }
             if (reader.done || !open) return
         }
-        throw IOException("응답이 끝나기 전에 연결이 끊겼습니다.")
+        throw IOException(tr("응답이 끝나기 전에 연결이 끊겼습니다.", "The connection was lost before the response finished."))
     }
 }
 
@@ -305,8 +309,11 @@ private class OpenAiReader(slug: String) : EventReader(slug) {
                 emit(StreamEvent.Finish(if (refused) "refusal" else if (reason == "max_output_tokens") "length" else reason ?: "stop"))
                 done = true
             }
-            "response.failed" -> throw event.obj("response")?.let(::errorIn) ?: ApiException(0, "모델 제공사에서 오류가 발생했습니다.")
-            "error" -> throw ApiException(0, event.str("message") ?: "알 수 없는 오류")
+            "response.failed" -> throw event.obj("response")?.let(::errorIn) ?: ApiException(0, tr(
+                "모델 제공사에서 오류가 발생했습니다.",
+                "The model provider reported an error.",
+            ))
+            "error" -> throw ApiException(0, event.str("message") ?: tr("알 수 없는 오류", "Unknown error"))
         }
     }
 }

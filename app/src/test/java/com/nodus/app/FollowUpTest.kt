@@ -7,7 +7,6 @@ import com.nodus.app.data.Backup
 import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.ChatSession
 import com.nodus.app.data.Role
-import com.nodus.app.data.splitSpeech
 import com.nodus.app.logic.FollowUp
 import com.nodus.app.logic.Notice
 import com.nodus.app.logic.parseNotices
@@ -15,7 +14,6 @@ import com.nodus.app.logic.renderMath
 import com.nodus.app.logic.sameModel
 import com.nodus.app.logic.searchSessions
 import com.nodus.app.logic.searchSnippet
-import com.nodus.app.logic.speakable
 import com.nodus.app.net.ChatRequest
 import com.nodus.app.net.parseModels
 import com.nodus.app.ui.highlight
@@ -105,17 +103,6 @@ class FollowUpTest {
             assertEquals(same, renderMath(same))
         }
         renderMath("\$" + "{".repeat(5000) + "^\$") // 짝이 안 맞아도 끝나야 한다.
-    }
-
-    @Test
-    fun speechSkipsMarksAndCode() {
-        val text = speakable("## 제목\n**굵게** [링크](https://a.b)\n```c\nint a;\n```\n끝")
-        assertFalse(text.any { it in "#*[`" } || "int a" in text || "https" in text)
-        assertTrue("링크" in text && "끝" in text && "코드는 생략" in text)
-        val parts = splitSpeech("가나다. 라마바. 사아자", 7)
-        assertEquals("가나다. 라마바. 사아자", parts.joinToString(""))
-        assertTrue(parts.all { it.length <= 7 })
-        assertEquals(3, splitSpeech("a".repeat(25), 10).size)
     }
 
     @Test
