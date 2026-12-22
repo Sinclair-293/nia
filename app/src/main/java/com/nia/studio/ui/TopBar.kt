@@ -57,6 +57,7 @@ import com.nia.studio.Screen
 import com.nia.studio.data.ModelInfo
 import com.nia.studio.data.PresetMode
 import com.nia.studio.logic.contextLabel
+import com.nia.studio.logic.expiryLabel
 import com.nia.studio.logic.find
 import com.nia.studio.logic.formatUsd
 import com.nia.studio.logic.priceLabel
@@ -251,7 +252,7 @@ private fun ModelRow(model: ModelInfo, selected: Boolean, onClick: () -> Unit) {
             when {
                 !model.chat -> "채팅 불가 (${model.usage} 전용)"
                 model.restricted -> "승인된 조직의 자체 키 필요"
-                else -> priceLabel(model) + context
+                else -> expiryLabel(model) + priceLabel(model) + context
             },
             fontSize = 11.sp,
             lineHeight = 14.sp,

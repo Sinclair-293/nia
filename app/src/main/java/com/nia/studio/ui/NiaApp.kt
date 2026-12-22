@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -71,10 +70,11 @@ fun rememberCopy(): (String) -> Unit {
     return remember(context) {
         { text ->
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("api_connection", text))
-            // Android 13부터는 시스템이 복사 알림을 직접 띄운다.
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                Toast.makeText(context, "복사했습니다", Toast.LENGTH_SHORT).show()
+            // 복사 완료 알림은 시스템이 직접 띄운다. 약 50만 자가 넘으면 프로세스 간 전송 한도(1MB)에 걸려 예외가 난다.
+            try {
+                clipboard.setPrimaryClip(ClipData.newPlainText("api_connection", text))
+            } catch (_: RuntimeException) {
+                Toast.makeText(context, "너무 길어 복사할 수 없습니다. 파일로 저장하세요.", Toast.LENGTH_SHORT).show()
             }
         }
     }

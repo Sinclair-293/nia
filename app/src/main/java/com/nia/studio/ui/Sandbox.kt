@@ -4,12 +4,16 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.util.Log
+import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebViewRenderProcess
+import android.webkit.WebViewRenderProcessClient
 
 /**
  * AI가 만들었거나 사용자가 고친 신뢰할 수 없는 코드를 실행하므로 앱 데이터에 닿을 통로를 두지 않는다:
@@ -56,5 +60,26 @@ fun createSandbox(
             return true // false를 돌려주면 앱 프로세스까지 종료된다.
         }
     }
+    // 모든 WebView가 렌더러 하나를 함께 쓰므로 무한 루프에 빠진 문서를 두면 다음 미리보기와 콘솔까지 멈춘다.
+    webViewRenderProcessClient = object : WebViewRenderProcessClient() {
+        private var strikes = 0
+
+        // 응답이 없는 동안 5초 이상의 간격으로 거듭 호출된다.
+        override fun onRenderProcessUnresponsive(view: WebView, renderer: WebViewRenderProcess?) {
+            if (++strikes >= 3) renderer?.terminate()
+        }
+
+        override fun onRenderProcessResponsive(view: WebView, renderer: WebViewRenderProcess?) {
+            strikes = 0
+        }
+    }
     loadDataWithBaseURL("https://artifact.invalid/", document, "text/html", "utf-8", null)
+}
+
+/** 시스템 WebView가 업데이트 중이거나 꺼져 있으면 생성자가 예외를 던진다. 그때는 빈 화면을 두고 onFail을 부른다. */
+fun sandboxOrBlank(context: Context, onFail: () -> Unit, create: () -> WebView): View = try {
+    create()
+} catch (e: RuntimeException) {
+    Log.e("Sandbox", "WebView를 만들 수 없음", e)
+    View(context).apply { post(onFail) }
 }

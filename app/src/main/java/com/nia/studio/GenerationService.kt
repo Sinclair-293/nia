@@ -1,0 +1,55 @@
+package com.nia.studio
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.util.Log
+
+/**
+ * 답변을 받는 동안만 켜 두는 포그라운드 서비스. 이것이 없으면 다른 앱으로 옮겼을 때 시스템이 프로세스를 얼려
+ * 연결이 끊기고, 이미 과금된 답변을 잃을 수 있다. 하는 일은 없고 프로세스의 우선순위만 올린다.
+ */
+class GenerationService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        try {
+            getSystemService(NotificationManager::class.java)
+                .createNotificationChannel(NotificationChannel(CHANNEL, "답변 생성", NotificationManager.IMPORTANCE_LOW))
+            val notification = Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle(getString(R.string.app_name))
+                .build()
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } catch (e: RuntimeException) {
+            // 시스템이 막아도 앱이 화면에 있는 동안은 서비스 없이 정상 동작한다.
+            Log.w("GenerationService", "포그라운드로 전환하지 못함", e)
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    /** Android 15부터 dataSync 서비스는 하루 6시간이 한도다. 멈추지 않으면 시스템이 앱을 종료한다. */
+    override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
+
+    override fun onTaskRemoved(rootIntent: Intent?) = stopSelf()
+
+    companion object {
+        private const val CHANNEL = "generation"
+
+        /** startForegroundService는 곧바로 멈추면 앱이 강제 종료되므로, 화면에 있을 때 쓸 수 있는 startService를 쓴다. */
+        fun setActive(context: Context, active: Boolean) {
+            val intent = Intent(context, GenerationService::class.java)
+            try {
+                if (active) context.startService(intent) else context.stopService(intent)
+            } catch (e: RuntimeException) {
+                Log.w("GenerationService", "서비스 상태를 바꾸지 못함", e)
+            }
+        }
+    }
+}

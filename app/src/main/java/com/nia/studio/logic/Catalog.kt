@@ -12,9 +12,9 @@ fun searchModels(models: List<ModelInfo>, query: String): List<ModelInfo> {
     }.sortedBy { if (!it.chat) 2 else if (it.restricted) 1 else 0 }
 }
 
-/** 룰렛이 고를 수 있는 모델: 지금 쓸 수 있는 채팅 모델 전부에서 현재 모델만 뺀다. */
+/** 룰렛이 고를 수 있는 모델: 지금 쓸 수 있는 채팅 모델 전부에서 현재 모델과 곧 종료될 모델을 뺀다. */
 fun rouletteCandidates(models: List<ModelInfo>, current: String): List<ModelInfo> =
-    models.filter { it.chat && !it.restricted && it.id != current }
+    models.filter { it.chat && !it.restricted && it.expires.isEmpty() && it.id != current }
 
 fun List<ModelInfo>.find(slug: String): ModelInfo? =
     slug.trim().removeSuffix(":online").let { id -> firstOrNull { it.id == id } }
@@ -29,6 +29,10 @@ fun priceLabel(model: ModelInfo): String {
         else -> "입력 ${perMillion(input)} / 출력 ${perMillion(output)} (100만 토큰)"
     }
 }
+
+/** 종료 예정일이 있으면 "26-12-31 종료 · " */
+fun expiryLabel(model: ModelInfo): String =
+    if (model.expires.isEmpty()) "" else "${model.expires.removePrefix("20")} 종료 · "
 
 private fun perMillion(price: Double): String {
     val value = price * 1_000_000
@@ -64,7 +68,10 @@ object SpendPlanner {
      */
     fun plan(requested: Int, models: List<ModelInfo?>, inputTokens: Int, available: Double?): Plan {
         val known = models.filterNotNull()
-        val modelMax = known.mapNotNull { it.maxOutput ?: it.contextLength.takeIf { size -> size > 0 } }.minOrNull()
+        // 입력과 답변의 합이 컨텍스트를 넘으면 요청이 거부된다. 입력만으로 넘칠 것 같으면 어림값이므로 서버의 판단에 맡긴다.
+        val room = known.mapNotNull { it.contextLength.takeIf { size -> size > 0 } }.minOrNull()
+            ?.let { it - (inputTokens * INPUT_MARGIN).toInt() }?.takeIf { it >= MIN_OUTPUT }
+        val modelMax = (known.mapNotNull { it.maxOutput } + listOfNotNull(room)).minOrNull()
         val wanted = listOfNotNull(requested.takeIf { it > 0 }, modelMax).minOrNull()
         val asIs = Plan.Send(if (requested > 0) wanted else null, limited = false)
         val price = known.mapNotNull { it.completionPrice }.maxOrNull() ?: return asIs

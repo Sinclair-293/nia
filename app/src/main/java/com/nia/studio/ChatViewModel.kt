@@ -7,6 +7,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nia.studio.data.AppSettings
@@ -17,6 +18,8 @@ import com.nia.studio.data.CatalogStore
 import com.nia.studio.data.ChatMessage
 import com.nia.studio.data.ChatSession
 import com.nia.studio.data.Citation
+import com.nia.studio.data.DraftStore
+import com.nia.studio.data.Drafts
 import com.nia.studio.data.MemoryItem
 import com.nia.studio.data.ModelInfo
 import com.nia.studio.data.Personalization
@@ -30,6 +33,7 @@ import com.nia.studio.logic.ErrorAnalysis
 import com.nia.studio.logic.PromptBuilder
 import com.nia.studio.logic.RefusalDetector
 import com.nia.studio.logic.RepoFile
+import com.nia.studio.logic.RepoLink
 import com.nia.studio.logic.Segment
 import com.nia.studio.logic.SpendPlanner
 import com.nia.studio.logic.artifactFileName
@@ -65,6 +69,9 @@ enum class AlertAction { NONE, SETTINGS, TOP_UP }
 data class Alert(val message: String, val action: AlertAction = AlertAction.NONE)
 
 private const val MAX_RECENT_MODELS = 5
+private const val MAX_DRAFTS = 30
+private const val MAX_INLINE_CODE = 20_000
+private const val MODELS_MAX_AGE_MS = 12 * 60 * 60 * 1000L
 private const val COMPRESS_TIMEOUT_MS = 30_000L
 private const val MAX_REQUEST_ATTACHMENT_BYTES = 20L * 1024 * 1024
 
@@ -76,6 +83,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SessionStore(app)
     private val catalogStore = CatalogStore(app)
     private val files = AttachmentStore(app)
+    private val draftStore = DraftStore(app)
+    private var draftsLoaded = false
+    private var modelsLoadedAt = 0L
     private val client = OpenRouterClient()
     private val startedAt = System.currentTimeMillis()
 
@@ -155,9 +165,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            val loaded = store.loadAll()
+            val loaded = store.loadAll().map(::markInterrupted)
             sessions = (sessions + loaded).distinctBy { it.id }.sortedByDescending { it.updatedAt }
             val used = sessions.flatMap { s -> s.messages.flatMap { m -> m.attachments.map { it.id } } }.toSet()
+            restoreDrafts(draftStore.load(), used)
             files.deleteOrphans(used + pending.map { it.id }, startedAt)
         }
         viewModelScope.launch {
@@ -165,6 +176,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (catalog.isEmpty()) catalog = cached
         }
         refreshModels()
+        viewModelScope.launch { snapshotFlow { busy }.collect { GenerationService.setActive(app, it) } }
         viewModelScope.launch {
             while (true) {
                 val rolled = Budget.rollover(usage, today())
@@ -173,6 +185,43 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    override fun onCleared() = GenerationService.setActive(getApplication(), false)
+
+    /** 충전하고 돌아왔을 때 잔액이 바로 바뀌게 하고, 오프라인이었거나 오래된 모델 목록을 다시 받는다. */
+    fun onResume() {
+        refreshBalance()
+        if (modelsError != null || System.currentTimeMillis() - modelsLoadedAt > MODELS_MAX_AGE_MS) refreshModels()
+    }
+
+    // ---- 작업 중이던 내용 ----
+
+    /** 화면을 벗어난 앱은 언제든 종료될 수 있으므로 그때마다 저장한다. */
+    fun saveDrafts() {
+        if (!draftsLoaded) return // 다 읽기 전에 저장하면 이전 내용을 지운다.
+        val kept = editedArtifacts.values + openedRepoFiles.values + listOfNotNull(artifact)
+        val artifacts = kept.distinct().filter { it.shouldKeep }.takeLast(MAX_DRAFTS).map { it.saved() }
+        draftStore.save(Drafts(input, pending, artifacts))
+    }
+
+    private fun restoreDrafts(saved: Drafts, sent: Set<String>) {
+        if (input.isEmpty()) input = saved.input
+        pending = saved.pending.filter { it.id !in sent && files.exists(it) } + pending
+        saved.artifacts.map(ArtifactState::restore).forEach { state ->
+            val link = state.link
+            if (state.fromRepo && link != null) openedRepoFiles.putIfAbsent(link.key, state)
+            else editedArtifacts.putIfAbsent(state.source, state)
+        }
+        draftsLoaded = true
+    }
+
+    /** 생성을 마친 답변에는 토큰 수나 비용, 오류 중 하나가 반드시 있다. */
+    private fun markInterrupted(session: ChatSession) = session.copy(
+        messages = session.messages.map {
+            val cut = it.role == Role.ASSISTANT && it.error == null && it.outputTokens == null && it.cost == null
+            if (cut) it.copy(error = "답변을 받는 도중 앱이 종료되어 중단되었습니다.") else it
+        },
+    )
 
     // ---- 설정 / 메모리 ----
 
@@ -259,6 +308,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (submit(content, pending)) {
             input = ""
             pending = emptyList()
+            saveDrafts()
         }
     }
 
@@ -302,6 +352,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (submit(result.text, pending, original, result.notice)) {
                 input = ""
                 pending = emptyList()
+                saveDrafts()
             }
         }
     }
@@ -362,6 +413,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Artifacts ----
 
     fun openArtifact(code: Segment.Code) {
+        closeArtifact() // 넓은 화면에서는 다른 코드를 편집하던 중에도 열 수 있다.
         artifact = editedArtifacts[code] ?: ArtifactState(code)
     }
 
@@ -369,9 +421,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val state = artifact ?: return
         val link = state.link
         if (state.fromRepo && link != null) {
-            if (state.modified) openedRepoFiles[link.key] = state else openedRepoFiles.remove(link.key)
+            if (state.shouldKeep) openedRepoFiles[link.key] = state else openedRepoFiles.remove(link.key)
         } else {
-            if (state.worthKeeping) editedArtifacts[state.source] = state else editedArtifacts.remove(state.source)
+            if (state.shouldKeep) editedArtifacts[state.source] = state else editedArtifacts.remove(state.source)
         }
         artifact = null
     }
@@ -400,15 +452,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         ArtifactState(Segment.Code(languageOf(file.link.path), file.text, closed = true), file.link)
 
     /** 파일 전체를 첨부한다. 같은 파일을 다시 고르면 최신 내용으로 바꾼다. */
-    fun askAboutRepoFile(file: RepoFile) {
+    fun askAboutRepoFile(file: RepoFile) = attachText(file.link.path, file.text, file.link) { github.closeSheet() }
+
+    private fun attachText(name: String, text: String, link: RepoLink?, onDone: () -> Unit) {
+        if (attaching) return
         attaching = true
         viewModelScope.launch {
             try {
-                val added = files.import(file)
-                val old = pending.filter { it.repoPath == file.link.path }
+                val added = files.import(name, text, link)
+                val old = pending.filter { link != null && it.repoPath == link.path }
                 files.delete(old)
                 pending = pending - old.toSet() + added
-                github.closeSheet()
+                onDone()
             } catch (e: IOException) {
                 alert = Alert(e.message ?: "파일을 첨부하지 못했습니다.")
             } finally {
@@ -431,9 +486,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         github.startPush(state, fallback, based)
     }
 
-    /** 쓰던 글은 지우지 않고 그 뒤에 코드 블록을 붙인다. */
+    /** 쓰던 글은 지우지 않고 그 뒤에 코드 블록을 붙인다. 긴 코드는 입력창이 느려지므로 파일로 첨부한다. */
     fun attachArtifactToChat() {
         val state = artifact ?: return
+        if (state.code.length > MAX_INLINE_CODE) {
+            val link = state.link
+            return attachText(link?.path ?: artifactFileName(state.language, LocalDateTime.now()), state.code, link, ::closeArtifact)
+        }
         val block = fencedAs(state.code, state.language)
         input = (if (input.isBlank()) block else input.trimEnd() + "\n\n" + block) + "\n"
         closeArtifact()
@@ -547,6 +606,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 val loaded = client.models()
                 catalog = loaded
                 modelsError = null
+                modelsLoadedAt = System.currentTimeMillis()
                 catalogStore.save(loaded)
             } catch (e: IOException) {
                 modelsError = describe(e)
@@ -683,7 +743,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 val now = System.currentTimeMillis()
-                if (now - lastFlush >= 60) {
+                // 답변이 길수록 화면을 다시 그리는 비용이 커지므로 간격을 늘린다.
+                if (now - lastFlush >= 60 + text.length / 200) {
                     lastFlush = now
                     flush()
                 }
@@ -844,6 +905,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun describe(e: IOException): String {
         if (e !is ApiException) return "네트워크 오류: ${e.message ?: e.javaClass.simpleName}"
+        val tooLong = e.code in setOf(400, 413) && Regex("context|too long|too large", RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())
+        if (tooLong) return "대화가 이 모델의 컨텍스트 한도를 넘었습니다. 새 대화를 시작하거나 컨텍스트가 더 큰 모델을 선택해 주세요. (${e.message})"
         val hint = when (e.code) {
             401 -> "API 키가 올바른지 확인해 주세요."
             402 -> "선불 크레딧이 부족합니다. 충전하거나 최대 응답 토큰을 줄이거나 더 저렴한 모델을 선택해 주세요."

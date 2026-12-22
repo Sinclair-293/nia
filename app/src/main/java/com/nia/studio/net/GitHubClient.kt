@@ -39,7 +39,7 @@ class GitHubClient(baseUrl: String = "https://api.github.com/") {
         val paths = root.items("tree").filter { it.isJsonObject }.map { it.asJsonObject }
             // 폴더, 서브모듈(commit), 심볼릭 링크(120000)는 편집 대상이 아니다.
             .filter { it.str("type") == "blob" && it.str("mode") != "120000" }.mapNotNull { it.str("path") }
-        return Tree(paths, root.get("truncated")?.asString == "true")
+        return Tree(paths, root.str("truncated") == "true")
     }
 
     suspend fun content(token: String, repo: String, branch: String, path: String): Content {
@@ -50,7 +50,7 @@ class GitHubClient(baseUrl: String = "https://api.github.com/") {
             // GitHub은 60자마다 줄바꿈을 넣어 보내므로 MIME 디코더를 쓴다.
             runCatching { Base64.getMimeDecoder().decode(text) }.getOrElse { throw IOException("파일 내용을 해석할 수 없습니다.") }
         }
-        return Content(sha, root.get("size")?.asLong ?: 0, bytes)
+        return Content(sha, root.dbl("size")?.toLong() ?: 0, bytes)
     }
 
     /** sha가 null이면 새 파일을 만든다. sha가 원격의 현재 값과 다르면 409로 실패한다. */
@@ -86,7 +86,7 @@ class GitHubClient(baseUrl: String = "https://api.github.com/") {
 
     private suspend fun call(token: String, request: Request.Builder): JsonObject = withContext(Dispatchers.IO) {
         request.header("Accept", "application/vnd.github+json")
-        if (token.isNotEmpty()) request.header("Authorization", "Bearer $token")
+        request.bearer(token)
         http.newCall(request.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
             val json = runCatching { JsonParser.parseString(text) }.getOrNull()

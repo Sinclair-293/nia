@@ -19,9 +19,13 @@ class MainActivity : ComponentActivity() {
         setContent { NiaTheme { NiaApp(vm) } }
     }
 
-    // 브라우저에서 크레딧을 충전하고 돌아왔을 때 잔액이 바로 바뀌게 한다.
     override fun onResume() {
         super.onResume()
-        vm.refreshBalance()
+        vm.onResume()
+    }
+
+    override fun onStop() {
+        vm.saveDrafts()
+        super.onStop()
     }
 }

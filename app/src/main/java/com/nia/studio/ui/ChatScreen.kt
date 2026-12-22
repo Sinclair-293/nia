@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
@@ -88,6 +91,10 @@ import com.nia.studio.logic.telemetry
 @Composable
 fun ChatScreen(vm: ChatViewModel, onMenu: () -> Unit) {
     Scaffold(
+        // S24+ 가로에서는 카메라 구멍과 내비게이션 바가 화면 옆쪽에 온다.
+        Modifier.background(Palette.Background).windowInsetsPadding(
+            WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Horizontal),
+        ),
         topBar = { TopBar(vm, onMenu) },
         bottomBar = { Composer(vm) },
         contentWindowInsets = WindowInsets(0),
@@ -254,8 +261,9 @@ fun SmallIcon(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick, Modifier.size(32.dp), enabled = enabled) {
-        Icon(icon, description, Modifier.size(16.dp), tint = if (enabled) tint else Palette.Disabled)
+    val layout = LocalLayout.current
+    IconButton(onClick, Modifier.size(layout.touch), enabled = enabled) {
+        Icon(icon, description, Modifier.size(layout.icon), tint = if (enabled) tint else Palette.Disabled)
     }
 }
 
@@ -310,8 +318,8 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
 fun TextAction(text: String, enabled: Boolean = true, color: Color = Palette.Blue, onClick: () -> Unit) = Text(
     text,
     Modifier.clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
-    fontSize = 11.sp,
-    lineHeight = 13.sp,
+    fontSize = LocalLayout.current.actionSize,
+    lineHeight = LocalLayout.current.actionSize * 1.2f,
     maxLines = 1,
     color = if (enabled) color else Palette.Muted,
 )

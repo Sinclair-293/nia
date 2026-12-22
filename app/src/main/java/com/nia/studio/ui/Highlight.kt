@@ -13,7 +13,8 @@ private const val KEYWORDS =
         "short|signed|sizeof|static|struct|super|suspend|switch|template|this|throw|true|True|try|typedef|typeof|" +
         "union|unsigned|use|using|val|var|virtual|void|volatile|when|where|while|with|yield"
 
-private const val STRINGS = """"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
+// 되돌아가지 않는 수량자(*+)를 써서 수만 자짜리 문자열에서도 스택을 쓰지 않는다.
+private const val STRINGS = """"[^"\\\n]*+(?:\\.[^"\\\n]*+)*+"|'[^'\\\n]*+(?:\\.[^'\\\n]*+)*+'"""
 
 /** 0x가 없는 주소. 8자리 이상이고 숫자가 하나는 있어야 deadline 같은 단어와 섞이지 않는다. */
 private const val ADDRESS = """\b(?=[a-fA-F]*\d)[0-9a-fA-F]{8,16}\b"""
@@ -48,8 +49,39 @@ private val plainStyle = Regex("""(?<com>(?!))|(?<str>(?!))|(?<num>$HEX|$ADDRESS
 private val hashLanguages = setOf("python", "py", "python3", "bash", "sh", "shell", "zsh", "ruby", "rb", "yaml", "yml", "toml", "makefile")
 private val asmLanguages = setOf("asm", "nasm", "gas", "assembly", "x86asm", "armasm", "s", "gdb", "objdump", "disassembly")
 
+/** 이보다 긴 코드는 화면이 멈추지 않도록 강조하지 않는다. */
+private const val MAX_HIGHLIGHT = 100_000
+
 /** 정규식 기반의 가벼운 강조. 언어별 문법을 완전히 해석하지는 않는다. */
 fun highlight(code: String, language: String): AnnotatedString {
+    if (code.length > MAX_HIGHLIGHT) return AnnotatedString(code)
+    return try {
+        colorize(code, language)
+    } catch (_: StackOverflowError) {
+        AnnotatedString(code) // 정규식 엔진이 감당하지 못하는 코드도 색 없이 보여준다.
+    }
+}
+
+/** 강조한 코드를 줄 단위로 나눈다. 구간이 겹치지 않고 순서대로 있으므로 한 번만 훑는다. */
+fun highlightLines(code: String, language: String): List<AnnotatedString> {
+    val spans = highlight(code, language).spanStyles
+    var start = 0
+    var first = 0
+    return code.split("\n").map { line ->
+        val end = start + line.length
+        while (first < spans.size && spans[first].end <= start) first++
+        buildAnnotatedString {
+            append(line)
+            var i = first
+            while (i < spans.size && spans[i].start < end) {
+                val span = spans[i++]
+                addStyle(span.item, maxOf(span.start, start) - start, minOf(span.end, end) - start)
+            }
+        }.also { start = end + 1 }
+    }
+}
+
+private fun colorize(code: String, language: String): AnnotatedString {
     val regex = when (language) {
         in hashLanguages -> hashStyle
         in asmLanguages -> asmStyle

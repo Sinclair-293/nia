@@ -12,14 +12,22 @@ android {
 
     defaultConfig {
         applicationId = "com.nia.studio"
-        minSdk = 26
+        minSdk = 34 // Galaxy S24+(출시 Android 14)와 Galaxy Tab S11(출시 Android 16)만 대상으로 한다.
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.5.0"
+        versionCode = 7
+        versionName = "1.6.0"
+    }
+
+    // 업데이트 설치에는 항상 같은 서명 키가 필요하다. nia.keystore가 있으면 PC의 기본 디버그 키 대신 쓴다.
+    signingConfigs {
+        getByName("debug") {
+            rootProject.file("nia.keystore").takeIf { it.exists() }?.let { storeFile = it }
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("debug")
             // Gson이 리플렉션으로 필드 이름을 읽으므로 난독화/축소를 끈다.
             isMinifyEnabled = false
         }

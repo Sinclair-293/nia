@@ -1,11 +1,9 @@
 package com.nia.studio.ui
 
-import android.os.Build
 import android.webkit.ConsoleMessage
+import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -55,7 +53,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.nia.studio.ArtifactState
 import com.nia.studio.ChatViewModel
 import com.nia.studio.data.saveToDownloads
-import com.nia.studio.data.writeText
 import com.nia.studio.logic.ArtifactPreview
 import com.nia.studio.logic.artifactFileName
 import java.time.LocalDateTime
@@ -111,8 +108,8 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                         Text(
                             item.label,
                             Modifier.padding(vertical = 9.dp),
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
+                            fontSize = LocalLayout.current.actionSize,
+                            lineHeight = 16.sp,
                             maxLines = 1,
                             color = if (item == tab) Palette.Text else Palette.Muted,
                         )
@@ -145,18 +142,15 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
     }
 }
 
-/** Android 9 이하는 저장소 권한이 필요하므로 대신 저장 위치 선택 창을 띄운다. */
 @Composable
 private fun rememberSave(): (String, String) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var waiting by remember { mutableStateOf("") }
-
-    fun run(done: String, block: suspend () -> Unit) {
+    return { name, text ->
         scope.launch(Dispatchers.Main.immediate) {
             val message = try {
-                block()
-                done
+                saveToDownloads(context, name, text)
+                "Download/$name 저장 완료"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -165,29 +159,11 @@ private fun rememberSave(): (String, String) -> Unit {
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
-        if (it != null) run("저장했습니다") { writeText(context, it, waiting) }
-    }
-    return { name, text ->
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            run("Download/$name 저장 완료") { saveToDownloads(context, name, text) }
-        } else {
-            waiting = text
-            picker.launch(name)
-        }
-    }
 }
 
 @Composable
 private fun CodeView(state: ArtifactState) {
-    val lines = remember(state.code) {
-        val styled = highlight(state.code, state.language)
-        var start = 0
-        state.code.split("\n").map { line ->
-            styled.subSequence(start, start + line.length).also { start += line.length + 1 }
-        }
-    }
+    val lines = remember(state.code) { highlightLines(state.code, state.language) }
     SelectionContainer {
         LazyColumn(
             Modifier.fillMaxSize().background(Palette.Code).horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
@@ -225,24 +201,26 @@ private fun WebPreview(document: String) {
     Column(Modifier.fillMaxSize()) {
         if (crashed) {
             Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-                Text("미리보기 프로세스가 종료되었습니다. 새로고침으로 다시 실행하세요.", color = Palette.Error, fontSize = 13.sp)
+                Text("미리보기를 실행할 수 없거나 응답이 없어 종료했습니다. 새로고침으로 다시 실행하세요.", color = Palette.Error, fontSize = 13.sp)
             }
         } else {
             AndroidView(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 factory = { context ->
-                    createSandbox(
-                        context,
-                        document,
-                        onConsole = { message ->
-                            if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR && errors.size < 20) {
-                                errors += "${message.message()} (줄 ${message.lineNumber()})"
-                            }
-                        },
-                        onGone = { crashed = true },
-                    )
+                    sandboxOrBlank(context, onFail = { crashed = true }) {
+                        createSandbox(
+                            context,
+                            document,
+                            onConsole = { message ->
+                                if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR && errors.size < 20) {
+                                    errors += "${message.message()} (줄 ${message.lineNumber()})"
+                                }
+                            },
+                            onGone = { crashed = true },
+                        )
+                    }
                 },
-                onRelease = { it.destroy() },
+                onRelease = { (it as? WebView)?.destroy() },
             )
         }
         if (errors.isNotEmpty()) {

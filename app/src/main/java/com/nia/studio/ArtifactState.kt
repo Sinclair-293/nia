@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import com.nia.studio.data.SavedArtifact
 import com.nia.studio.logic.EditHistory
 import com.nia.studio.logic.EditSnapshot
 import com.nia.studio.logic.RepoLink
@@ -18,7 +19,8 @@ class ArtifactState(val source: Segment.Code, link: RepoLink? = null) {
     var link by mutableStateOf(link)
         private set
     val fromRepo = link != null
-    private var baseline by mutableStateOf(source.code)
+    var baseline by mutableStateOf(source.code)
+        private set
 
     val language get() = source.language
     val code get() = field.text
@@ -27,8 +29,6 @@ class ArtifactState(val source: Segment.Code, link: RepoLink? = null) {
     /** 처음 연 뒤 또는 마지막으로 푸시한 뒤 바뀌었는지. */
     val modified get() = code != baseline
 
-    /** 창을 닫을 때 버리면 안 되는 상태인지. */
-    val worthKeeping get() = code != source.code || link != null && !fromRepo
 
     var field by mutableStateOf(TextFieldValue(source.code))
         private set
@@ -36,7 +36,7 @@ class ArtifactState(val source: Segment.Code, link: RepoLink? = null) {
         private set
     var canRedo by mutableStateOf(false)
         private set
-    private val history = EditHistory(field.snapshot())
+    private var history = EditHistory(field.snapshot())
 
     fun onInput(value: TextFieldValue) {
         field = value
@@ -58,6 +58,11 @@ class ArtifactState(val source: Segment.Code, link: RepoLink? = null) {
         history.redo()?.let(::show)
     }
 
+    /** 창을 닫을 때 버리면 안 되는 상태인지. */
+    val shouldKeep get() = if (fromRepo) modified else code != source.code || link != null
+
+    fun saved() = SavedArtifact(source.language, source.code, code, baseline, link, fromRepo)
+
     fun markPushed(code: String, link: RepoLink) {
         baseline = code
         this.link = link
@@ -74,4 +79,17 @@ class ArtifactState(val source: Segment.Code, link: RepoLink? = null) {
     }
 
     private fun TextFieldValue.snapshot() = EditSnapshot(text, selection.start, selection.end)
+
+    companion object {
+        /** 앱이 종료되기 전에 저장한 상태로 되돌린다. 실행 취소 기록은 남지 않는다. */
+        fun restore(saved: SavedArtifact): ArtifactState {
+            val source = Segment.Code(saved.language, saved.source, closed = true)
+            return ArtifactState(source, saved.link.takeIf { saved.fromRepo }).apply {
+                link = saved.link
+                baseline = saved.baseline
+                field = TextFieldValue(saved.code)
+                history = EditHistory(field.snapshot())
+            }
+        }
+    }
 }

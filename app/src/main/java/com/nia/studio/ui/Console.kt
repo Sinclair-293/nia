@@ -1,6 +1,7 @@
 package com.nia.studio.ui
 
 import android.content.Context
+import android.view.View
 import android.webkit.WebView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,8 @@ import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.nia.studio.ArtifactState
 import com.nia.studio.logic.consoleRuntime
+import com.nia.studio.net.int
+import com.nia.studio.net.str
 
 data class ConsoleLine(val text: String, val isError: Boolean)
 
@@ -48,6 +51,7 @@ class ConsoleRunner(context: Context) {
     private var loaded = false
     private var queued: String? = null
     private var runId = 0
+    private var unavailable = false
 
     val lines = mutableStateListOf<ConsoleLine>()
     var status by mutableStateOf("")
@@ -70,7 +74,8 @@ class ConsoleRunner(context: Context) {
         running = true
         status = "준비 중"
         execute("run($runId, ${gson.toJson(runtime)}, ${gson.toJson(code)})")
-        if (generation == 0) generation = 1
+        if (generation == 0 || unavailable) generation++
+        unavailable = false
     }
 
     fun stop() {
@@ -85,9 +90,9 @@ class ConsoleRunner(context: Context) {
         if (view != null && loaded) view.evaluateJavascript(script, null) else queued = script
     }
 
-    fun create(context: Context): WebView {
+    fun create(context: Context): View = sandboxOrBlank(context, onFail = ::fail) {
         loaded = false
-        return createSandbox(
+        createSandbox(
             context,
             page,
             onConsole = { receive(it.message()) },
@@ -99,24 +104,30 @@ class ConsoleRunner(context: Context) {
             onGone = {
                 webView = null
                 loaded = false
-                if (running) finish("실행 프로세스가 종료되었습니다. 메모리를 너무 많이 썼을 수 있습니다.")
+                if (running) finish("실행 프로세스가 종료되었습니다. 응답이 없거나 메모리를 너무 많이 썼을 수 있습니다.")
                 generation++
             },
         ).also { webView = it }
     }
 
-    fun release(view: WebView) {
+    private fun fail() {
+        unavailable = true
+        finish("Android System WebView를 사용할 수 없습니다. Play 스토어에서 업데이트하거나 사용 설정한 뒤 다시 실행하세요.")
+    }
+
+    fun release(view: View) {
         if (webView === view) webView = null
-        view.destroy()
+        (view as? WebView)?.destroy()
     }
 
     internal fun receive(message: String) {
         if (!message.startsWith(PREFIX)) return
         val data = runCatching { JsonParser.parseString(message.removePrefix(PREFIX)).asJsonObject }.getOrNull() ?: return
         // 중단했거나 새로 시작한 뒤에 도착한 이전 실행의 출력은 버린다.
-        if (data.get("id")?.asInt != runId) return
-        val text = data.get("text")?.asString.orEmpty()
-        when (data.get("type")?.asString) {
+        // 실행한 코드가 형식을 꾸며 보낼 수 있으므로 타입을 확인하는 도우미로 읽는다.
+        if (data.int("id") != runId) return
+        val text = data.str("text").orEmpty()
+        when (data.str("type")) {
             "out" -> lines += ConsoleLine(text, false)
             "err" -> lines += ConsoleLine(text, true)
             "status" -> status = if (text == "loading") "파이썬 불러오는 중 (처음에는 수 초 이상 걸림)" else "실행 중"

@@ -8,16 +8,17 @@ Kotlin, Jetpack Compose, Material3, OkHttp(SSE), WebView를 사용합니다.
 Android Studio에서 이 폴더를 열고 실행하거나, 명령줄에서 빌드합니다. JDK 17 이상과 Android SDK 36이 필요합니다.
 
 ```bash
-./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleRelease      # app/build/outputs/apk/release/app-release.apk
 ./gradlew :app:testDebugUnitTest    # 단위 테스트
 ```
 
-minSdk 26(Android 8.0), targetSdk 36입니다. 처음 실행하면 설정에서 OpenRouter API 키를 입력합니다.
+Galaxy S24+와 Galaxy Tab S11 전용으로 minSdk 34(Android 14), targetSdk 36입니다. 업데이트 설치에는 같은 서명 키가 필요하므로, 배포받은 `nia.keystore`를 저장소 루트에 두고 빌드합니다(커밋되지 않음). 처음 실행하면 설정에서 OpenRouter API 키를 입력합니다.
 
 ## 구조
 
 | 경로 (`app/src/main/java/com/nia/studio`) | 역할 |
 |---|---|
+| `GenerationService.kt` | 답변을 받는 동안 다른 앱으로 옮겨도 연결을 유지 |
 | `ChatViewModel.kt` | 화면 상태, 전송, 거절 감지 후 재시도, 크레딧·한도 검사 |
 | `net/OpenRouterClient.kt` | SSE 스트리밍, 모델 목록, 잔액·비용 조회, 요청 본문 |
 | `GitHubState.kt`, `net/GitHubClient.kt` | 저장소 탐색, 파일 읽기, 커밋과 푸시 |
@@ -41,7 +42,7 @@ minSdk 26(Android 8.0), targetSdk 36입니다. 처음 실행하면 설정에서 
 - **roulette**는 쓸 수 있는 채팅 모델 중 하나를 무작위로 고릅니다.
 - **GitHub**: 설정에서 Personal Access Token, 저장소, 브랜치를 입력하면 상단 아이콘으로 파일을 찾아 열거나 AI 질문에 첨부하고, Artifacts의 `GitHub Push`로 커밋합니다. 토큰은 API 키처럼 앱 전용 SharedPreferences에 평문으로 저장하며 백업 파일에는 넣지 않습니다. 저장소 하나만 고른 fine-grained 토큰에 Contents: Read and write 권한만 주는 것을 권합니다.
 - **GitHub 파일**은 512KB 이하의 UTF-8 텍스트만 열 수 있습니다. CRLF 줄바꿈은 푸시할 때 되돌립니다. 읽은 뒤 원격이 바뀌었거나 기존 파일을 새 코드로 바꾸게 되면 덮어쓰기 전에 묻습니다.
-- **직접 편집**한 코드는 보기, 미리보기, 콘솔, 복사, 저장, 채팅 첨부에 바로 쓰입니다. 앱을 종료하면 수정본은 사라지므로 필요하면 저장하세요.
+- **직접 편집**한 코드는 보기, 미리보기, 콘솔, 복사, 저장, 채팅 첨부에 바로 쓰입니다. 화면을 벗어날 때마다 수정본과 입력하던 글을 최근 30개까지 저장해, 앱이 종료돼도 같은 코드를 다시 열면 이어집니다.
 - **콘솔 실행**은 Python(Pyodide)과 JavaScript만 지원합니다. Pyodide는 CDN에서 받으며, `input()`, 소켓, pwntools, 네이티브 바이너리 실행은 되지 않습니다.
 - **저장**은 Android 10 이상에서 Download 폴더에 바로 쓰고, 그 이하에서는 위치 선택 창을 띄웁니다.
 - **자물쇠 모델**은 채팅용이 아니거나, 제공사가 승인한 조직의 자체 키가 있어야 하는 모델입니다. 승인 여부는 OpenRouter 설명문으로 판별합니다.

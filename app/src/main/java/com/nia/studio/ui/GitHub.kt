@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -61,7 +62,7 @@ fun GitHubSheet(vm: ChatViewModel) {
         containerColor = Palette.Surface,
         dragHandle = null,
     ) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).padding(horizontal = 8.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding().padding(horizontal = 8.dp)) {
             if (!github.configured) {
                 Text("설정에서 GitHub 토큰과 저장소를 먼저 입력하세요.", Modifier.padding(vertical = 12.dp), fontSize = 13.sp)
                 Button({

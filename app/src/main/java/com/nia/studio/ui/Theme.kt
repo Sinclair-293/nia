@@ -66,23 +66,30 @@ private val colors = darkColorScheme(
     onError = Color.White,
 )
 
-/** 창 너비로 나눈 화면 종류. 기기 이름이 아니라 너비를 보므로 회전, 분할 화면, DeX에서도 맞는다. */
-enum class Layout(val codeSize: TextUnit, val codeLine: TextUnit) {
-    /** 휴대전화 (Galaxy S24+ 등) */
-    PHONE(12.sp, 16.sp),
+/** Galaxy S24+와 Galaxy Tab S11에서 나오는 세 가지 화면. 분할 화면에서도 맞도록 기기 이름이 아니라 창 크기로 고른다. */
+enum class Layout(
+    val codeSize: TextUnit,
+    val codeLine: TextUnit,
+    val actionSize: TextUnit,
+    /** 작은 아이콘 버튼이 눌리는 영역과 그림의 크기 */
+    val touch: Dp,
+    val icon: Dp,
+) {
+    /** S24+ 세로(384x832dp)와 가로(832x384dp) */
+    PHONE(12.sp, 16.sp, 11.sp, 32.dp, 16.dp),
 
-    /** 태블릿 세로 */
-    TABLET(13.sp, 18.sp),
+    /** Tab S11 세로(800x1280dp) */
+    TABLET(13.sp, 18.sp, 13.sp, 40.dp, 20.dp),
 
-    /** 태블릿 가로 (Galaxy Tab S11 등): 대화 목록과 Artifacts를 채팅 옆에 나란히 둔다. */
-    WIDE(13.sp, 18.sp),
+    /** Tab S11 가로(1280x800dp): 대화 목록과 Artifacts를 채팅 옆에 나란히 둔다. */
+    WIDE(13.sp, 18.sp, 13.sp, 40.dp, 20.dp),
     ;
 
     companion object {
-        fun of(width: Dp) = when {
-            width >= 840.dp -> WIDE
-            width >= 600.dp -> TABLET
-            else -> PHONE
+        fun of(width: Dp, height: Dp) = when {
+            width < 600.dp || height < 480.dp -> PHONE
+            width < 840.dp -> TABLET
+            else -> WIDE
         }
     }
 }
@@ -92,7 +99,7 @@ val LocalLayout = staticCompositionLocalOf { Layout.PHONE }
 @Composable
 fun NiaTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = colors) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val layout = Layout.of(maxWidth)
+        val layout = Layout.of(maxWidth, maxHeight)
         val density = LocalDensity.current
         // 태블릿은 휴대전화보다 멀리 두고 보므로 글자만 조금 키운다. 시스템 글꼴 크기 설정은 그대로 반영된다.
         val scale = if (layout == Layout.PHONE) 1f else 1.1f

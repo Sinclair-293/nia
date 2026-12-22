@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import com.nia.studio.ChatViewModel
 import com.nia.studio.Screen
 import com.nia.studio.data.MemoryItem
@@ -124,7 +125,12 @@ private fun ModelRow(vm: ChatViewModel, label: String, slug: String, onSelect: (
             Text(slug.ifEmpty { "선택 안 함" })
             val info = vm.catalog.find(slug)
             when {
-                info != null -> Hint(priceLabel(info))
+                info != null -> {
+                    Hint(priceLabel(info))
+                    if (info.expires.isNotEmpty()) {
+                        Text("${info.expires}에 종료될 모델입니다. 다른 모델로 바꾸세요.", color = Palette.Error, fontSize = 12.sp)
+                    }
+                }
                 vm.catalog.isNotEmpty() && slug.isNotEmpty() ->
                     Text("OpenRouter 목록에 없는 모델입니다.", color = Palette.Error, fontSize = 12.sp)
             }
@@ -350,6 +356,8 @@ fun MemoryScreen(vm: ChatViewModel) {
         var text by remember(item.id) { mutableStateOf(item.text) }
         AlertDialog(
             onDismissRequest = { editing = null },
+            modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 520.dp).fillMaxWidth(),
+            properties = DialogProperties(usePlatformDefaultWidth = false),
             title = { Text("메모리 수정") },
             text = { OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth()) },
             confirmButton = {

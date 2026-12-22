@@ -42,7 +42,6 @@ import com.nia.studio.logic.rouletteCandidates
 import com.nia.studio.logic.searchModels
 import com.nia.studio.logic.telemetry
 import com.nia.studio.net.needsApproval
-import com.nia.studio.ui.Layout
 import com.nia.studio.ui.Palette
 import com.nia.studio.ui.highlight
 import java.time.LocalDateTime
@@ -356,13 +355,6 @@ class LogicTest {
         assertFalse(needsApproval("performance on SWE-bench Verified, verifying its own work"))
         val list = listOf(ModelInfo("a/image", chat = false), ModelInfo("a/locked", restricted = true), ModelInfo("a/open"))
         assertEquals(listOf("a/open", "a/locked", "a/image"), searchModels(list, "a/").map { it.id })
-    }
-
-    @Test
-    fun picksLayoutByWidth() {
-        assertEquals(Layout.PHONE, Layout.of(384.dp))
-        assertEquals(Layout.TABLET, Layout.of(800.dp))
-        assertEquals(Layout.WIDE, Layout.of(1280.dp))
     }
 
     @Test

@@ -92,7 +92,6 @@ object ChatRequest {
                     })
                 })
             }
-            add("usage", JsonObject().apply { addProperty("include", true) })
         }
     }
 
@@ -105,7 +104,6 @@ object ChatRequest {
         addProperty("stream", true)
         addProperty("temperature", 0)
         addProperty("max_tokens", maxTokens)
-        add("usage", JsonObject().apply { addProperty("include", true) })
     }
 
     /** 첨부가 있으면 content를 배열로 만든다. PDF는 file 항목, 나머지는 text 항목이다. */
@@ -170,8 +168,11 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
                 try {
                     response.use { read(it) { event -> trySendBlocking(event).isSuccess } }
                     close()
-                } catch (e: Exception) {
+                } catch (e: IOException) {
                     close(e)
+                } catch (e: RuntimeException) {
+                    // 예상과 다른 형식의 응답 때문에 앱이 종료되지 않게 한다.
+                    close(IOException("응답을 해석할 수 없습니다.", e))
                 }
             }
         })
@@ -273,7 +274,7 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
         val url = base.newBuilder().addPathSegments(path)
             .apply { if (id != null) addQueryParameter("id", id) }
             .build()
-        return Request.Builder().url(url).header("Authorization", "Bearer $apiKey")
+        return Request.Builder().url(url).bearer(apiKey)
     }
 
     private fun apiError(code: Int, body: String): ApiException {
@@ -282,6 +283,12 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
         val message = error?.str("message") ?: body.take(200).ifBlank { "알 수 없는 오류" }
         return ApiException(code, if (detail == null) message else "$message ($detail)")
     }
+}
+
+/** 복사할 때 섞여 든 한글이나 보이지 않는 문자는 HTTP 헤더에 넣을 수 없어 OkHttp가 IllegalArgumentException을 던진다. */
+internal fun Request.Builder.bearer(token: String): Request.Builder {
+    if (token.any { it !in '!'..'~' }) throw ApiException(401, "키에 쓸 수 없는 문자가 섞여 있습니다. 다시 복사해 주세요.")
+    return header("Authorization", "Bearer $token")
 }
 
 /** 목록에 자격 조건을 알려 주는 필드가 없어 설명문으로 판별한다. 엔드포인트가 빈 것은 정상 별칭과 라우터도 마찬가지다. */
@@ -316,6 +323,7 @@ fun parseModels(json: String): List<ModelInfo> {
             sampling = m.get("supported_parameters") == null ||
                 m.items("supported_parameters").any { it.isJsonPrimitive && it.asString == "temperature" },
             restricted = needsApproval(m.str("description").orEmpty()),
+            expires = m.str("expiration_date").orEmpty().take(10),
         )
     }.distinctBy { it.id }
 }

@@ -106,6 +106,8 @@ data class ModelInfo(
     val sampling: Boolean = true,
     /** 제공사가 승인한 조직의 자체 키가 있어야만 쓸 수 있는 모델 */
     val restricted: Boolean = false,
+    /** 서비스 종료 예정일(yyyy-MM-dd). 없으면 비어 있다. */
+    val expires: String = "",
 )
 
 data class MemoryItem(
