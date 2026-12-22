@@ -236,6 +236,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val primaryInfo by derivedStateOf { catalog.find(settings.primaryModel) }
 
     init {
+        prefs.takeProblem()?.let { alert = Alert(it, AlertAction.SETTINGS) }
         viewModelScope.launch {
             val loaded = store.loadAll().map(::markInterrupted)
             sessions = (sessions + loaded).distinctBy { it.id }.sortedByDescending { it.updatedAt }
@@ -356,6 +357,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun updateSettings(change: (AppSettings) -> AppSettings) {
         settings = change(settings)
         prefs.settings = settings
+        prefs.takeProblem()?.let { alert = Alert(it) }
     }
 
     fun updatePersonalization(change: (Personalization) -> Personalization) {

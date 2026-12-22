@@ -17,6 +17,7 @@
     <!-- allowBackup=false: API 키와 대화가 클라우드 백업으로 나가지 않게 한다. -->
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
