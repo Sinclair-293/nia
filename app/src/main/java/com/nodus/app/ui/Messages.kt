@@ -203,7 +203,7 @@ private fun EscalateButton(vm: ChatViewModel) {
     var open by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     Box {
-        SmallIcon(Icons.Rounded.KeyboardDoubleArrowUp, "다른 모델로 검토") { open = true }
+        SmallIcon(Icons.Rounded.KeyboardDoubleArrowUp, "에스컬레이션") { open = true }
         Menu(open, { open = false }) {
             val target = vm.settings.escalationModel
             if (target.isNotBlank()) {
@@ -211,7 +211,7 @@ private fun EscalateButton(vm: ChatViewModel) {
                 DropdownMenuItem(
                     {
                         Column(Modifier.padding(vertical = 8.dp)) {
-                            Text("상위 모델로 검토", fontSize = 14.sp)
+                            Text("에스컬레이션", fontSize = 14.sp)
                             Meta(target.substringAfter('/'))
                             if (problem != null) {
                                 ErrorText(problem)
