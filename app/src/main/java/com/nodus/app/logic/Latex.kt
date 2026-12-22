@@ -6,19 +6,33 @@ package com.nodus.app.logic
  */
 fun renderMath(text: String): String {
     if ('\\' !in text && '$' !in text) return text
-    return mathSpan.replace(text) { match ->
+    // 기기의 정규식 엔진이 감당하지 못하는 글이면 바꾸지 않는다.
+    return try {
+        replaceMath(text)
+    } catch (_: StackOverflowError) {
+        text
+    } catch (_: RuntimeException) {
+        text
+    }
+}
+
+private fun replaceMath(text: String): String =
+    mathSpan.replace(text) { match ->
         val (display, bracket, paren, dollar) = match.destructured
         val tex = display + bracket + paren
         when {
+            match.value.length > MAX_MATH -> match.value
             tex.isNotEmpty() -> plainMath(tex)
             dollar.isNotEmpty() && (dollar.length == 1 || dollar.any { it in "\\^_=+" }) -> plainMath(dollar)
             else -> match.value
         }
     }
-}
+
+/** 이보다 긴 식은 겹친 묶음을 푸는 데 오래 걸릴 수 있어 원문을 보여 준다. */
+private const val MAX_MATH = 5000
 
 private val mathSpan = Regex(
-    """`[^`\n]+`|\$\$([^$]+)\$\$|\\\[([\s\S]+?)\\]|\\\(([\s\S]+?)\\\)|(?<![\w$\\])\$([^\s`$](?:[^$\n`]*[^\s$\\`])?)\$(?![\w$])""",
+    """`[^`\n]+`|\$\$([^$]+)\$\$|\\\[((?:[^\\]+|\\[^\[\]]){1,2000}+)\\]|\\\(((?:[^\\]+|\\[^()]){1,2000}+)\\\)|(?<![\w$\\])\$([^\s`$](?:[^$\n`]*[^\s$\\`])?)\$(?![\w$])""",
 )
 
 private val wrapper = Regex("""\\(?:text|textbf|textit|texttt|mathrm|mathbf|mathit|mathtt|mathbb|mathcal|operatorname|boxed|overline)\{([^{}]*)\}""")

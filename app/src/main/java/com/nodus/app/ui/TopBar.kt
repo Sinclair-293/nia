@@ -78,7 +78,7 @@ fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
             IconButton(onMenu, Modifier.size(44.dp)) { Icon(Icons.Rounded.Menu, "대화 목록", Modifier.size(20.dp)) }
             Text(
                 "Nodus",
-                Modifier.combinedClickable(onClick = {}, onLongClick = { vm.stealth = true }).padding(horizontal = 4.dp, vertical = 10.dp),
+                Modifier.combinedClickable(onLongClickLabel = "시계 화면으로 가리기", onLongClick = { vm.stealth = true }) {}.padding(horizontal = 4.dp, vertical = 10.dp),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,

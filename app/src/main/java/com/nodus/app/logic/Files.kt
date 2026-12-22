@@ -61,6 +61,8 @@ fun formatSize(bytes: Long): String = when {
 fun isOwnAuthority(authority: String?, packageName: String): Boolean =
     authority?.substringAfterLast('@')?.startsWith(packageName) == true
 
+fun consoleOrigin(seed: String): String = sandboxOrigin("console:$seed")
+
 /** 미리보기마다 저장 공간(localStorage 등)을 나누기 위한, 실제로 존재하지 않는 출처. 같은 [seed]는 늘 같은 출처를 받는다. */
 fun sandboxOrigin(seed: String): String {
     val hash = MessageDigest.getInstance("SHA-256").digest(seed.toByteArray())

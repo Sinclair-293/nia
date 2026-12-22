@@ -53,6 +53,7 @@ import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.TokenCounter
 import com.nodus.app.logic.artifactFileName
 import com.nodus.app.logic.calibrate
+import com.nodus.app.logic.consoleOrigin
 import com.nodus.app.logic.cost
 import com.nodus.app.logic.estimateTokens
 import com.nodus.app.logic.fencedAs
@@ -62,13 +63,14 @@ import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.languageOf
 import com.nodus.app.logic.makeTitle
 import com.nodus.app.logic.parseMemoryCommand
+import com.nodus.app.logic.rate
 import com.nodus.app.logic.readLimited
 import com.nodus.app.logic.reasoningFor
-import com.nodus.app.logic.rate
+import com.nodus.app.logic.runLocalCommand
 import com.nodus.app.logic.sameLanguage
 import com.nodus.app.logic.sameModel
+import com.nodus.app.logic.sandboxOrigin
 import com.nodus.app.logic.speakable
-import com.nodus.app.logic.runLocalCommand
 import com.nodus.app.net.ApiException
 import com.nodus.app.net.Balance
 import com.nodus.app.net.ChatRequest
@@ -79,7 +81,9 @@ import com.nodus.app.net.Provider
 import com.nodus.app.net.StreamEvent
 import com.nodus.app.net.TcpClient
 import com.nodus.app.net.TcpEvent
+import com.nodus.app.ui.clearSandboxStorage
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -170,6 +174,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 고친 코드는 창을 닫아도 앱이 켜져 있는 동안 남는다. */
     private val editedArtifacts = mutableMapOf<Segment.Code, ArtifactState>()
+
+    /** 임시 대화에서 고친 코드. 파일에 저장하지 않고 대화를 벗어나면 버린다. */
+    private val temporaryArtifacts = mutableMapOf<Segment.Code, ArtifactState>()
+    private val temporaryStorage = mutableSetOf<String>()
     private val openedRepoFiles = mutableMapOf<String, ArtifactState>()
 
     // 위장 화면 위에는 알림도 띄우지 않는다.
@@ -191,8 +199,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         },
     )
 
-    /** 위장 화면이 켜져 있는지. 켜져 있어도 생성과 저장은 계속된다. */
-    var stealth by mutableStateOf(false)
+    /** 앱이 다시 시작돼도 채팅이 드러나지 않게 남겨 두는 표시. 다른 기기로 옮겨지지 않는 폴더에 둔다. */
+    private val stealthMark = File(app.noBackupFilesDir, "stealth")
+    private var covered by mutableStateOf(stealthMark.exists())
+
+    /** 방금 켠 것이 아니라 앱을 다시 열었을 때 이미 켜져 있던 위장 화면인지. */
+    var stealthRestored = covered
+        private set
+
+    /** 위장 화면(시계)이 켜져 있는지. 켜져 있어도 생성과 저장은 계속된다. */
+    var stealth: Boolean
+        get() = covered
+        set(value) {
+            covered = value
+            stealthRestored = false
+            runCatching { if (value) stealthMark.createNewFile() else stealthMark.delete() }
+                .onFailure { Log.e("ChatViewModel", "위장 화면 상태를 저장하지 못함", it) }
+        }
 
     var alert by mutableStateOf<Alert?>(null)
 
@@ -302,9 +325,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         GenerationService.setActive(getApplication(), false)
     }
 
-    /** 다른 앱에서 공유한 글과 파일을 입력창에 넣는다. 자동으로 보내지는 않는다. */
+    /** 다른 앱에서 공유한 글과 파일을 입력창에 넣는다. 자동으로 보내지는 않으며, 위장 화면은 켜진 채로 둔다. */
     fun receiveShared(text: String, uris: List<Uri>) {
-        stealth = false
         screen = Screen.CHAT
         if (text.isNotBlank()) input = if (input.isBlank()) text else input.trimEnd() + "\n\n" + text
         if (attaching && uris.isNotEmpty()) alert = Alert("다른 파일을 읽는 중입니다. 잠시 후 다시 공유하세요.") else attach(uris)
@@ -331,12 +353,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- 작업 중이던 내용 ----
 
-    /** 화면을 벗어난 앱은 언제든 종료될 수 있으므로 그때마다 저장한다. */
+    /** 화면을 벗어난 앱은 언제든 종료될 수 있으므로 그때마다 저장한다. 임시 대화에서 쓴 내용은 남기지 않는다. */
     fun saveDrafts() {
         if (!draftsLoaded) return // 다 읽기 전에 저장하면 이전 내용을 지운다.
         val kept = editedArtifacts.values + openedRepoFiles.values + listOfNotNull(artifact)
-        val artifacts = kept.distinct().filter { it.shouldKeep }.takeLast(MAX_DRAFTS).map { it.saved() }
-        draftStore.save(Drafts(input, pending, artifacts))
+        val artifacts = kept.distinct().filter { it.shouldKeep && it.temporaryId == null }.takeLast(MAX_DRAFTS).map { it.saved() }
+        draftStore.save(if (current.temporary) Drafts(artifacts = artifacts) else Drafts(input, pending, artifacts))
     }
 
     private fun restoreDrafts(saved: Drafts) {
@@ -424,7 +446,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.CHAT
     }
 
-    /** 임시 대화는 저장한 적이 없으므로 벗어나는 순간 첨부 파일과 함께 없앤다. */
+    /** 임시 대화는 벗어나는 순간 쓰던 글, 첨부 파일, 고친 코드까지 함께 없앤다. */
     private fun dropTemporary() {
         val session = current
         if (!session.temporary) return
@@ -432,7 +454,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         sessions = sessions.filterNot { it.id == session.id }
         draft = ChatSession()
         currentId = draft.id
-        deleteUnused(session.messages.flatMap { it.attachments })
+        val unsent = pending
+        input = ""
+        pending = emptyList()
+        branched = null
+        deleteUnused(session.messages.flatMap { it.attachments } + unsent)
+        temporaryArtifacts.clear()
+        if (artifact?.temporaryId != null) artifact = null
+        val origins = temporaryStorage.toList()
+        temporaryStorage.clear()
+        if (origins.isNotEmpty()) viewModelScope.launch {
+            delay(1000) // 닫히는 미리보기가 마지막으로 저장한 것까지 지운다.
+            clearSandboxStorage(origins)
+        }
     }
 
     fun renameSession(id: String, title: String) {
@@ -463,9 +497,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteSession(id: String) {
         if (streamingSessionId == id || ncSessionId == id) job?.cancel()
         val attachments = sessions.firstOrNull { it.id == id }?.messages.orEmpty().flatMap { it.attachments }
+        if (currentId == id) newChat() // 임시 대화였다면 목록에서 빼기 전에 정리해야 쓰던 글까지 지워진다.
         sessions = sessions.filterNot { it.id == id }
         store.delete(id)
-        if (currentId == id) newChat()
         deleteUnused(attachments)
     }
 
@@ -538,9 +572,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun scanText(uri: Uri, captured: Boolean) {
         if (scanning) return
         scanning = true
+        val from = current
         viewModelScope.launch {
             try {
                 val text = scanner.scan(uri)
+                if (leftTemporary(from)) return@launch
                 if (text.isBlank()) {
                     alert = Alert("사진에서 글자를 찾지 못했습니다. 가까이에서 수평을 맞춰 다시 촬영하세요.")
                 } else {
@@ -555,6 +591,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** 파일을 읽는 사이 임시 대화를 벗어났는지. 그랬다면 읽은 내용도 버린다. */
+    private fun leftTemporary(from: ChatSession) = from.temporary && currentId != from.id
 
     // ---- 전송 ----
 
@@ -681,7 +720,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             ensureActive() // 중단했다면 여기서 끝나고 보내지 않는다.
             if (currentId != sessionId) {
-                alert = Alert("압축 중 다른 대화로 이동해 전송을 취소했습니다. 입력한 내용은 그대로 유지됩니다.")
+                val kept = if (input.trim().startsWith(text)) " 입력한 내용은 그대로 유지됩니다." else ""
+                alert = Alert("압축 중 다른 대화로 이동해 전송을 취소했습니다.$kept")
                 return@launch
             }
             val original = if (result.text == text) "" else text
@@ -704,7 +744,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             return Compressed(output, "압축: 약 $before -> ${after}토큰 (-$saved%) · $how")
         }
 
-        val apiKey = settings.apiKey.trim() // 제공사의 키만 등록했으면 압축용 모델을 부를 수 없다.
+        // 제공사에 직접 보내려는 글을 압축하려고 다른 회사의 모델에 보내지 않는다.
+        if (directProvider(settings.primaryModel) != null) return result(tidy, "공백과 중복만 정리 (직접 연결 모델은 AI 압축 안 함)")
+        val apiKey = settings.apiKey.trim()
         val masked = Compression.mask(tidy)?.takeIf { apiKey.isNotEmpty() } ?: return result(tidy, "공백과 중복만 정리")
         val available = listOfNotNull(balance?.remaining, Budget.remaining(settings, usage, today())).minOrNull()
         val model = Compression.chooseModel(catalog, primaryInfo, masked.tokens, available)
@@ -750,7 +792,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openArtifact(code: Segment.Code) {
         closeArtifact() // 넓은 화면에서는 다른 코드를 편집하던 중에도 열 수 있다.
-        artifact = editedArtifacts[code] ?: ArtifactState(code)
+        val session = current
+        artifact = if (session.temporary) {
+            (temporaryArtifacts[code] ?: ArtifactState(code, temporaryId = session.id)).also {
+                temporaryStorage += listOf(sandboxOrigin(it.storageKey), consoleOrigin(it.storageKey))
+            }
+        } else {
+            editedArtifacts[code] ?: ArtifactState(code)
+        }
     }
 
     fun closeArtifact() {
@@ -759,7 +808,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (state.fromRepo && link != null) {
             if (state.shouldKeep) openedRepoFiles[link.key] = state else openedRepoFiles.remove(link.key)
         } else {
-            if (state.shouldKeep) editedArtifacts[state.source] = state else editedArtifacts.remove(state.source)
+            val edited = if (state.temporaryId != null) temporaryArtifacts else editedArtifacts
+            if (state.shouldKeep) edited[state.source] = state else edited.remove(state.source)
         }
         artifact = null
     }
@@ -793,9 +843,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun attachText(name: String, text: String, link: RepoLink?, onDone: () -> Unit) {
         if (attaching) return
         attaching = true
+        val from = current
         viewModelScope.launch {
             try {
                 val added = files.import(name, text, link)
+                if (leftTemporary(from)) return@launch files.delete(listOf(added))
                 val old = pending.filter { link != null && it.repoPath == link.path }
                 pending = pending - old.toSet() + added
                 deleteUnused(old)
@@ -931,6 +983,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val routed = if (direct == null) models.filter { directProvider(it) == null } else models.take(1)
         val inputFactor = if (PromptCache.supports(settings, models.first())) PromptCache.WRITE_FACTOR else 1.0
         val limitLeft = Budget.remaining(settings, usage, today())
+        // 제공사는 금액을 알려 주지 않으므로, 목록에 가격이 없으면 얼마를 썼는지 셀 수 없어 한도도 지킬 수 없다.
+        if (direct != null && limitLeft != null && catalog.find(models.first())?.rate(0) == null) {
+            alert = Alert(
+                "${models.first()} 모델은 목록에 가격이 없어 사용 한도를 적용할 수 없습니다. " +
+                    "모델 목록을 새로고침하거나, 한도 없이 쓰려면 설정에서 한도 잠금을 끄세요.",
+                AlertAction.SETTINGS,
+            )
+            return null
+        }
         val tokens = calibrated(models.first(), systemTokens + history.sumOf(::messageTokens))
         fun plan(available: Double?) = SpendPlanner.plan(settings.maxTokens, routed.map(catalog::find), tokens, available, inputFactor)
         var plan = plan(listOfNotNull(left, limitLeft).minOrNull())
@@ -964,11 +1025,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun readsImages(model: String): Boolean = catalog.find(model)?.vision ?: true
 
-    /** 주력 모델과, 자동 전환이 켜져 있고 실제로 존재하는 예비 모델. */
+    /**
+     * 주력 모델과, 자동 전환이 켜져 있고 실제로 존재하는 예비 모델.
+     * 제공사에 직접 보내던 대화가 다른 회사로 넘어가지 않도록, 그때는 같은 제공사에 직접 연결하는 예비 모델만 쓴다.
+     */
     private fun route(config: AppSettings): List<String> {
         val primary = config.primaryModel.trim()
+        val direct = directProvider(primary, config)
         val fallback = config.fallbackModel.trim().takeIf {
             config.autoFallback && it.isNotEmpty() && it != primary && (catalog.isEmpty() || catalog.find(it)?.chat == true) &&
+                (direct == null || directProvider(it, config) == direct) &&
                 // 제공사에 직접 연결하는 모델은 웹 검색을 할 수 없다.
                 (if (directProvider(it, config) != null) !config.webSearch else config.apiKey.isNotBlank())
         }
@@ -1081,11 +1147,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun attach(uris: List<Uri>) {
         if (uris.isEmpty() || attaching) return
         attaching = true
+        val from = current
         viewModelScope.launch {
             try {
                 uris.forEach {
                     // 읽는 사이 목록이 바뀔 수 있어 다 읽은 뒤의 목록에 더한다.
                     val added = files.import(it)
+                    if (leftTemporary(from)) return@launch files.delete(listOf(added))
                     pending = pending + added
                 }
             } catch (e: CancellationException) {

@@ -228,7 +228,7 @@ fun SettingsScreen(vm: ChatViewModel) {
         Section("승인 모델용 API 키") {
             Hint("Mythos·Cyber 모델은 제공사의 승인을 받은 조직만 쓸 수 있습니다. 승인받은 조직의 API 키를 등록하면 모델 목록의 잠금이 풀리고, OpenRouter를 거치지 않고 제공사에 직접 연결합니다. 다른 모델은 계속 OpenRouter 키로 연결합니다.")
             Provider.entries.forEach { ProviderKeyForm(vm, it) }
-            Hint("요금은 제공사가 청구 · 사용액은 토큰 수와 목록 가격으로 계산한 추정치 · 오류 시 자동 모델 전환과 웹 검색 미지원")
+            Hint("요금은 제공사가 청구 · 사용액은 토큰 수와 목록 가격으로 계산한 추정치 · 대화는 그 제공사에만 전송하므로 다른 회사 모델로 자동 전환하거나 AI로 압축하지 않음 · 웹 검색 미지원")
         }
 
         Section("선불 크레딧") {

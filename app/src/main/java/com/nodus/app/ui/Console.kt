@@ -34,8 +34,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.nodus.app.ArtifactState
+import com.nodus.app.logic.consoleOrigin
 import com.nodus.app.logic.consoleRuntime
-import com.nodus.app.logic.sandboxOrigin
 import com.nodus.app.net.int
 import com.nodus.app.net.str
 
@@ -93,7 +93,7 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
         createSandbox(
             context,
             page,
-            sandboxOrigin("console:$storageKey"),
+            consoleOrigin(storageKey),
             onConsole = { receive(it.message()) },
             onLoaded = { view ->
                 loaded = true

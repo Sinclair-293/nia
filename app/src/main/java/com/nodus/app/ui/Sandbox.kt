@@ -10,6 +10,7 @@ import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebViewRenderProcess
@@ -77,6 +78,16 @@ fun createSandbox(
         }
     }
     loadDataWithBaseURL(origin, document, "text/html", "utf-8", null)
+}
+
+/** 미리보기나 콘솔에서 실행한 코드가 localStorage 등에 남긴 데이터를 지운다. */
+fun clearSandboxStorage(origins: Collection<String>) {
+    try {
+        val storage = WebStorage.getInstance()
+        origins.forEach(storage::deleteOrigin)
+    } catch (e: RuntimeException) {
+        Log.e("Sandbox", "저장 공간을 지울 수 없음", e)
+    }
 }
 
 /** 시스템 WebView가 업데이트 중이거나 꺼져 있으면 생성자가 예외를 던진다. 그때는 빈 화면을 두고 onFail을 부른다. */

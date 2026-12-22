@@ -19,7 +19,6 @@ import com.nodus.app.logic.Compression
 import com.nodus.app.logic.EditHistory
 import com.nodus.app.logic.EditSnapshot
 import com.nodus.app.logic.ErrorAnalysis
-import com.nodus.app.logic.FakeSystemLog
 import com.nodus.app.logic.PromptBuilder
 import com.nodus.app.logic.RefusalDetector
 import com.nodus.app.logic.Segment
@@ -45,7 +44,6 @@ import com.nodus.app.net.needsApproval
 import com.nodus.app.ui.Palette
 import com.nodus.app.ui.highlight
 import java.time.LocalDateTime
-import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -249,16 +247,6 @@ class LogicTest {
         assertEquals("[↓~512 tok | ~51.2 t/s | $ -]", telemetry(message.copy(outputEstimated = true, cost = null)))
         assertEquals("[↓512 tok | - t/s | $0.0031]", telemetry(message.copy(seconds = 0.0)))
         assertNull(telemetry(ChatMessage(role = Role.ASSISTANT)))
-    }
-
-    @Test
-    fun fakeLogTimestampsIncrease() {
-        val log = FakeSystemLog(Random(1))
-        val lines = log.boot() + List(200) { log.next() }
-        val times = lines.map { it.substringAfter('[').substringBefore(']').trim().toDouble() }
-        assertEquals(times.sorted(), times)
-        var loads = listOf(1, 97, 50, 50)
-        repeat(500) { loads = log.cpuLoads(loads); assertTrue(loads.all { it in 1..97 }) }
     }
 
     private fun snap(text: String) = EditSnapshot(text, text.length, text.length)

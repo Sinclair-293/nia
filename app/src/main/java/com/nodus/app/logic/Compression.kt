@@ -16,7 +16,7 @@ object Compression {
     private const val INSTRUCTION_TOKENS = 110
     private val compressors = listOf("openai/gpt-4o-mini", "google/gemini-2.5-flash-lite", "openai/gpt-4.1-nano")
 
-    private val fence = Regex("""(?ms)^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?(?:^[ \t]*\1[`~]*[ \t]*$|\z)""")
+    private val fence = Regex("""(?ms)^[ \t]*(`{3,1000}+|~{3,1000}+)[^\n]*\n.*?(?:^[ \t]*\1[`~]*[ \t]*$|\z)""")
     private val inlineCode = Regex("""`[^`\n]+`""")
     private val literal = Regex("""0[xX][0-9a-fA-F]+|\d+(?:[.:]\d+)+|\d{2,}""")
     private val marker = Regex("""\[\[\d+]]""")

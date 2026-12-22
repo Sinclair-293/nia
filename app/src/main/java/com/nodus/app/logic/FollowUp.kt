@@ -50,7 +50,7 @@ fun searchSnippet(session: ChatSession, query: String): String? {
     return text.substring((at - 12).coerceAtLeast(0), (at + word.length + 40).coerceAtMost(text.length)).replace('\n', ' ').trim()
 }
 
-private val markdownMarks = Regex("""[*_`#>|]+|^\s*[-+]\s|\[([^\]]+)]\([^)]*\)""", RegexOption.MULTILINE)
+private val markdownMarks = Regex("""[*_`#>|]+|^[ \t]*[-+]\s|\[([^\[\]]+)]\((?:[^()\n]+|\([^()\n]*\)){1,64}+\)""", RegexOption.MULTILINE)
 
 /** 소리 내어 읽을 글. 코드는 읽어도 알아듣기 어려워 뺀다. */
 fun speakable(markdown: String): String = parseSegments(markdown).joinToString("\n") {

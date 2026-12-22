@@ -14,14 +14,19 @@ import com.nodus.app.logic.Segment
 import com.nodus.app.logic.insert
 
 /** 열려 있는 코드 하나. 보기, 미리보기, 콘솔, 복사, 저장이 모두 여기의 code를 쓴다. */
-class ArtifactState(val source: Segment.Code, link: RepoLink? = null) {
+class ArtifactState(
+    val source: Segment.Code,
+    link: RepoLink? = null,
+    /** 임시 대화에서 연 코드면 그 대화의 ID. 이런 코드는 파일에 저장하지 않는다. */
+    val temporaryId: String? = null,
+) {
     /** 연결된 저장소 파일. 푸시하면 새 버전으로 바뀐다. */
     var link by mutableStateOf(link)
         private set
     val fromRepo = link != null
 
     /** 고치거나 푸시해도 바뀌지 않는 이름. 미리보기가 저장한 데이터를 다른 코드의 것과 나누는 데 쓴다. */
-    val storageKey: String = if (link != null) link.key else source.code
+    val storageKey: String = if (link != null) link.key else temporaryId.orEmpty() + source.code
     var baseline by mutableStateOf(source.code)
         private set
 
@@ -31,7 +36,6 @@ class ArtifactState(val source: Segment.Code, link: RepoLink? = null) {
 
     /** 처음 연 뒤 또는 마지막으로 푸시한 뒤 바뀌었는지. */
     val modified get() = code != baseline
-
 
     var field by mutableStateOf(TextFieldValue(source.code))
         private set

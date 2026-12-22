@@ -192,7 +192,7 @@ private fun NodusScreens(vm: ChatViewModel) {
     val openTopUp = rememberTopUp()
     if (vm.stealth) {
         val activity = LocalActivity.current
-        StealthScreen(onExit = { vm.stealth = false }, onBack = { activity?.moveTaskToBack(true) })
+        StealthScreen(showHint = !vm.stealthRestored, onExit = { vm.stealth = false }, onBack = { activity?.moveTaskToBack(true) })
         return // 경고창이 위장 화면 위에 뜨지 않게 한다. 원래 화면으로 돌아가면 표시된다.
     }
     if (vm.github.sheetOpen) GitHubSheet(vm)

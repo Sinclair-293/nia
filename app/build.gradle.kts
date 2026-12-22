@@ -19,8 +19,8 @@ android {
         applicationId = "com.nodus.app"
         minSdk = 34 // Galaxy S24+(출시 Android 14)와 Galaxy Tab S11(출시 Android 16)만 대상으로 한다.
         targetSdk = 36
-        versionCode = 24
-        versionName = "1.15.0"
+        versionCode = 25
+        versionName = "1.15.1"
 
         // 두 기기 모두 64비트 ARM이다. ML Kit의 다른 CPU용 라이브러리(약 30MB)를 뺀다.
         ndk { abiFilters += "arm64-v8a" }
@@ -55,6 +55,13 @@ android {
 
     buildFeatures {
         compose = true
+    }
+}
+
+// 디버그 키로 서명한 파일을 모르고 배포하지 않게 알린다.
+if (releaseKey == null) gradle.taskGraph.whenReady {
+    if (allTasks.any { it.project == project && it.name in setOf("packageRelease", "signReleaseBundle") }) {
+        logger.warn("경고: keystore.properties가 없어 비밀번호가 공개된 디버그 키로 서명합니다. 이 파일은 배포하지 마세요. (README의 '배포용 서명')")
     }
 }
 

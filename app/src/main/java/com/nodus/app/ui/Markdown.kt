@@ -41,18 +41,28 @@ private sealed interface Block {
     data object Rule : Block
 }
 
-private val heading = Regex("""^\s{0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$""")
+// 화면을 그릴 때 돌아가므로, 비정상적으로 긴 답변에도 시간이 제곱으로 늘지 않게 쓴다.
+private val heading = Regex("""^\s{0,3}(#{1,6})\s+(\S.*)$""")
 private val listItem = Regex("""^(\s*)([-*+]|\d+[.)])\s+(.*)$""")
 private val rule = Regex("""^\s*(?:-{3,}|\*{3,}|_{3,})\s*$""")
-private val tableSeparator = Regex("""^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$""")
+private val separatorCell = Regex(""":?-+:?""")
 private val inline =
     Regex(
         """`([^`\n]+)`|\*\*(\*.+?\*|.+?)\*\*|(?<![*\w])\*([^*\s][^*\n]*)\*(?![*\w])""" +
-            """|\[([^\]\n]+)\]\((https?://(?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"\n]*")?\)|~~(.+?)~~|(https?://[^\s<>()\[\]"'`*가-힣]+)""",
+            """|\[([^\[\]\n]+)\]\((https?://(?:[^\s()]+|\([^\s()]*\)){1,64}+)(?:\s+"[^"\n]*")?\)|~~(.+?)~~|(https?://[^\s<>()\[\]"'`*가-힣]+)""",
     )
 
 private fun cells(line: String) = line.trim().removePrefix("|").removeSuffix("|")
     .split(Regex("""(?<!\\)\|""")).map { it.trim().replace("\\|", "|") }
+
+internal fun isTableSeparator(line: String) =
+    line.trim().removePrefix("|").removeSuffix("|").split('|').all { separatorCell.matches(it.trim()) }
+
+/** 제목 뒤에 붙은 닫는 #을 뺀다. */
+internal fun headingText(text: String): String {
+    val open = text.trimEnd('#')
+    return if (open.length < text.length && open.isNotBlank() && open.last().isWhitespace()) open.trimEnd() else text
+}
 
 private fun parseBlocks(text: String): List<Block> {
     val lines = text.split("\n")
@@ -66,11 +76,11 @@ private fun parseBlocks(text: String): List<Block> {
     while (i < lines.size) {
         val line = lines[i]
         val next = lines.getOrNull(i + 1)
-        val head = heading.matchEntire(line)
+        val head = heading.matchEntire(line.trimEnd())
         val item = listItem.matchEntire(line)
         when {
             line.isBlank() -> flush()
-            line.contains('|') && next != null && next.contains('|') && tableSeparator.matches(next) -> {
+            line.contains('|') && next != null && next.contains('|') && isTableSeparator(next) -> {
                 flush()
                 val rows = mutableListOf(cells(line))
                 i += 2
@@ -80,7 +90,7 @@ private fun parseBlocks(text: String): List<Block> {
             }
             head != null -> {
                 flush()
-                out += Block.Heading(head.groupValues[1].length, head.groupValues[2])
+                out += Block.Heading(head.groupValues[1].length, headingText(head.groupValues[2]))
             }
             rule.matches(line) -> {
                 flush()
@@ -103,7 +113,16 @@ private fun parseBlocks(text: String): List<Block> {
     return out
 }
 
-internal fun inlineText(text: String): AnnotatedString = buildAnnotatedString {
+/** 기기의 정규식 엔진(ICU)이 감당하지 못하는 글이면 앱을 끝내지 않고 꾸미지 않은 글로 보여 준다. */
+internal fun inlineText(text: String): AnnotatedString = try {
+    styledText(text)
+} catch (_: StackOverflowError) {
+    AnnotatedString(text)
+} catch (_: RuntimeException) {
+    AnnotatedString(text)
+}
+
+private fun styledText(text: String): AnnotatedString = buildAnnotatedString {
     var last = 0
     for (match in inline.findAll(text)) {
         append(text.substring(last, match.range.first))

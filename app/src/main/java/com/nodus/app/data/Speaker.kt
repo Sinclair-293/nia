@@ -16,17 +16,25 @@ class Speaker(private val context: Context, private val onDone: () -> Unit, priv
         waiting = text
         when {
             ready -> start()
-            engine == null -> engine = TextToSpeech(context) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    ready = true
-                    listen()
-                    start()
-                } else {
-                    shutdown()
-                    onFail()
-                }
+            engine == null -> connect()
+        }
+    }
+
+    private fun connect() {
+        var failed = false
+        val created = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                ready = true
+                listen()
+                start()
+            } else {
+                failed = true
+                shutdown()
+                onFail()
             }
         }
+        // 음성 엔진이 없는 기기에서는 생성자가 끝나기 전에 실패를 알린다. 그 객체를 남기면 다시 눌러도 반응이 없다.
+        if (failed) created.shutdown() else engine = created
     }
 
     fun stop() {

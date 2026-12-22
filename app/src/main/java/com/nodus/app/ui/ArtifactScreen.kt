@@ -79,7 +79,8 @@ private enum class ArtifactTab(val label: String) {
 fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
     BackHandler(onBack = vm::closeArtifact)
     val document = remember(state.code) { ArtifactPreview.document(state.language, state.code) }
-    var tab by remember(state) { mutableStateOf(if (document != null) ArtifactTab.PREVIEW else ArtifactTab.VIEW) }
+    // AI가 쓴 코드는 인터넷에 연결할 수 있으므로 사용자가 미리보기나 콘솔을 누르기 전에는 실행하지 않는다.
+    var tab by remember(state) { mutableStateOf(ArtifactTab.VIEW) }
     var reload by remember(state) { mutableIntStateOf(0) }
     var hideMachineCode by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
