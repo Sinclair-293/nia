@@ -35,7 +35,11 @@ class BackupTool(
                 val out = resolver.openOutputStream(uri, "wt") ?: throw IOException(tr("파일을 열 수 없습니다.", "Could not open the file."))
                 out.use { it.write(text.toByteArray()) }
             }
-            tr("대화 ${snapshot.size}개를 내보냈습니다.", "Exported ${plural(snapshot.size, "chat")}.")
+            tr("대화 ${snapshot.size}개를 내보냈습니다.", "Exported ${plural(snapshot.size, "chat")}.") +
+                if (snapshot.none { it.attachments.isNotEmpty() }) "" else tr(
+                    " 첨부 파일은 이름만 들어가고 내용은 들어가지 않습니다.",
+                    " Attachments are listed by name only; their contents are not included.",
+                )
         }
     }
 

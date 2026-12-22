@@ -184,8 +184,8 @@ private fun rememberSave(): (String, String) -> Unit {
     return { name, text ->
         scope.launch(Dispatchers.Main.immediate) {
             try {
-                saveToDownloads(context, name, text)
-                Toast.makeText(context, tr("Download/$name 저장 완료", "Saved to Download/$name"), Toast.LENGTH_SHORT).show()
+                val saved = saveToDownloads(context, name, text)
+                Toast.makeText(context, tr("Download/$saved 저장 완료", "Saved to Download/$saved"), Toast.LENGTH_SHORT).show()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

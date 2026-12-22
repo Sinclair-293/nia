@@ -29,19 +29,8 @@ class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device
 
     var settings: AppSettings
         get() {
-            val saved = read("settings", AppSettings())
-            val secrets = saved.secrets()
-            if (secrets != Secrets()) {
-                // 1.11.2까지는 키를 평문으로 저장했다. 암호화한 값이 저장된 뒤에만 평문을 지운다.
-                // 실패하면 stored를 빈 채로 두어, 다음에 설정을 저장할 때 다시 시도하고 그래도 안 되면 알린다.
-                if (seal(secrets)) {
-                    stored = secrets
-                    prefs.edit(commit = true) { putString("settings", gson.toJson(saved.with(Secrets()))) }
-                }
-                return saved
-            }
             stored = unseal()
-            return saved.with(stored)
+            return read("settings", AppSettings()).with(stored)
         }
         set(value) {
             val secrets = value.secrets()

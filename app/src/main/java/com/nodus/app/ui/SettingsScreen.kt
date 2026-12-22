@@ -1,19 +1,26 @@
 package com.nodus.app.ui
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.nodus.app.AppLanguage
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.data.PdfEngine
 import com.nodus.app.data.PresetMode
 import com.nodus.app.tr
-import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(vm: ChatViewModel) {
@@ -63,9 +70,17 @@ private fun LanguageSection(vm: ChatViewModel) {
 @Composable
 private fun NotificationsSection(vm: ChatViewModel) {
     val s = vm.settings
+    val context = LocalContext.current
+    // 시스템 설정에서 알림을 끄면 켜져 있어도 오지 않으므로, 돌아올 때마다 확인해 실제 상태를 보여 준다.
+    var allowed by remember { mutableStateOf(notificationsAllowed(context)) }
+    LifecycleResumeEffect(context) {
+        allowed = notificationsAllowed(context)
+        onPauseOrDispose {}
+    }
     Section(tr("알림", "Notifications")) {
         val fail = LocalFail.current
         val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            allowed = notificationsAllowed(context)
             if (granted) vm.updateSettings { it.copy(notifyDone = true) }
             else fail(tr(
                 "알림 권한이 꺼져 있습니다. 시스템 설정에서 Nodus의 알림을 허용하세요.",
@@ -75,11 +90,13 @@ private fun NotificationsSection(vm: ChatViewModel) {
         Toggle(tr("답변 완료 알림", "Notify when an answer is ready"), tr(
             "다른 앱을 쓰는 동안 답변이 끝나면 알림 · 답변 내용은 표시하지 않음",
             "Notifies you when an answer finishes while you use another app · the answer itself is not shown",
-        ), s.notifyDone) { on ->
+        ), s.notifyDone && allowed) { on ->
             if (on) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else vm.updateSettings { it.copy(notifyDone = false) }
         }
     }
 }
+
+private fun notificationsAllowed(context: Context) = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
 @Composable
 private fun PdfSection(vm: ChatViewModel) {

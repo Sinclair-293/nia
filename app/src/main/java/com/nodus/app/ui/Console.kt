@@ -60,6 +60,9 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
         private set
     var running by mutableStateOf(false)
         private set
+    /** 마지막 실행이 오류로 끝났는지. 경고나 stderr 출력만으로는 오류로 보지 않는다. */
+    var failed by mutableStateOf(false)
+        private set
     var lastCode by mutableStateOf<String?>(null)
         private set
 
@@ -75,6 +78,7 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
         received = 0
         lastCode = code
         running = true
+        failed = false
         status = tr("준비 중", "Preparing")
         execute("run($runId, ${gson.toJson(runtime)}, ${gson.toJson(code)}, ${Language.english})")
         if (generation == 0 || unavailable) generation++
@@ -142,10 +146,10 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
             "out" -> print(text, false)
             "err" -> print(text, true)
             "status" -> status = if (text == "loading") tr(
-                "Python 로딩 중 (첫 실행은 수 초 소요)",
-                "Loading Python (takes a few seconds the first time)",
+                "Python 로딩 중 (수 초 소요)",
+                "Loading Python (takes a few seconds)",
             ) else tr("실행 중", "Running")
-            "done" -> finish(null)
+            "done" -> finish(failed = text == "failed")
         }
     }
 
@@ -157,10 +161,11 @@ class ConsoleRunner(context: Context, private val storageKey: String) {
         lines += ConsoleLine(part, isError)
     }
 
-    private fun finish(error: String?) {
+    private fun finish(error: String? = null, failed: Boolean = true) {
         if (error != null) lines += ConsoleLine(error, true)
         running = false
-        status = if (lines.any { it.isError }) tr("오류 발생", "Error occurred") else tr("완료", "Done")
+        this.failed = failed
+        status = if (failed) tr("오류 발생", "Error occurred") else tr("완료", "Done")
     }
 
     private companion object {
@@ -209,7 +214,7 @@ fun ConsoleTab(state: ArtifactState, runner: ConsoleRunner, onAnalyze: (String) 
                 runner.status,
                 Modifier.weight(1f),
                 fontSize = 12.sp,
-                color = if (!runner.running && runner.lines.any { it.isError }) Palette.Error else Palette.Muted,
+                color = if (runner.failed) Palette.Error else Palette.Muted,
             )
             if (runner.running) {
                 TextAction(tr("중단", "Stop"), color = Palette.Error, onClick = runner::stop)

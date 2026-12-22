@@ -9,8 +9,12 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** 새 파일은 저장소 권한 없이 만들 수 있다. */
-suspend fun saveToDownloads(context: Context, name: String, text: String): Unit = withContext(Dispatchers.IO) {
+/**
+ * 새 파일은 저장소 권한 없이 만들 수 있다.
+ *
+ * @return 실제로 저장된 이름. 같은 이름의 파일이 있으면 시스템이 `이름 (1)`처럼 바꾼다.
+ */
+suspend fun saveToDownloads(context: Context, name: String, text: String): String = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
     val values = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -31,4 +35,9 @@ suspend fun saveToDownloads(context: Context, name: String, text: String): Unit 
         resolver.delete(uri, null, null)
         throw e
     }
+    // 이미 저장했으므로 이름을 읽지 못해도 실패로 보지 않는다.
+    runCatching {
+        resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull() ?: name
 }

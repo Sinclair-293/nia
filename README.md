@@ -9,7 +9,6 @@ Android Studio에서 이 폴더를 열고 실행하거나, 명령줄에서 빌�
 
 ```bash
 ./gradlew :app:assembleRelease      # app/build/outputs/apk/release/app-release.apk
-./gradlew :app:testDebugUnitTest    # 단위 테스트
 ```
 
 minSdk 34(Android 14), targetSdk 36입니다. Galaxy S24+와 Galaxy Tab S11에 맞췄고, 폭 320~915dp 화면에서도 배치를 확인했습니다. 업데이트 설치에는 같은 서명 키가 필요하므로, 배포받은 `nia.keystore`를 저장소 루트에 두고 빌드합니다(커밋되지 않음). 처음 실행하면 설정에서 OpenRouter API 키를 입력합니다.
@@ -33,7 +32,7 @@ keyPassword=...
 
 ## 구조
 
-화면(`ui`)은 `ChatViewModel`만 보고, `ChatViewModel`은 실제 일을 `state`의 클래스에 맡깁니다. `logic`은 안드로이드 화면이나 네트워크 없이 계산만 하는 코드라 단위 테스트로 바로 확인할 수 있습니다.
+화면(`ui`)은 `ChatViewModel`만 보고, `ChatViewModel`은 실제 일을 `state`의 클래스에 맡깁니다. `logic`은 안드로이드 화면이나 네트워크 없이 계산만 하는 코드입니다.
 
 | 위치 (`app/src/main/java/com/nodus/app`) | 맡은 일 |
 |---|---|
@@ -54,7 +53,7 @@ keyPassword=...
 
 ## 알아둘 점
 
-- **API 키**는 사용자가 앱에서 입력합니다. OpenRouter에 확인한 뒤 AES-256-GCM으로 암호화해 저장하며, 백업 파일에는 넣지 않습니다. 암호화 키는 Android Keystore 안에 있어 파일만으로는 풀 수 없고, 다른 기기로 옮겨지지 않습니다. 1.11.2 이하에서 평문으로 저장한 키는 처음 실행할 때 암호화합니다.
+- **API 키**는 사용자가 앱에서 입력합니다. OpenRouter에 확인한 뒤 AES-256-GCM으로 암호화해 저장하며, 백업 파일에는 넣지 않습니다. 암호화 키는 Android Keystore 안에 있어 파일만으로는 풀 수 없고, 다른 기기로 옮겨지지 않습니다.
 - **모델 목록**은 `GET /models?output_modalities=all`로 전부 받아 옵니다. 그림·음성·영상을 만드는 모델은 결과를 보여 줄 수 없어 목록에서 뺍니다(`openrouter/auto` 같은 자동 선택은 남깁니다). 임베딩·배치 전용처럼 채팅 API를 지원하지 않는 나머지 모델은 보이지만 선택할 수 없습니다.
 - **선불 크레딧**: OpenRouter는 `max_tokens`까지 포함한 최대 비용을 미리 확보합니다. 앱은 잔액과 남은 사용 한도에 맞춰 `max_tokens`를 줄이고, 256토큰도 받을 수 없으면 보내지 않습니다. 전송 전 토큰 수는 추정값이고 PDF, 웹 검색 비용은 계산에 들어가지 않으므로 조금 넘을 수 있습니다.
 - **잔액**(`/credits`)은 키 종류에 따라 403이 날 수 있습니다. 이때는 `/key`의 키 한도 잔여액을 표시합니다. 둘 다 없으면 잔액 검사를 건너뜁니다. 지급받은 크레딧(`grant_credits`)이 있으면 남은 만큼 잔액에 더합니다. 일부 모델에만 쓸 수 있는 크레딧인지는 앱이 알 수 없어, 그때는 서버가 402로 거절합니다. 조회가 잠깐 실패하면 마지막으로 확인한 잔액으로 검사합니다.

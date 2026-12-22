@@ -176,7 +176,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var stealth: Boolean by stealthMode::on
     val stealthRestored: Boolean get() = stealthMode.restored
 
-
     // ---- 비용 ----
 
     val usage: UsageRecord get() = spending.usage
