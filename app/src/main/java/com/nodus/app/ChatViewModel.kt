@@ -339,6 +339,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 생성을 마친 답변에는 토큰 수나 오류가 있다. 내용 없이 거절된 답변만 비용밖에 없을 수 있다. */
     private fun markInterrupted(session: ChatSession) = session.copy(
         messages = session.messages.map {
+            if (it.role == Role.ASSISTANT && it.content.isBlank() && it.error == null && it.versions.isNotEmpty()) return@map it.withoutBlank()
             val cut = it.role == Role.ASSISTANT && it.error == null && it.outputTokens == null &&
                 (it.cost == null || it.content.isNotBlank())
             when {
@@ -390,7 +391,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     delay(lag + 1000)
                 }
             } catch (e: IOException) {
-                balance = null
+                // 연결이 잠깐 끊겼다고 알던 잔액을 버리면 비용 검사를 건너뛰게 된다. 키가 거절됐을 때만 지운다.
+                if (e is ApiException && (e.code == 401 || e.code == 403)) balance = null
                 balanceError = describe(e)
             }
         }
@@ -853,7 +855,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // 아직 목록에 없는 새 갈래에서도 다시 생성할 수 있다.
         sessions = listOf(session.copy(messages = kept)) + sessions.filterNot { it.id == session.id }
         // 내용 없이 오류로 끝난 답변은 남겨 둘 이유가 없다.
-        generate(session.id, models, plan, Turn(old?.pages.orEmpty().filter { it.content.isNotBlank() }, extra))
+        generate(session.id, models, plan, Turn(old?.pages.orEmpty().filter { it.content.isNotBlank() }, extra, shown = old?.id))
     }
 
     /** 길이 제한이나 중단, 연결 끊김으로 잘린 답변을 이어서 받는다. */
@@ -905,11 +907,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val left = balance?.remaining
         val limitLeft = Budget.remaining(settings, usage, today())
         val tokens = calibrated(models.first(), systemTokens + history.sumOf(::messageTokens))
-        val plan = SpendPlanner.plan(
-            settings.maxTokens, models.map(catalog::find), tokens, listOfNotNull(left, limitLeft).minOrNull(),
-        )
+        fun plan(available: Double?) = SpendPlanner.plan(settings.maxTokens, models.map(catalog::find), tokens, available)
+        var plan = plan(listOfNotNull(left, limitLeft).minOrNull())
+        // 조회에 실패해 옛 잔액만 안다면 그사이 충전했을 수 있으므로 막지 않고 서버의 판단에 맡긴다.
+        if (plan is SpendPlanner.Plan.Insufficient && balanceError != null) plan = plan(limitLeft)
         if (plan is SpendPlanner.Plan.Send) return plan
-        alert = if (limitLeft != null && (left == null || limitLeft < left)) {
+        alert = if (limitLeft != null && (left == null || limitLeft < left || balanceError != null)) {
             Alert("남은 사용 한도(${formatUsd(limitLeft)})로는 전송할 수 없습니다.", AlertAction.SETTINGS)
         } else if (balance?.isKeyLimit == true) {
             refreshBalance()
@@ -997,7 +1000,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         attaching = true
         viewModelScope.launch {
             try {
-                uris.forEach { pending = pending + files.import(it) }
+                uris.forEach {
+                    // 읽는 사이 목록이 바뀔 수 있어 다 읽은 뒤의 목록에 더한다.
+                    val added = files.import(it)
+                    pending = pending + added
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1017,13 +1024,31 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * 요청 하나의 종류.
      * @property previous 새 답변과 함께 버전으로 묶을 이전 답변들
      * @property extra 요청에만 넣고 대화에는 남기지 않는 메시지
+     * @property shown 새 답변을 받기 전에 보이던 버전의 ID
      * @property base 이어서 쓸 답변. 있으면 새 메시지를 만들지 않고 이 메시지의 뒤에 붙인다.
      */
     private class Turn(
         val previous: List<ChatMessage> = emptyList(),
         val extra: List<ChatMessage> = emptyList(),
         val base: ChatMessage? = null,
+        val shown: String? = null,
     )
+
+    /** 새 답변이 비어 있으면 [shown]이나 마지막 버전을 다시 보인다. 가려 둔 채 두면 다음 질문에 이전 답변이 빠진다. */
+    private fun ChatMessage.withoutBlank(shown: String? = null): ChatMessage {
+        if (content.isNotBlank() || versions.isEmpty()) return this
+        return ChatMessage.of(versions, versions.indexOfFirst { it.id == shown }.takeIf { it >= 0 } ?: versions.lastIndex)
+    }
+
+    /** 다시 생성하거나 검토를 맡긴 답변이 내용 없이 끝났으면 이전 답변으로 되돌리고 이유를 알린다. */
+    private fun restorePrevious(sessionId: String, turn: Turn) {
+        val blank = sessions.firstOrNull { it.id == sessionId }?.messages?.lastOrNull()
+            ?.takeIf { it.role == Role.ASSISTANT && it.content.isBlank() && it.versions.isNotEmpty() } ?: return
+        replaceMessage(sessionId, blank.id) { it.withoutBlank(turn.shown) }
+        if (blank.error != ChatMessage.STOPPED) {
+            alert = Alert("${blank.error ?: "모델이 답변을 거절했습니다."}\n\n새 답변을 받지 못해 이전 답변을 유지합니다.")
+        }
+    }
 
     private fun generate(sessionId: String, models: List<String>, plan: SpendPlanner.Plan.Send, turn: Turn = Turn()) {
         val config = settings
@@ -1037,24 +1062,24 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 // models 라우팅으로 이미 예비 모델이 답했다면 다시 시도할 이유가 없다.
                 val servedByFallback = fallback != null && sameModel(first.model, fallback)
                 if (fallback != null && first.refused && !servedByFallback) {
-                    replaceMessage(sessionId, first.messageId) {
-                        ChatMessage(
-                            id = it.id,
-                            role = Role.NOTICE,
-                            content = "응답 거절 감지 · 예비 모델($fallback)로 자동 전환",
-                        )
-                    }
-                    // 첫 응답의 비용이 반영된 잔액과 한도로 다시 검사한다.
-                    val history = sessions.firstOrNull { it.id == sessionId }?.messages.orEmpty()
+                    // 첫 응답의 비용이 반영된 잔액과 한도로 다시 검사한다. 보낼 수 없으면 거절한 답변을 그대로 둔다.
+                    val history = sessions.firstOrNull { it.id == sessionId }?.messages.orEmpty().filterNot { it.id == first.messageId }
                     val next = preflight(history + turn.extra, listOf(fallback))
                     if (next != null) {
+                        replaceMessage(sessionId, first.messageId) {
+                            ChatMessage(
+                                id = it.id,
+                                role = Role.NOTICE,
+                                content = "응답 거절 감지 · 예비 모델($fallback)로 자동 전환",
+                            )
+                        }
                         attempt(config, sessionId, fallback, null, next, turn)
-                    } else if (turn.previous.isNotEmpty()) {
-                        append(sessionId, ChatMessage.of(turn.previous, turn.previous.lastIndex))
                     }
                 }
-                if (config.notifyDone && !visible && !stealth) AnswerNotice.show(getApplication())
+                val failed = sessions.firstOrNull { it.id == sessionId }?.messages?.lastOrNull()?.error != null
+                if (config.notifyDone && !visible && !stealth) AnswerNotice.show(getApplication(), failed)
             } finally {
+                restorePrevious(sessionId, turn)
                 streamingSessionId = null
                 persist(sessionId)
                 refreshBalance()

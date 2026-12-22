@@ -16,7 +16,7 @@ object AnswerNotice {
     private const val CHANNEL = "answers"
     private const val ID = 2
 
-    fun show(context: Context) {
+    fun show(context: Context, failed: Boolean) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "답변 완료", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -24,7 +24,7 @@ object AnswerNotice {
             ID,
             Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("답변이 완료되었습니다")
+                .setContentTitle(if (failed) "답변을 끝까지 받지 못했습니다" else "답변이 완료되었습니다")
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build(),

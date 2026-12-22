@@ -87,6 +87,22 @@ class OpenRouterClientTest {
         assertFalse(fail() is ApiException)
     }
 
+    /** 상태 코드가 200이어도 SSE 대신 오류 JSON이 오거나, 마지막 청크에만 오류가 적히기도 한다. */
+    @Test
+    fun reportsErrorsInsideSuccessfulResponses() {
+        server.enqueue(MockResponse().setBody("{\n  \"error\": {\"code\": 429, \"message\": \"slow down\"}\n}"))
+        server.enqueue(MockResponse().setBody("""{"error":"overloaded"}"""))
+        server.enqueue(sse("""{"id":"g","choices":[{"delta":{"content":"x"},"finish_reason":"error","error":{"code":503,"message":"busy"}}]}""", "[DONE]"))
+        server.enqueue(sse("""{"id":"g","error":{"code":"server_error","message":"broken"},"choices":[]}"""))
+        server.enqueue(MockResponse().setBody("<html>login</html>"))
+        fun fail() = assertThrows(IOException::class.java) { runBlocking { client.stream("K", body).toList() } }
+        (fail() as ApiException).let { assertEquals(429, it.code); assertEquals("slow down", it.message) }
+        (fail() as ApiException).let { assertEquals(0, it.code); assertEquals("overloaded", it.message) }
+        (fail() as ApiException).let { assertEquals(503, it.code); assertEquals("busy", it.message) }
+        (fail() as ApiException).let { assertEquals(0, it.code); assertEquals("broken", it.message) }
+        fail().let { assertFalse(it is ApiException); assertFalse("끊겼" in it.message.orEmpty()) }
+    }
+
     @Test
     fun stopsPromptlyWhenCollectorStops() = runBlocking {
         val chunk = """{"id":"g","choices":[{"delta":{"content":"x"}}]}"""

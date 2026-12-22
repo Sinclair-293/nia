@@ -189,7 +189,7 @@ fun SettingsScreen(vm: ChatViewModel) {
                     color = if (vm.balance?.let { it.remaining <= 0 } == true) Palette.Error else Palette.Text,
                 )
             }
-            vm.balanceError?.let { ErrorText("잔액 조회 실패: $it") }
+            vm.balanceError?.let { ErrorText("잔액 조회 실패: $it" + if (vm.balance != null) " (마지막으로 확인한 잔액 표시)" else "") }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SoftButton(vm::refreshBalance) { Text("새로고침") }
                 SoftButton(openTopUp) { Text("충전") }

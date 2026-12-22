@@ -47,7 +47,7 @@ private fun plainMath(tex: String): String {
         s = root.replace(s) { "√" + grouped(it.groupValues[1]) }
         if (s == before) break
     }
-    s = command.replace(s, ::symbol)
+    s = command.replace(s, ::symbol).replace('\uE002', '^').replace('\uE003', '_')
     s = Regex("""\\([%$#&_])""").replace(s) { it.groupValues[1] }.replace("&", " ")
     s = s.replace("{", "").replace("}", "").replace('\uE000', '{').replace('\uE001', '}')
     return s.lines().map { it.trim().replace(Regex(" {2,}"), " ") }.filter { it.isNotEmpty() }.joinToString("\n")
@@ -57,14 +57,16 @@ private fun grouped(text: String) = text.trim().let { if (it.length <= 1 || it.a
 
 private fun symbol(match: MatchResult) = symbols[match.groupValues[1]] ?: match.groupValues[1]
 
+/** 유니코드 글자가 없으면 ^(ab)처럼 쓴다. 되풀이할 때 다시 첨자로 읽히지 않도록 기호를 임시 글자로 바꿔 둔다. */
 private fun scripted(up: Boolean, text: String): String {
+    val mark = if (up) '\uE002' else '\uE003'
     val from = if (up) "0123456789+-=()n i".replace(" ", "") else "0123456789+-=()aeioxhklmnpst"
     val to = if (up) "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ" else "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑᵢₒₓₕₖₗₘₙₚₛₜ"
     return when {
         text == "°" -> text
         text.isNotEmpty() && text.all { it in from } -> text.map { to[from.indexOf(it)] }.joinToString("")
-        text.length == 1 -> (if (up) "^" else "_") + text
-        else -> (if (up) "^" else "_") + "($text)"
+        text.length == 1 -> "$mark$text"
+        else -> "$mark($text)"
     }
 }
 

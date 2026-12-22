@@ -214,15 +214,22 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
         val source = response.body?.source() ?: throw IOException("응답 본문이 비어 있습니다.")
         var finished = false
         var metaSent = false
+        // 상태 코드가 200이어도 SSE가 아니라 오류 JSON이 올 수 있어, 첫 데이터가 오기 전의 글을 모아 둔다.
+        val other = StringBuilder()
+        var streamed = false
         while (true) {
             val line = source.readUtf8Line() ?: break
             // ": OPENROUTER PROCESSING" 같은 주석(keep-alive)과 빈 줄은 건너뛴다.
-            if (!line.startsWith("data:")) continue
+            if (!line.startsWith("data:")) {
+                if (!streamed && !line.startsWith(":") && other.length < MAX_ERROR_BODY) other.append(line).append('\n')
+                continue
+            }
+            streamed = true
             val data = line.removePrefix("data:").trim()
             if (data == "[DONE]") return
             val chunk = runCatching { JsonParser.parseString(data).asJsonObject }.getOrNull() ?: continue
 
-            chunk.obj("error")?.let { throw ApiException(it.int("code") ?: 0, it.str("message") ?: "스트리밍 오류") }
+            errorIn(chunk)?.let { throw it }
 
             if (!metaSent) {
                 val id = chunk.str("id")
@@ -240,6 +247,9 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
                 val url = cite.str("url") ?: return@forEach
                 emit(StreamEvent.Cite(Citation(cite.str("title") ?: url, url)))
             }
+            if (choice != null && (choice.has("error") || choice.str("finish_reason") == "error")) {
+                throw errorIn(choice) ?: ApiException(0, "모델 제공사에서 오류가 발생했습니다.")
+            }
             choice?.str("finish_reason")?.let {
                 finished = true
                 if (!emit(StreamEvent.Finish(it))) return
@@ -249,7 +259,10 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
                 if (!emit(StreamEvent.Usage(it.dbl("cost"), it.int("completion_tokens"), it.int("prompt_tokens"), reasoning))) return
             }
         }
-        if (!finished) throw IOException("응답이 끝나기 전에 연결이 끊겼습니다.")
+        if (finished) return
+        if (streamed || other.isBlank()) throw IOException("응답이 끝나기 전에 연결이 끊겼습니다.")
+        throw runCatching { JsonParser.parseString(other.toString()).asJsonObject }.getOrNull()?.let(::errorIn)
+            ?: IOException("서버가 답변이 아닌 다른 형식의 응답을 보냈습니다. 네트워크의 로그인 페이지나 프록시를 확인하세요.")
     }
 
     /** 키가 유효하지 않으면 ApiException(401)을 던진다. */
@@ -311,10 +324,21 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
     }
 
     private fun apiError(code: Int, body: String): ApiException {
-        val error = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()?.obj("error")
-        val detail = error?.obj("metadata")?.str("raw")?.take(300)
-        val message = error?.str("message") ?: body.take(200).ifBlank { "알 수 없는 오류" }
-        return ApiException(code, if (detail == null) message else "$message ($detail)")
+        val error = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()?.let(::errorIn)
+        return ApiException(code, error?.message ?: body.take(200).ifBlank { "알 수 없는 오류" })
+    }
+
+    /** "error" 항목을 읽는다. 객체가 보통이지만 글자만 오기도 하고, code가 숫자가 아니면 0으로 둔다. */
+    private fun errorIn(json: JsonObject): ApiException? {
+        json.str("error")?.let { return ApiException(0, it) }
+        val error = json.obj("error") ?: return null
+        val message = error.str("message") ?: "알 수 없는 오류"
+        val detail = error.obj("metadata")?.str("raw")?.take(300)
+        return ApiException(error.int("code") ?: 0, if (detail == null) message else "$message ($detail)")
+    }
+
+    private companion object {
+        const val MAX_ERROR_BODY = 64 * 1024
     }
 }
 

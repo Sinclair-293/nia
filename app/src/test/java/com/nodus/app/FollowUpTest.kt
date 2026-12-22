@@ -139,4 +139,9 @@ class FollowUpTest {
         assertEquals(emptyList<String>(), urls("`https://a.b`"))
         assertEquals("취소 굵기울", inlineText("~~취소~~ ***굵기울***").text)
     }
+
+    @Test
+    fun keepsParenthesesOfScriptsWithoutUnicodeForm() {
+        assertEquals("addr_(ret) = x^(ab)", renderMath("\\(addr_{ret} = x^{ab}\\)"))
+    }
 }
