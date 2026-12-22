@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -469,18 +470,30 @@ private fun Composer(vm: ChatViewModel) {
             }
         }
         if (LocalLayout.current == Layout.PHONE) Estimate(vm, Modifier.fillMaxWidth().padding(top = 3.dp))
-        CompactTextField(
-            vm.input,
-            { vm.input = it },
-            "메시지, /hex, /offset, /nc, /기억해",
-            readOnly = vm.compressing || vm.scanning, // 압축 중에 고친 글이 전송 후 사라지지 않게 한다.
-            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp).onPreviewKeyEvent {
-                // 태블릿 키보드: Ctrl+Enter로 보낸다.
-                val hit = it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.Enter
-                if (hit) vm.send()
-                hit
-            },
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            CompactTextField(
+                vm.input,
+                { vm.input = it },
+                "enter",
+                readOnly = vm.compressing || vm.scanning, // 압축 중에 고친 글이 전송 후 사라지지 않게 한다.
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).onPreviewKeyEvent {
+                    // 태블릿 키보드: Ctrl+Enter로 보낸다.
+                    val hit = it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.Enter
+                    if (hit) vm.send()
+                    hit
+                },
+            )
+            if (streaming) {
+                MainButton(Icons.Rounded.Stop, "중단", Palette.Error, onClick = vm::stop)
+            } else {
+                val ready = !vm.preparing && (vm.input.isNotBlank() || vm.pending.isNotEmpty())
+                MainButton(Icons.AutoMirrored.Rounded.Send, "전송", Palette.UserBubble, ready, vm::send)
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             SmallIcon(Icons.Rounded.AttachFile, "파일 첨부", enabled = !vm.preparing) { picker.launch("*/*") }
             ScanButton(vm)
@@ -495,12 +508,22 @@ private fun Composer(vm: ChatViewModel) {
                 TextAction("에러 분석", typed, onClick = vm::analyzeInput)
                 TextAction("압축 전송", typed, onClick = vm::compressAndSend)
             }
-            if (streaming) {
-                SmallIcon(Icons.Rounded.Stop, "중단", Palette.Error, onClick = vm::stop)
-            } else {
-                val ready = !vm.preparing && (vm.input.isNotBlank() || vm.pending.isNotEmpty())
-                SmallIcon(Icons.AutoMirrored.Rounded.Send, "전송", Palette.Blue, ready, vm::send)
-            }
+        }
+    }
+}
+
+/** 엄지로 누르기 쉬운 크기의 전송/중단 버튼. */
+@Composable
+private fun MainButton(icon: ImageVector, description: String, color: Color, enabled: Boolean = true, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(56.dp, 48.dp),
+        enabled = enabled,
+        color = if (enabled) color else Palette.Raised,
+        shape = RoundedCornerShape(4.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, description, Modifier.size(26.dp), tint = if (enabled) Color.White else Palette.Disabled)
         }
     }
 }
@@ -534,6 +557,7 @@ fun CompactTextField(
             Box(
                 Modifier.background(Palette.Surface, RoundedCornerShape(4.dp))
                     .border(1.dp, Palette.Border, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
                 if (value.isEmpty()) Text(placeholder, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 1, color = Palette.Muted)
                 content()

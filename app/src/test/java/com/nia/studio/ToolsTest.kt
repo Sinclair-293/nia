@@ -13,6 +13,7 @@ import com.nia.studio.logic.Netcat
 import com.nia.studio.logic.OcrLine
 import com.nia.studio.logic.SpendPlanner
 import com.nia.studio.logic.calibrate
+import com.nia.studio.logic.hasHangul
 import com.nia.studio.logic.layoutOcr
 import com.nia.studio.logic.priceRuleLabel
 import com.nia.studio.logic.rate
@@ -25,15 +26,22 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.time.ZonedDateTime
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -212,6 +220,29 @@ class ToolsTest {
         assertTrue((System.nanoTime() - start) / 1e9 < 2)
     }
 
+    @Test
+    fun stoppingNcIsNeverReportedAsError() = runBlocking {
+        val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) {
+            while (true) runCatching { server.accept().use { while (true) it.getOutputStream().write(65) } }
+        }
+        val failures = AtomicInteger()
+        repeat(300) {
+            val started = CompletableDeferred<Unit>()
+            // 앱의 Main.immediate처럼 취소한 자리에서 바로 정리 코드가 실행되어야 순서가 뒤바뀌는 문제가 드러난다.
+            val job = launch(Dispatchers.Unconfined) {
+                try {
+                    TcpClient().exchange("127.0.0.1", server.localPort, ByteArray(0)).collect { if (it is TcpEvent.Data) started.complete(Unit) }
+                } catch (_: IOException) {
+                    failures.incrementAndGet()
+                }
+            }
+            withTimeout(5000) { started.await() }
+            job.cancelAndJoin()
+        }
+        assertEquals(0, failures.get())
+    }
+
     // ---- OCR ----
 
     /** 폭 10, 높이 20인 글자로 쓴 글을 angle만큼 기울여 찍은 것처럼 만든다. */
@@ -231,7 +262,19 @@ class ToolsTest {
             )
             assertEquals("$angle", "int main() {\n    char buf;       0x7ffe\n        gets(buf);\n}", layoutOcr(lines))
         }
+        // 한글은 두 칸 폭이므로 뒤에 오는 주석의 자리가 밀리지 않아야 한다.
+        fun wide(text: String, column: Int, row: Int, cells: Int) = line("x".repeat(cells), column, row).copy(text = text)
+        val mixed = listOf(wide("오류: 권한 없음", 4, 0, 15), line("// EACCES", 24, 0), line("open(path);", 0, 1), line("// EACCES", 24, 1))
+        assertEquals("    오류: 권한 없음     // EACCES\nopen(path);             // EACCES", layoutOcr(mixed))
         assertEquals("", layoutOcr(emptyList()))
         assertEquals("", layoutOcr(listOf(line(" ", 0, 0))))
+    }
+
+    @Test
+    fun usesKoreanModelOnlyForKoreanText() {
+        assertTrue(hasHangul(listOf(line("변수 x", 0, 0))))
+        assertTrue(hasHangul(listOf(line("값 = 1", 0, 0), line("끝", 0, 1))))
+        assertFalse(hasHangul(listOf(line("int main() {", 0, 0), line("이", 0, 1))))
+        assertFalse(hasHangul(listOf(line("ㅣ ㅡ ㅇ", 0, 0))))
     }
 }

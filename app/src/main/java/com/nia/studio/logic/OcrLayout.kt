@@ -12,6 +12,15 @@ data class OcrLine(val text: String, val x0: Float, val y0: Float, val x1: Float
     val width get() = hypot(x1 - x0, y1 - y0)
 }
 
+/** 획 하나를 한글로 잘못 읽은 것과 구별하려고 두 글자 이상일 때만 한글이 있다고 본다. */
+fun hasHangul(lines: List<OcrLine>): Boolean = lines.sumOf { line -> line.text.count { it in '가'..'힣' } } >= 2
+
+/** 고정폭 화면에서 차지하는 칸 수. 한글, 한자, 가나와 전각 문자는 두 칸이다. */
+private fun columns(text: CharSequence): Int = text.sumOf { c ->
+    val wide = c in '\u1100'..'\u115F' || c in '\u2E80'..'\uA4CF' || c in '가'..'힣' || c in '\uF900'..'\uFAFF' || c in '\uFF00'..'\uFF60'
+    if (wide) 2 else 1
+}
+
 /**
  * OCR은 위치가 붙은 조각을 순서 없이 돌려준다. 사진의 기울기를 바로잡고, 같은 높이의 조각을 한 줄로 이어
  * 코드의 들여쓰기와 열 간격을 공백으로 되살린다.
@@ -39,7 +48,7 @@ fun layoutOcr(lines: List<OcrLine>): String {
         val base = row?.first()
         if (base != null && abs(piece.middle - base.middle) < minOf(piece.height, base.height) / 2) row += piece else rows += mutableListOf(piece)
     }
-    val charWidths = pieces.map { (it.right - it.left) / it.text.length }.sorted()
+    val charWidths = pieces.map { (it.right - it.left) / columns(it.text) }.sorted()
     val charWidth = charWidths[charWidths.size / 2]
     val margin = pieces.minOf { it.left }
     return rows.joinToString("\n") { row ->
@@ -47,7 +56,7 @@ fun layoutOcr(lines: List<OcrLine>): String {
             for (piece in row.sortedBy { it.left }) {
                 val column = ((piece.left - margin) / charWidth).roundToInt()
                 // 글자 폭이 고르지 않아 자리가 겹쳐도 낱말은 띄운다.
-                val gap = if (isEmpty()) column else maxOf(1, column - length)
+                val gap = if (isEmpty()) column else maxOf(1, column - columns(this))
                 append(" ".repeat(gap.coerceIn(0, 120))).append(piece.text)
             }
         }

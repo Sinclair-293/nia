@@ -13,6 +13,7 @@ import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 sealed interface TcpEvent {
@@ -54,9 +55,10 @@ class TcpClient(private val timeout: Int = 3000, private val total: Long = 30_00
                 }
                 close()
             } catch (e: IOException) {
-                close(e)
+                // 사용자가 중단해 소켓을 닫았을 때 나는 오류는 통신 오류가 아니다.
+                if (this@callbackFlow.isActive) close(e)
             } catch (e: RuntimeException) {
-                close(IOException(e.message, e))
+                if (this@callbackFlow.isActive) close(IOException(e.message, e))
             }
         }
         awaitClose {

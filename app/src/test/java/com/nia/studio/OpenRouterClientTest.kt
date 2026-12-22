@@ -14,8 +14,13 @@ import com.nia.studio.net.StreamEvent
 import com.nia.studio.net.parseModels
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -162,5 +167,27 @@ class OpenRouterClientTest {
         assertEquals("images", models[1].usage)
         assertTrue(models[2].chat && models[2].promptPrice == null && models[2].maxOutput == null)
         assertTrue(parseModels("oops").isEmpty())
+    }
+
+    /** 중단 때문에 끊긴 연결이 통신 오류로 보이면, 압축 전송이 중단을 무시하고 메시지를 보낸다. */
+    @Test
+    fun stoppingIsNeverReportedAsNetworkError() = runBlocking {
+        val chunk = """data: {"id":"g","choices":[{"delta":{"content":"x"}}]}""" + "\n\n"
+        val failures = AtomicInteger()
+        repeat(300) {
+            server.enqueue(MockResponse().setBody(chunk.repeat(2000)).throttleBody(chunk.length.toLong() * 20, 1, TimeUnit.MILLISECONDS))
+            val started = CompletableDeferred<Unit>()
+            // 앱의 Main.immediate처럼 취소한 자리에서 바로 정리 코드가 실행되어야 순서가 뒤바뀌는 문제가 드러난다.
+            val job = launch(Dispatchers.Unconfined) {
+                try {
+                    client.stream("K", body).collect { started.complete(Unit) }
+                } catch (_: IOException) {
+                    failures.incrementAndGet()
+                }
+            }
+            started.await()
+            job.cancelAndJoin()
+        }
+        assertEquals(0, failures.get())
     }
 }

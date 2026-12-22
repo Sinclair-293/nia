@@ -8,8 +8,11 @@ import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizerOptionsInterface
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.nia.studio.logic.OcrLine
+import com.nia.studio.logic.hasHangul
 import com.nia.studio.logic.layoutOcr
 import java.io.File
 import java.io.IOException
@@ -38,7 +41,11 @@ class TextScanner(private val context: Context) {
     /** 실패하면 사용자에게 보여줄 메시지가 담긴 IOException을 던진다. 글자가 없으면 빈 문자열이다. */
     suspend fun scan(uri: Uri): String = withContext(Dispatchers.IO) {
         try {
-            layoutOcr(recognize(decode(uri)))
+            val bitmap = decode(uri)
+            val korean = recognize(bitmap, KoreanTextRecognizerOptions.Builder().build())
+            // 한글이 없는 코드나 로그는 영문 전용 모델의 결과를 쓴다.
+            val lines = if (hasHangul(korean)) korean else recognize(bitmap, TextRecognizerOptions.DEFAULT_OPTIONS).ifEmpty { korean }
+            layoutOcr(lines)
         } catch (e: IOException) {
             throw IOException("이미지를 읽을 수 없습니다. ${e.message.orEmpty()}".trim(), e)
         } catch (e: SecurityException) {
@@ -64,8 +71,8 @@ class TextScanner(private val context: Context) {
             }
         }
 
-    private suspend fun recognize(bitmap: Bitmap): List<OcrLine> {
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private suspend fun recognize(bitmap: Bitmap, model: TextRecognizerOptionsInterface): List<OcrLine> {
+        val recognizer = TextRecognition.getClient(model)
         return try {
             val text = suspendCancellableCoroutine<Text> { continuation ->
                 recognizer.process(InputImage.fromBitmap(bitmap, 0))

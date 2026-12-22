@@ -73,6 +73,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -569,6 +570,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 compressing = false
             }
+            ensureActive() // 중단했다면 여기서 끝나고 보내지 않는다.
             if (currentId != sessionId) {
                 alert = Alert("압축하는 동안 다른 대화로 이동해 보내지 않았습니다. 입력한 글은 그대로 있습니다.")
                 return@launch

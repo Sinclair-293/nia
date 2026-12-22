@@ -23,6 +23,7 @@ import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
@@ -165,20 +166,23 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
         val call = http.newCall(request)
+
+        /** 사용자가 중단해 연결을 끊었을 때 나는 오류는 통신 오류가 아니다. */
+        fun fail(e: IOException) {
+            if (isActive) close(e)
+        }
         call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                close(e)
-            }
+            override fun onFailure(call: Call, e: IOException) = fail(e)
 
             override fun onResponse(call: Call, response: Response) {
                 try {
                     response.use { read(it) { event -> trySendBlocking(event).isSuccess } }
                     close()
                 } catch (e: IOException) {
-                    close(e)
+                    fail(e)
                 } catch (e: RuntimeException) {
                     // 예상과 다른 형식의 응답 때문에 앱이 종료되지 않게 한다.
-                    close(IOException("응답을 해석할 수 없습니다.", e))
+                    fail(IOException("응답을 해석할 수 없습니다.", e))
                 }
             }
         })
