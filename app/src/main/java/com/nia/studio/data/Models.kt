@@ -64,6 +64,8 @@ data class AppSettings(
     val fallbackModel: String = "deepseek/deepseek-r1-0528",
     val autoFallback: Boolean = true,
     val temperature: Double = 0.7,
+    /** ReasoningEffort 이름 */
+    val reasoningEffort: String = "AUTO",
     /** 최근에 고른 모델. 드롭다운 맨 위에 보여준다. */
     val recentModels: List<String> = emptyList(),
     /** 답변 길이 상한. 0이면 모델과 크레딧이 허용하는 만큼 쓴다. */
@@ -129,6 +131,15 @@ data class ModelInfo(
     val created: Long = 0,
     /** 입력 길이나 시간대에 따라 달라지는 가격 */
     val priceRules: List<PriceRule> = emptyList(),
+    /** 추론 모델이 아니거나 모르면 null이다. */
+    val reasoning: ReasoningSupport? = null,
+)
+
+/** efforts가 비어 있으면 강도를 고를 수 없는 모델이다. mandatory면 추론을 끌 수 없다. */
+data class ReasoningSupport(
+    val efforts: List<String> = emptyList(),
+    val mandatory: Boolean = false,
+    val defaultEffort: String = "",
 )
 
 data class MemoryItem(

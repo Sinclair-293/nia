@@ -368,7 +368,7 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
 }
 
 @Composable
-fun TextAction(text: String, enabled: Boolean = true, color: Color = Palette.Blue, onClick: () -> Unit) = Text(
+fun TextAction(text: String, enabled: Boolean = true, color: Color = Palette.Highlight, onClick: () -> Unit) = Text(
     text,
     Modifier.clickable(enabled = enabled, onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
     fontSize = LocalLayout.current.actionSize,
@@ -498,7 +498,7 @@ private fun Composer(vm: ChatViewModel) {
             SmallIcon(Icons.Rounded.AttachFile, "파일 첨부", enabled = !vm.preparing) { picker.launch("*/*") }
             ScanButton(vm)
             val web = vm.settings.webSearch
-            SmallIcon(Icons.Rounded.TravelExplore, if (web) "웹 검색 켜짐" else "웹 검색 꺼짐", if (web) Palette.Blue else Palette.Muted) {
+            SmallIcon(Icons.Rounded.TravelExplore, if (web) "웹 검색 켜짐" else "웹 검색 꺼짐", if (web) Palette.Highlight else Palette.Muted) {
                 vm.updateSettings { it.copy(webSearch = !it.webSearch) }
             }
             // 폰에서는 버튼 옆에 다 들어가지 않아 입력창 위에 따로 보여 준다.
@@ -549,7 +549,7 @@ fun CompactTextField(
         },
         modifier = modifier,
         textStyle = TextStyle(color = Palette.Text, fontFamily = JetBrainsMono, fontSize = 14.sp, lineHeight = 19.sp),
-        cursorBrush = SolidColor(Palette.Blue),
+        cursorBrush = SolidColor(Palette.Highlight),
         singleLine = singleLine,
         readOnly = readOnly,
         maxLines = if (singleLine) 1 else 6,
@@ -585,7 +585,12 @@ fun ApiKeyForm(vm: ChatViewModel, onSaved: () -> Unit = {}) {
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
-        Button({ vm.saveApiKey(key) }, enabled = key.isNotBlank() && !vm.checkingKey, shape = RoundedCornerShape(4.dp)) {
+        Button(
+            { vm.saveApiKey(key) },
+            enabled = key.isNotBlank() && !vm.checkingKey,
+            shape = RoundedCornerShape(4.dp),
+            colors = filledColors(),
+        ) {
             Text(if (vm.checkingKey) "확인 중" else "확인 후 저장")
         }
     }

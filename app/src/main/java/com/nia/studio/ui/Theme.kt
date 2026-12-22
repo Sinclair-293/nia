@@ -2,6 +2,7 @@ package com.nia.studio.ui
 
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -23,23 +24,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nia.studio.R
 
-/** 중립 회색 배경과 하늘색 강조 */
+/** 중립 회색 배경과 진한 초록 강조 */
 object Palette {
-    val Background = Color(0xFF26282B)
-    val Surface = Color(0xFF303236)
-    val Raised = Color(0xFF3B3E42)
-    /** 말풍선과 주요 버튼. 밝은 색이라 위에 올리는 글자는 OnAccent를 쓴다. */
-    val Accent = Color(0xFF7DD3FC)
-    val OnAccent = Color(0xFF10222D)
-    val Code = Color(0xFF1B1C1E)
-    val Border = Color(0xFF4C5055)
+    val Background = Color(0xFF1A1B1D)
+    val Surface = Color(0xFF242528)
+    val Raised = Color(0xFF303236)
+    /** 말풍선과 주요 버튼의 바탕. 어두워서 글자색으로는 쓰지 않는다. */
+    val Accent = Color(0xFF15803D)
+    val OnAccent = Color.White
+    val Code = Color(0xFF101112)
+    val Border = Color(0xFF43474C)
     val Text = Color(0xFFF0F1F2)
     val Muted = Color(0xFFB4B8BD)
 
     /** 누를 수 없는 아이콘 전용. 글자에는 쓰지 않는다. */
-    val Disabled = Color(0xFF80848A)
-    val Blue = Accent
-    val Selected = Color(0xFF2B4E61)
+    val Disabled = Color(0xFF757A80)
+    /** 링크, 제목, 글자 버튼. Accent를 회색 배경에서 읽히는 밝기로 올린 색 */
+    val Highlight = Color(0xFF3DB46A)
+    val Selected = Color(0xFF1D4A30)
     val Error = Color(0xFFFF8A80)
 
     val Keyword = Color(0xFFFF7B72)
@@ -50,12 +52,12 @@ object Palette {
 }
 
 private val colors = darkColorScheme(
-    primary = Palette.Accent,
-    onPrimary = Palette.OnAccent,
+    primary = Palette.Highlight,
+    onPrimary = Palette.Code,
     primaryContainer = Palette.Selected,
     onPrimaryContainer = Palette.Text,
-    secondary = Palette.Blue,
-    onSecondary = Palette.OnAccent,
+    secondary = Palette.Highlight,
+    onSecondary = Palette.Code,
     secondaryContainer = Palette.Selected,
     onSecondaryContainer = Palette.Text,
     background = Palette.Background,
@@ -72,7 +74,7 @@ private val colors = darkColorScheme(
     outline = Palette.Border,
     outlineVariant = Palette.Border,
     error = Palette.Error,
-    onError = Palette.OnAccent,
+    onError = Palette.Code,
 )
 
 /** Galaxy S24+와 Galaxy Tab S11에서 나오는 세 가지 화면. 분할 화면에서도 맞도록 기기 이름이 아니라 창 크기로 고른다. */
@@ -125,6 +127,10 @@ private val typography = Typography().run {
         labelLarge = labelLarge.mono(), labelMedium = labelMedium.mono(), labelSmall = labelSmall.mono(),
     )
 }
+
+/** 채워진 버튼은 진한 초록 바탕에 흰 글자로 그린다. */
+@Composable
+fun filledColors() = ButtonDefaults.buttonColors(containerColor = Palette.Accent, contentColor = Palette.OnAccent)
 
 val LocalLayout = staticCompositionLocalOf { Layout.PHONE }
 

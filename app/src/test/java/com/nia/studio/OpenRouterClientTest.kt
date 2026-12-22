@@ -6,6 +6,11 @@ import com.nia.studio.data.ChatMessage
 import com.nia.studio.data.ModelInfo
 import com.nia.studio.data.PdfEngine
 import com.nia.studio.data.Role
+import com.nia.studio.logic.ReasoningEffort
+import com.nia.studio.logic.appliedOption
+import com.nia.studio.logic.reasoningFor
+import com.nia.studio.logic.reasoningLabel
+import com.nia.studio.logic.reasoningOptions
 import com.nia.studio.net.ApiException
 import com.nia.studio.net.Balance
 import com.nia.studio.net.ChatRequest
@@ -149,6 +154,53 @@ class OpenRouterClientTest {
         assertEquals("plain", messages[2].asJsonObject.get("content").asString)
         assertEquals("""[{"id":"file-parser","pdf":{"engine":"cloudflare-ai"}}]""", json.get("plugins").toString())
         assertFalse(ChatRequest.build(AppSettings(), "a/b", null, "s", history, null).has("plugins"))
+    }
+
+    @Test
+    fun fitsReasoningEffortToEachModel() {
+        val models = parseModels(
+            """{"data":[
+            {"id":"wide","reasoning":{"mandatory":false,"default_effort":"medium","supported_efforts":["max","high","low","none"]}},
+            {"id":"must","reasoning":{"mandatory":true,"supported_efforts":["high","medium","low"]}},
+            {"id":"any","reasoning":{"mandatory":false,"supported_efforts":null}},
+            {"id":"budget","reasoning":{"mandatory":false,"supports_max_tokens":true}},
+            {"id":"switch","reasoning":{"mandatory":false}},
+            {"id":"fixed","reasoning":{"mandatory":true}},
+            {"id":"plain"}
+            ]}""",
+        ).associateBy { it.id }
+
+        fun sent(id: String, effort: ReasoningEffort): String {
+            val choice = reasoningFor(models[id], effort)
+            return ChatRequest.build(AppSettings(), id, null, "s", emptyList(), null, reasoning = choice).get("reasoning")?.toString() ?: "-"
+        }
+        models.keys.forEach { assertEquals("-", sent(it, ReasoningEffort.AUTO)) }
+        ReasoningEffort.entries.forEach {
+            assertEquals("-", sent("plain", it))
+            assertEquals("-", sent("fixed", it))
+            assertEquals("-", sent("unknown", it))
+        }
+        assertEquals("""{"effort":"none"}""", sent("wide", ReasoningEffort.NONE))
+        assertEquals("""{"effort":"low"}""", sent("wide", ReasoningEffort.MINIMAL))
+        assertEquals("""{"effort":"low"}""", sent("wide", ReasoningEffort.MEDIUM))
+        assertEquals("""{"effort":"high"}""", sent("wide", ReasoningEffort.XHIGH))
+        assertEquals("""{"effort":"low"}""", sent("must", ReasoningEffort.NONE))
+        assertEquals("""{"effort":"high"}""", sent("must", ReasoningEffort.MAX))
+        assertEquals("""{"effort":"xhigh"}""", sent("any", ReasoningEffort.XHIGH))
+        assertEquals("""{"effort":"minimal"}""", sent("budget", ReasoningEffort.MINIMAL))
+        assertEquals("""{"effort":"none"}""", sent("switch", ReasoningEffort.NONE))
+        assertEquals("""{"enabled":true}""", sent("switch", ReasoningEffort.HIGH))
+        assertEquals(listOf("자동", "끄기", "낮음", "높음", "최대"), reasoningOptions(models["wide"]).map { it.second })
+        assertEquals(listOf("자동", "낮음", "보통", "높음"), reasoningOptions(models["must"]).map { it.second })
+        assertEquals(listOf("자동", "끄기", "켜기"), reasoningOptions(models["switch"]).map { it.second })
+        listOf("fixed", "plain", "unknown").forEach { assertTrue(reasoningOptions(models[it]).isEmpty()) }
+        // 화면에는 항상 고를 수 있는 선택지 중 하나가 켜져 있어야 한다.
+        for (id in listOf("wide", "must", "any", "budget", "switch")) {
+            val options = reasoningOptions(models[id]).map { it.first }
+            ReasoningEffort.entries.forEach { assertTrue(appliedOption(models[id], it) in options) }
+        }
+        assertEquals("모델 기본값 (보통)", reasoningLabel(models["wide"], ReasoningEffort.AUTO))
+        assertEquals("낮음 (이 모델은 끌 수 없음)", reasoningLabel(models["must"], ReasoningEffort.NONE))
     }
 
     @Test

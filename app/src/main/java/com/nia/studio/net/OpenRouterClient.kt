@@ -11,8 +11,11 @@ import com.nia.studio.data.Citation
 import com.nia.studio.data.ModelInfo
 import com.nia.studio.data.PdfEngine
 import com.nia.studio.data.PriceRule
+import com.nia.studio.data.ReasoningSupport
 import com.nia.studio.data.Role
 import com.nia.studio.logic.Compression
+import com.nia.studio.logic.ReasoningChoice
+import com.nia.studio.logic.ReasoningEffort
 import com.nia.studio.logic.fenced
 import java.io.IOException
 import java.util.Base64
@@ -69,6 +72,7 @@ object ChatRequest {
         history: List<ChatMessage>,
         maxTokens: Int?,
         includeSampling: Boolean = true,
+        reasoning: ReasoningChoice = ReasoningChoice.Default,
         readFile: (Attachment) -> ByteArray? = { null },
     ): JsonObject {
         val slugs = listOfNotNull(model, fallback).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -88,6 +92,11 @@ object ChatRequest {
             if (includeSampling) {
                 addProperty("temperature", if (settings.strictMode) STRICT_TEMPERATURE else settings.temperature)
                 if (settings.strictMode) addProperty("top_p", STRICT_TOP_P)
+            }
+            when (reasoning) {
+                ReasoningChoice.Default -> {}
+                ReasoningChoice.On -> add("reasoning", JsonObject().apply { addProperty("enabled", true) })
+                is ReasoningChoice.Effort -> add("reasoning", JsonObject().apply { addProperty("effort", reasoning.effort.slug) })
             }
             if (maxTokens != null) addProperty("max_tokens", maxTokens)
             val engine = PdfEngine.of(settings.pdfEngine).slug
@@ -349,9 +358,21 @@ fun parseModels(json: String): List<ModelInfo> {
                     completion = rule.dbl("completion") ?: return@mapNotNull null,
                 )
             },
+            reasoning = m.obj("reasoning")?.let(::reasoningSupport),
         )
     }.distinctBy { it.id }
 }
+
+private fun reasoningSupport(json: JsonObject) = ReasoningSupport(
+    efforts = when {
+        // null이면 모든 강도를 받는다는 뜻이다. 강도와 토큰 예산을 바꿔 주는 모델도 마찬가지다.
+        json.get("supported_efforts")?.isJsonNull == true || json.str("supports_max_tokens") == "true" &&
+            !json.has("supported_efforts") -> ReasoningEffort.LEVELS.map { it.slug }
+        else -> json.items("supported_efforts").filter { it.isJsonPrimitive }.map { it.asString }
+    },
+    mandatory = json.str("mandatory") == "true",
+    defaultEffort = json.str("default_effort").orEmpty(),
+)
 
 private fun JsonElement?.present(): JsonElement? = this?.takeIf { !it.isJsonNull }
 internal fun JsonObject.obj(key: String): JsonObject? = get(key).present()?.takeIf { it.isJsonObject }?.asJsonObject

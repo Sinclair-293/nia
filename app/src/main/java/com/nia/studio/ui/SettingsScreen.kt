@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,10 +53,14 @@ import com.nia.studio.data.PdfEngine
 import com.nia.studio.data.PresetMode
 import com.nia.studio.logic.FORMAT_CHIPS
 import com.nia.studio.logic.PromptBuilder
+import com.nia.studio.logic.ReasoningEffort
+import com.nia.studio.logic.appliedOption
 import com.nia.studio.logic.find
 import com.nia.studio.logic.formatUsd
 import com.nia.studio.logic.priceLabel
 import com.nia.studio.logic.priceRuleLabel
+import com.nia.studio.logic.reasoningLabel
+import com.nia.studio.logic.reasoningOptions
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -82,7 +87,7 @@ private fun FullScreen(title: String, onClose: () -> Unit, content: @Composable 
 
 @Composable
 private fun Section(title: String) =
-    Text(title, Modifier.padding(top = 6.dp), color = Palette.Blue, fontWeight = FontWeight.Bold)
+    Text(title, Modifier.padding(top = 6.dp), color = Palette.Highlight, fontWeight = FontWeight.Bold)
 
 @Composable
 private fun Hint(text: String) = Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = Palette.Muted)
@@ -94,7 +99,11 @@ private fun Toggle(title: String, description: String, checked: Boolean, onChang
             Text(title)
             Hint(description)
         }
-        Switch(checked, onChange)
+        Switch(
+            checked,
+            onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = Palette.Accent, checkedThumbColor = Palette.OnAccent),
+        )
     }
 }
 
@@ -193,6 +202,21 @@ fun SettingsScreen(vm: ChatViewModel) {
             s.autoFallback,
         ) { v -> vm.updateSettings { it.copy(autoFallback = v) } }
         if (s.autoFallback) ModelRow(vm, "예비 모델", s.fallbackModel) { vm.selectModel(it, asFallback = true) }
+
+        Section("기본 추론 강도")
+        val effort = ReasoningEffort.of(s.reasoningEffort)
+        val options = reasoningOptions(vm.primaryInfo)
+        val applied = appliedOption(vm.primaryInfo, effort)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (item, label) ->
+                FilterChip(item == applied, { vm.updateSettings { it.copy(reasoningEffort = item.name) } }, { Text(label) })
+            }
+        }
+        Hint("주력 모델: " + reasoningLabel(vm.primaryInfo, effort))
+        if (s.autoFallback && s.fallbackModel.isNotBlank()) {
+            Hint("예비 모델: " + reasoningLabel(vm.catalog.find(s.fallbackModel), effort))
+        }
+        Hint("강할수록 어려운 문제에 유리하지만 느리고 비쌉니다. 추론 토큰은 출력 요금으로 과금되고 최대 응답 토큰에 포함됩니다.")
 
         Section("사용 한도")
         Text("오늘 ${formatUsd(vm.usage.today)} · 누적 ${formatUsd(vm.usage.total)} (이 앱에서 사용한 금액)")
@@ -320,6 +344,7 @@ fun MemoryScreen(vm: ChatViewModel) {
                 },
                 enabled = newItem.isNotBlank(),
                 modifier = Modifier.padding(start = 8.dp),
+                colors = filledColors(),
             ) { Text("추가") }
         }
 

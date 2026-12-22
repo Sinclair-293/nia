@@ -107,7 +107,7 @@ fun CodeEditor(state: ArtifactState) {
                                 }
                                 .semantics { contentDescription = "코드 편집기" },
                             textStyle = editorStyle,
-                            cursorBrush = SolidColor(Palette.Blue),
+                            cursorBrush = SolidColor(Palette.Highlight),
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.None,
                                 autoCorrectEnabled = false,

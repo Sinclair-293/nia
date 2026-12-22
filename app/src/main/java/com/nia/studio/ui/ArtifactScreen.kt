@@ -112,7 +112,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                             maxLines = 1,
                             color = if (item == tab) Palette.Text else Palette.Muted,
                         )
-                        Box(Modifier.fillMaxWidth().height(2.dp).background(if (item == tab) Palette.Blue else Palette.Background))
+                        Box(Modifier.fillMaxWidth().height(2.dp).background(if (item == tab) Palette.Highlight else Palette.Background))
                     }
                 }
             }

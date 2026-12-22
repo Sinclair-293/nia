@@ -204,6 +204,7 @@ private fun HistoryDrawer(vm: ChatViewModel, close: () -> Unit) {
             },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(4.dp),
+            colors = filledColors(),
         ) {
             Icon(Icons.Rounded.Add, null)
             Text("새 대화 시작", Modifier.padding(start = 6.dp))

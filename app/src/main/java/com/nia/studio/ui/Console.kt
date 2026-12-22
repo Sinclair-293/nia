@@ -188,6 +188,7 @@ fun ConsoleTab(state: ArtifactState, runner: ConsoleRunner, onAnalyze: (String) 
                 onClick = { onAnalyze(runner.errorLog) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                 shape = RoundedCornerShape(4.dp),
+                colors = filledColors(),
             ) { Text("이 에러 AI로 즉시 분석", fontSize = 13.sp) }
         }
         HorizontalDivider()

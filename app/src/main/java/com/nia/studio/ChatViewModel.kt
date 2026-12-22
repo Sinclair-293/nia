@@ -40,6 +40,8 @@ import com.nia.studio.logic.MESSAGE_OVERHEAD
 import com.nia.studio.logic.NcCommand
 import com.nia.studio.logic.Netcat
 import com.nia.studio.logic.PromptBuilder
+import com.nia.studio.logic.ReasoningChoice
+import com.nia.studio.logic.ReasoningEffort
 import com.nia.studio.logic.RefusalDetector
 import com.nia.studio.logic.RepoFile
 import com.nia.studio.logic.RepoLink
@@ -56,6 +58,7 @@ import com.nia.studio.logic.formatUsd
 import com.nia.studio.logic.languageOf
 import com.nia.studio.logic.makeTitle
 import com.nia.studio.logic.parseMemoryCommand
+import com.nia.studio.logic.reasoningFor
 import com.nia.studio.logic.runLocalCommand
 import com.nia.studio.net.ApiException
 import com.nia.studio.net.Balance
@@ -965,9 +968,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
 
-        suspend fun collect(includeSampling: Boolean) {
+        suspend fun collect(includeSampling: Boolean, reasoningChoice: ReasoningChoice) {
             val body = withContext(Dispatchers.IO) {
-                ChatRequest.build(config, model, fallback, system, history, plan.maxTokens, includeSampling, files::read)
+                ChatRequest.build(config, model, fallback, system, history, plan.maxTokens, includeSampling, reasoningChoice, files::read)
             }
             client.stream(apiKey, body).collect { event ->
                 if (event is StreamEvent.Text || event is StreamEvent.Reasoning) {
@@ -1008,16 +1011,28 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         try {
-            try {
-                collect(includeSampling = true)
-            } catch (e: ApiException) {
-                // 일부 모델은 temperature/top_p(또는 둘의 동시 지정)를 거부하므로 빼고 한 번만 재시도한다.
-                val samplingRejected = e.code == 400 && text.isEmpty() &&
-                    Regex("temperature|top_p|sampling", RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())
-                if (!samplingRejected) throw e
-                collect(includeSampling = false)
+            var sampling = true
+            var choice = reasoningFor(catalog.find(model), ReasoningEffort.of(config.reasoningEffort))
+            while (true) {
+                try {
+                    collect(sampling, choice)
+                    break
+                } catch (e: ApiException) {
+                    // 일부 모델은 temperature/top_p(또는 둘의 동시 지정)나 추론 설정을 거부하므로 거부한 값만 빼고 재시도한다.
+                    fun rejected(names: String) = e.code == 400 && text.isEmpty() && reasoning.isEmpty() &&
+                        Regex(names, RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())
+                    when {
+                        sampling && rejected("temperature|top_p|sampling") -> sampling = false
+                        choice != ReasoningChoice.Default && rejected("reasoning|effort|thinking") -> choice = ReasoningChoice.Default
+                        else -> throw e
+                    }
+                }
             }
             when {
+                finish == "length" && text.isBlank() ->
+                    error = "추론에 응답 토큰을 모두 써서 답변이 나오지 않았습니다. " +
+                        if (plan.limited) "남은 크레딧이나 사용 한도가 적으니 설정에서 추론 강도를 낮춰 주세요."
+                        else "설정에서 추론 강도를 낮추거나 최대 응답 토큰을 늘려 주세요."
                 finish == "length" && plan.limited ->
                     error = "남은 크레딧 또는 사용 한도에 맞춰 답변 길이를 ${plan.maxTokens}토큰으로 줄여 잘렸습니다."
                 finish == "length" -> error = "최대 응답 토큰에 도달해 답변이 잘렸습니다. 설정에서 늘릴 수 있습니다."

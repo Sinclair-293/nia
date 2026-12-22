@@ -117,7 +117,7 @@ private fun inlineText(text: String): AnnotatedString = buildAnnotatedString {
 }
 
 private val linkStyle =
-    TextLinkStyles(SpanStyle(color = Palette.Blue, textDecoration = TextDecoration.Underline))
+    TextLinkStyles(SpanStyle(color = Palette.Highlight, textDecoration = TextDecoration.Underline))
 
 @Composable
 fun MarkdownText(text: String) {
@@ -136,7 +136,7 @@ fun MarkdownText(text: String) {
                     weight = FontWeight.Bold,
                 )
                 is Block.Item -> Row(Modifier.padding(start = (block.depth.coerceAtMost(6) * 14).dp)) {
-                    Text(block.marker, Modifier.padding(end = 6.dp), fontSize = 14.sp, color = Palette.Blue)
+                    Text(block.marker, Modifier.padding(end = 6.dp), fontSize = 14.sp, color = Palette.Highlight)
                     Body(block.text)
                 }
                 is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {

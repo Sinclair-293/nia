@@ -216,7 +216,7 @@ fun ModelDropdown(
                         Text(
                             "'$typed' 직접 사용",
                             Modifier.fillMaxWidth().clickable { pick(typed) }.padding(8.dp),
-                            color = Palette.Blue,
+                            color = Palette.Highlight,
                             fontSize = 12.sp,
                         )
                     }
@@ -242,7 +242,7 @@ private fun registeredOn(model: ModelInfo) = SimpleDateFormat("yy-MM-dd", Locale
 
 @Composable
 private fun GroupLabel(text: String) =
-    Text(text, Modifier.padding(start = 8.dp, top = 6.dp, bottom = 2.dp), fontSize = 11.sp, color = Palette.Blue)
+    Text(text, Modifier.padding(start = 8.dp, top = 6.dp, bottom = 2.dp), fontSize = 11.sp, color = Palette.Highlight)
 
 @Composable
 private fun ModelRow(model: ModelInfo, selected: Boolean, showDate: Boolean = false, onClick: () -> Unit) {

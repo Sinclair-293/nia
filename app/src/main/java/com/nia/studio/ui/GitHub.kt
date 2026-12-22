@@ -67,7 +67,7 @@ fun GitHubSheet(vm: ChatViewModel) {
                 Button({
                     github.closeSheet()
                     vm.screen = Screen.SETTINGS
-                }, shape = buttonShape) { Text("설정 열기") }
+                }, shape = buttonShape, colors = filledColors()) { Text("설정 열기") }
                 return@ModalBottomSheet
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -159,7 +159,7 @@ private fun RepoRow(vm: ChatViewModel, path: String) {
         )
         if (error == null) {
             Row(Modifier.padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button({ file?.let(vm::openRepoFile) }, enabled = file != null, shape = buttonShape) {
+                Button({ file?.let(vm::openRepoFile) }, enabled = file != null, shape = buttonShape, colors = filledColors()) {
                     Text("Artifacts에서 열기", fontSize = 12.sp, maxLines = 1)
                 }
                 OutlinedButton(
