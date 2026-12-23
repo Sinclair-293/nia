@@ -61,8 +61,8 @@ private fun LanguageSection(vm: ChatViewModel) {
             }
         }
         Hint(tr(
-            "화면과 내장 프롬프트에 적용 · 이미 만든 대화와 직접 고친 프롬프트는 바뀌지 않음",
-            "Applies to the app and its built-in prompts · existing chats and prompts you edited stay as they are",
+            "화면과 AI 답변에 적용 · 이미 만든 대화는 바뀌지 않음",
+            "Applies to the app · AI answers follow the language you write in · existing chats stay as they are",
         ))
     }
 }
@@ -129,7 +129,7 @@ private fun SystemPromptSection(vm: ChatViewModel) {
             onValueChange = { v -> vm.updateSettings { it.copy(promptOverrides = it.promptOverrides + (mode.name to v)) } },
             modifier = Modifier.fillMaxWidth(),
             label = { Text(tr("${mode.label} 기본 프롬프트", "${mode.label} default prompt")) },
-            supportingText = { Text(tr("비워 두면 내장 프롬프트 사용", "Leave empty to use the built-in prompt")) },
+            supportingText = { Text(tr("비워 두면 내장 프롬프트 사용 · 토큰 절약을 위해 영어로 전송, 답변은 한국어", "Leave empty to use the built-in prompt")) },
             minLines = 5,
             maxLines = 14,
         )

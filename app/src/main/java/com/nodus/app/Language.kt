@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.Locale
 
-/** 화면과 기본 프롬프트의 언어. label은 다른 언어를 쓰는 동안에도 알아볼 수 있게 그 언어로 적는다. */
+/** 화면의 언어. 한국어면 답변도 한국어로 받는다. label은 다른 언어를 쓰는 동안에도 알아볼 수 있게 그 언어로 적는다. */
 enum class AppLanguage(private val ownName: String?) {
     AUTO(null),
     KO("한국어"),
