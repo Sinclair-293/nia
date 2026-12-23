@@ -72,6 +72,18 @@ object Secrets {
         return if (hits(result).isEmpty()) result else SecretKind.ASSIGNMENT.mark
     }
 
+    /**
+     * 앞을 잘라 낸 글. 자른 자리에 걸린 비밀은 앞부분이 없어 알아볼 수 없으므로, 잘린 줄은 버린다.
+     * 줄이 너무 길면 띄어쓴 곳까지, 그것도 없으면 키에 쓰지 않는 문자까지만 버린다.
+     */
+    fun afterCut(text: String): String {
+        val start = text.take(MAX_CUT)
+        val end = start.indexOf('\n').takeIf { it >= 0 }
+            ?: start.indexOfFirst(Char::isWhitespace).takeIf { it >= 0 }
+            ?: start.indexOfFirst { !it.isLetterOrDigit() && it !in "_-+/=." }
+        return text.substring(end + 1)
+    }
+
     private fun hits(text: String): List<Hit> = buildList {
         keyBlock.findAll(text).forEach { add(Hit(it.range, SecretKind.PRIVATE_KEY)) }
         // 긴 출력은 가운데를 잘라 내므로 시작하는 줄 없이 키의 뒷부분만 남을 수 있다.
@@ -110,4 +122,5 @@ object Secrets {
     }
 
     private const val MAX_PASSES = 5
+    private const val MAX_CUT = 1024
 }

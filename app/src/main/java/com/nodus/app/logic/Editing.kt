@@ -101,6 +101,6 @@ object ErrorAnalysis {
     /** 오류의 핵심은 보통 끝에 있으므로 길면 앞부분을 버린다. */
     private fun block(log: String): String {
         val text = log.trim('\n')
-        return fencedAs(if (text.length > MAX_LOG) tr("(앞부분 생략)\n", "(beginning omitted)\n") + text.takeLast(MAX_LOG) else text, "")
+        return fencedAs(if (text.length > MAX_LOG) tr("(앞부분 생략)\n", "(beginning omitted)\n") + Secrets.afterCut(text.takeLast(MAX_LOG)) else text, "")
     }
 }

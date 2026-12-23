@@ -174,9 +174,10 @@ class Excerpt(private val head: Int = 8 * 1024, private val tail: Int = 8 * 1024
     /** 색을 바꾸는 제어 문자는 지우고, 나머지 보이지 않는 바이트는 \xNN으로 적는다. */
     @Synchronized
     fun text(): String {
-        val omitted = total - first.size() - last.size
-        val middle = if (omitted > 0) tr("\n(중간의 ${omitted}바이트 생략)\n", "\n($omitted bytes omitted here)\n") else ""
-        return if (omitted > 0) plain(first.toByteArray()) + middle + plain(last) else plain(first.toByteArray() + last)
+        if (total == first.size().toLong() + last.size) return plain(first.toByteArray() + last)
+        val end = Secrets.afterCut(last.toString(Charsets.ISO_8859_1)).toByteArray(Charsets.ISO_8859_1) // 글자 하나가 바이트 하나다.
+        val omitted = total - first.size() - end.size
+        return plain(first.toByteArray()) + tr("\n(중간의 ${omitted}바이트 생략)\n", "\n($omitted bytes omitted here)\n") + plain(end)
     }
 
     private fun plain(bytes: ByteArray) =
