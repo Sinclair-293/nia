@@ -202,6 +202,7 @@ private fun Estimate(vm: ChatViewModel, modifier: Modifier) {
     Meta(
         when {
             vm.compressing -> tr("압축 중", "Compressing")
+            vm.judging && vm.settings.parallelPlan -> tr("계획하는 중", "Planning")
             vm.judging -> tr("나눌 수 있는지 판단 중", "Checking if it can be split")
             vm.ncSessionId != null -> tr("TCP 연결 중", "Running /nc")
             vm.sshSessionId != null -> tr("SSH 명령 실행 중", "Running over SSH")

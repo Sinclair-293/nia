@@ -62,8 +62,11 @@ private val privacy get() = listOf(
         "The web preview and console use Android WebView's Safe Browsing to check whether an address is dangerous. Part of a hash of the address may be sent to Google.",
     ),
     tr("병렬 작업", "Parallel work") to tr(
-        "켜고 병렬 버튼을 눌렀을 때만, 대화의 일부와 첨부 파일을 조각을 맡은 모델들에 나눠 보냅니다. 나눌 수 있는지 판단하는 모델에는 최근 대화의 앞부분도 보냅니다. 조각마다 다른 회사의 모델을 고르면 그 회사에도 전달됩니다. '명령 자동 실행'도 켜져 있으면 조각을 맡은 AI들이 본인 서버에서 명령을 스스로 실행하고 그 출력을 각자의 모델에 보냅니다.",
-        "Only when it is on and you tap the parallel button, parts of the chat and attachments are sent to the models that handle each part. The model that decides whether to split also gets excerpts of recent messages. If you choose models from different companies, each of them receives its part. If 'Run commands automatically' is also on, the AIs handling the parts run commands on your server on their own and send the output to their models.",
+        "켜고 병렬 버튼을 눌렀을 때만, 대화의 일부와 첨부 파일을 조각을 맡은 모델들에 나눠 보냅니다. 나눌 수 있는지 판단하는 모델에는 최근 대화의 앞부분도 보냅니다. 조각마다 다른 회사의 모델을 고르면 그 회사에도 전달됩니다. '명령 자동 실행'도 켜져 있으면 조각을 맡은 AI들이 본인 서버에서 명령을 스스로 실행하고 그 출력을 각자의 모델에 보냅니다. ",
+        "Only when it is on and you tap the parallel button, parts of the chat and attachments are sent to the models that handle each part. The model that decides whether to split also gets excerpts of recent messages. If you choose models from different companies, each of them receives its part. If 'Run commands automatically' is also on, the AIs handling the parts run commands on your server on their own and send the output to their models. ",
+    ) + tr(
+        "'결과를 보고 이어서 계획'을 켜면 조각들의 결과를 계획하는 모델과 다른 조각의 모델에도 보냅니다. 이때 비밀로 보이는 값은 찾은 것만 가립니다.",
+        "If 'Keep planning from the results' is on, the results of the parts are also sent to the planning model and to the models of other parts. Secrets that are found are masked first.",
     ),
     tr("웹 검색", "Web search") to tr(
         "켰을 때만 검색합니다. 검색어가 OpenRouter를 거쳐 검색 회사(Exa 또는 모델 제공사의 검색)에 전달됩니다.",

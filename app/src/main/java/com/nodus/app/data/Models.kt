@@ -97,6 +97,8 @@ data class ChatMessage(
  * @property started 차례가 되어 요청을 보냈는지
  * @property done 성공이든 실패든 끝났는지
  * @property seconds 요청을 보내고 끝날 때까지 걸린 시간. 차례를 기다린 시간은 넣지 않는다.
+ * @property after 먼저 끝나야 하는 조각이 몇 번째인지(0부터). 그 결과를 받아서 시작한다. Planner가 이끄는 작업에만 있다.
+ * @property skipped 할 필요가 없어져 시작하지 않고 뺐는지
  */
 data class Piece(
     val title: String = "",
@@ -109,8 +111,13 @@ data class Piece(
     val started: Boolean = false,
     val done: Boolean = false,
     val seconds: Double = 0.0,
+    val after: List<Int> = emptyList(),
+    val skipped: Boolean = false,
 ) {
-    val ok: Boolean get() = done && answer.error == null && answer.content.isNotBlank()
+    val ok: Boolean get() = done && !skipped && answer.error == null && answer.content.isNotBlank()
+
+    /** 다시 실행할 수 있는, 끝내지 못한 조각인지 */
+    val failed: Boolean get() = !ok && !skipped
 
     val cost: Double get() = (turns + answer).sumOf { it.cost ?: 0.0 }
 
@@ -138,6 +145,13 @@ data class MergeReport(
 )
 
 /**
+ * Planner가 이루려는 목표 하나
+ * @property met Planner가 이뤘다고 했고, 근거로 든 조각이 실제로 결과를 냈는지
+ * @property evidence 근거가 된 조각이 몇 번째인지(0부터)
+ */
+data class Goal(val text: String = "", val met: Boolean = false, val evidence: List<Int> = emptyList())
+
+/**
  * 병렬 작업 한 번의 기록
  * @property limit 동시에 실행한 최대 개수
  * @property judge 나눌 수 있는지 판단한 호출. 비용과 모델만 남긴다.
@@ -148,6 +162,9 @@ data class MergeReport(
  * @property requests 서버에 보낸 요청 수. 옵션이 거부되어 다시 보낸 것도 센다.
  * @property seconds 실제로 흐른 시간
  * @property earlierCost 다시 실행해 바뀐 예전 결과에 든 비용
+ * @property goals Planner가 이끄는 작업이면 그 목표. 한 번만 나눈 작업이면 비어 있다.
+ * @property plans 결과를 보고 다시 계획한 호출들. content에는 Planner가 밝힌 이유만 남긴다.
+ * @property planning 지금 다시 계획하는 중인지
  */
 data class Parallel(
     val pieces: List<Piece> = emptyList(),
@@ -160,19 +177,26 @@ data class Parallel(
     val requests: Int = 0,
     val seconds: Double = 0.0,
     val earlierCost: Double = 0.0,
+    val goals: List<Goal> = emptyList(),
+    val plans: List<ChatMessage> = emptyList(),
+    val planning: Boolean = false,
 ) {
+    /** Planner가 결과를 보며 이어서 계획하는 작업인지 */
+    val planned: Boolean get() = goals.isNotEmpty()
+
     /** 합친 글을 끝까지 받았는지 */
     val merged: Boolean get() = merge != null && merge.error == null && merge.content.isNotBlank()
 
-    val cost: Double get() = earlierCost + pieces.sumOf { it.cost } + (listOf(judge) + listOfNotNull(merge, repair)).sumOf { it.cost ?: 0.0 }
+    val cost: Double get() = earlierCost + pieces.sumOf { it.cost } + (listOf(judge) + plans + listOfNotNull(merge, repair)).sumOf { it.cost ?: 0.0 }
 
-    fun has(id: String): Boolean = judge.id == id || merge?.id == id || repair?.id == id || pieces.any { it.has(id) }
+    fun has(id: String): Boolean = judge.id == id || merge?.id == id || repair?.id == id || plans.any { it.id == id } || pieces.any { it.has(id) }
 
     fun update(id: String, change: (ChatMessage) -> ChatMessage): Parallel = copy(
         pieces = pieces.map { it.update(id, change) },
         judge = if (judge.id == id) change(judge) else judge,
         merge = merge?.let { if (it.id == id) change(it) else it },
         repair = repair?.let { if (it.id == id) change(it) else it },
+        plans = plans.map { if (it.id == id) change(it) else it },
     )
 
     /** 다시 합치기 전에 합친 글을 버린다. 든 비용은 남긴다. */
@@ -186,6 +210,9 @@ data class Parallel(
     companion object {
         const val MIN = 2
         const val MAX = 8
+
+        /** Planner가 이끄는 작업 하나에 담을 수 있는 조각 수. 합칠 때 모두 모델 하나에 보낼 수 있어야 한다. */
+        const val MAX_PLANNED = 40
 
         /** 조각 하나와 합치기에 주는 시간(초) */
         const val TIME_LIMIT = 600
@@ -252,6 +279,8 @@ data class AppSettings(
     val ssh: SshServer? = null,
     /** 병렬 작업 버튼을 쓸지 */
     val parallel: Boolean = false,
+    /** 결과가 나올 때마다 Planner가 다음 일을 이어서 계획할지 */
+    val parallelPlan: Boolean = false,
     /** 동시에 실행할 조각 수 */
     val parallelLimit: Int = 3,
     /** 첫 번째 조각을 맡길 모델. 비어 있으면 주력 모델이다. */

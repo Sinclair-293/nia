@@ -8,21 +8,26 @@ import com.nodus.app.data.AppSettings
 import com.nodus.app.data.Attachment
 import com.nodus.app.data.AttachmentStore
 import com.nodus.app.data.ChatMessage
+import com.nodus.app.data.Goal
 import com.nodus.app.data.Parallel
 import com.nodus.app.data.Piece
 import com.nodus.app.data.Role
 import com.nodus.app.data.SshServer
 import com.nodus.app.logic.MergeCheck
 import com.nodus.app.logic.Pieces
+import com.nodus.app.logic.Planner
 import com.nodus.app.logic.PromptBuilder
+import com.nodus.app.logic.ReasoningEffort
 import com.nodus.app.logic.Secrets
 import com.nodus.app.logic.Splitter
 import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.quickEffort
 import com.nodus.app.tr
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -34,6 +39,15 @@ import kotlinx.coroutines.withContext
 
 private const val JUDGE_SECONDS = 180
 private const val JUDGE_TOKENS = 16_000
+
+/** 다시 계획하기 전에 기다리는 시간. 그사이 끝난 조각의 결과까지 한 번에 보낸다. */
+private const val GATHER_MS = 2000L
+
+/** 붐벼서 거절당하면 다시 보내는 횟수. 여러 단계가 이어지는 작업이 한 번의 거절로 끊기지 않게 한다. */
+private const val RETRIES = 2
+
+/** 다음 계획을 이만큼 이어서 받지 못하면 새 일을 더하지 않고, 있는 일만 끝낸다. */
+private const val MAX_MISSES = 2
 
 /** 실행할 수 없는 명령이 이만큼 이어지면 그 조각을 그만둔다. */
 private const val MAX_FAILURES = 3
@@ -51,6 +65,7 @@ private const val ROOM = 0.4
  * @param merger 결과를 합칠 모델
  * @property judged 판단에 든 비용과 시간
  * @property server 조각이 명령을 스스로 실행할 서버. 자동 실행이 꺼져 있으면 null이다.
+ * @property goals Planner가 이끄는 작업이면 그 목표
  */
 class ParallelDraft(
     val sessionId: String,
@@ -62,8 +77,12 @@ class ParallelDraft(
     val typed: Pair<String, List<Attachment>> = "" to emptyList(),
     val judged: Parallel = Parallel(),
     val server: SshServer? = null,
+    val goals: List<Goal> = emptyList(),
     merger: String,
 ) {
+    /** 결과를 보며 이어서 계획하는 작업인지. 다시 시작할 조각이 없어도 다음 계획부터 이어 갈 수 있다. */
+    val planned: Boolean get() = goals.isNotEmpty()
+
     /** 결과를 합칠 모델. 미리보기에서 바꿀 수 있다. */
     var merger by mutableStateOf(merger)
 
@@ -88,32 +107,44 @@ class ParallelWork(
     // ---- 판단 ----
 
     /** 판단만 하는 호출에는 웹 검색과 SSH, 답변 형식을 넣지 않는다. */
-    private fun judgeSettings() = plain().copy(temperature = 0.0, strictMode = false, maxTokens = JUDGE_TOKENS)
+    private fun judgeSettings(careful: Boolean) = plain().let {
+        val effort = quickEffort(catalog.find(it.judgeModel), ReasoningEffort.of(it.reasoningEffort), careful)
+        it.copy(temperature = 0.0, strictMode = false, maxTokens = JUDGE_TOKENS, reasoningEffort = effort.name)
+    }
 
     private fun plain() = config.settings.copy(webSearch = "OFF", sshEnabled = false)
 
     /**
      * 판단할 요청. 보낼 수 없으면 이유를 알리고 null을 돌려준다.
      * @param shell 조각이 명령을 스스로 실행하는지
+     * @param planned 한 번 나누고 끝내지 않고 Planner가 이끌게 할지
      */
-    suspend fun judgeRequest(messages: List<ChatMessage>, shell: Boolean): ModelCall.Request? {
-        val settings = judgeSettings()
+    suspend fun judgeRequest(messages: List<ChatMessage>, shell: Boolean, planned: Boolean): ModelCall.Request? {
+        val settings = judgeSettings(careful = planned)
         val message = ChatMessage(role = Role.USER, content = withContext(Dispatchers.IO) { Splitter.transcript(messages, files::read) })
         val plan = check.plan(listOf(message), listOf(settings.judgeModel), settings) ?: return null
-        val prompt = if (shell) Splitter.PROMPT + "\n\n" + Splitter.SHELL_NOTE else Splitter.PROMPT
+        val prompt = when {
+            planned -> if (shell) Planner.START_PROMPT + "\n\n" + Planner.SHELL_NOTE else Planner.START_PROMPT
+            else -> if (shell) Splitter.PROMPT + "\n\n" + Splitter.SHELL_NOTE else Splitter.PROMPT
+        }
         return ModelCall.Request(settings.judgeModel, PromptBuilder.withLanguage(prompt), listOf(message), settings, plan, JUDGE_SECONDS)
     }
 
-    /** @return 판단과 그 호출의 기록. 응답을 받지 못했으면 나누지 않는 것으로 본다. */
-    suspend fun judge(messages: List<ChatMessage>, request: ModelCall.Request): Pair<Splitter.Verdict, Parallel> {
+    /** @return 판단과 그 호출의 기록. 응답을 받지 못했으면 나누지 않는 것으로 본다. Planner의 계획이면 기록에 목표가 있다. */
+    suspend fun judge(messages: List<ChatMessage>, request: ModelCall.Request, planned: Boolean): Pair<Splitter.Verdict, Parallel> {
         var requests = 0
-        val start = System.nanoTime()
+        val began = System.nanoTime()
         val answer = call.run(UUID.randomUUID().toString(), request, onSend = { requests++ }, onLate = {})
-        val record = Parallel(judge = answer.copy(content = "", reasoning = ""), requests = requests, seconds = secondsSince(start))
+        val record = Parallel(judge = answer.copy(content = "", reasoning = ""), requests = requests, seconds = secondsSince(began))
         val error = answer.error
-        val verdict = if (error != null) Splitter.Verdict.Single(tr("판단하지 못했습니다. $error", "The decision failed. $error"))
-        else withContext(Dispatchers.Default) { Splitter.parse(answer.content, messages) }
-        return verdict to record
+        if (error != null) return Splitter.Verdict.Single(tr("판단하지 못했습니다. $error", "The decision failed. $error")) to record
+        if (!planned) return withContext(Dispatchers.Default) { Splitter.parse(answer.content, messages) } to record
+        val start = withContext(Dispatchers.Default) { Planner.start(answer.content, messages) }
+        return when {
+            start == null -> Splitter.Verdict.Single(tr("계획을 읽을 수 없습니다.", "The plan could not be read.")) to record
+            start.pieces.isEmpty() -> Splitter.Verdict.Single(start.reason.ifEmpty { tr("나눌 필요가 없는 작업입니다.", "The task does not need to be split.") }) to record
+            else -> Splitter.Verdict.Split(start.reason, start.pieces) to record.copy(goals = start.goals)
+        }
     }
 
     // ---- 조각 실행 ----
@@ -167,6 +198,154 @@ class ParallelWork(
         }
         if (work(sessionId, messageId)?.pieces?.all { it.ok } == true) mergeResults(sessionId, messageId)
     }
+
+    // ---- Planner가 이끄는 작업 ----
+
+    /** 처음 맡길 일들을 보낼 수 있는지 미리 본다. 보낼 수 없으면 이유를 알리고 false를 돌려준다. */
+    fun canStart(draft: ParallelDraft, messages: List<ChatMessage>): Boolean {
+        val settings = config.settings.copy(sshEnabled = draft.server != null)
+        val share = settings.parallelLimit.coerceIn(1, Parallel.MAX) + 1
+        val request = messages.takeLast(1).map { it.copy(attachments = emptyList()) } // 첨부는 받는 조각이 시작할 때 본다.
+        return draft.pieces.distinctBy { it.model }.all { check.plan(request, listOf(it.model), settings, share) != null }
+    }
+
+    /**
+     * 조각을 실행하면서, 결과가 나와 자리가 비면 Planner에게 다음 일을 받아 이어 간다. 더 할 일이 없으면 합친다.
+     * 이미 시작한 조각은 사용자가 중단하지 않는 한 끝까지 둔다.
+     */
+    suspend fun runPlanned(sessionId: String, messageId: String, shell: WorkerShell?) = timed(sessionId, messageId) {
+        coroutineScope {
+            val limit = work(sessionId, messageId)?.limit ?: 1
+            val running = mutableSetOf<Int>()
+            val changed = Channel<Unit>(Channel.CONFLATED)
+            // 새 결과가 있어 다시 계획해야 하는지. 이어서 하는데 실행할 조각이 없으면 계획부터 받는다.
+            var news = work(sessionId, messageId)?.pieces.orEmpty().all { it.done }
+            var planning = false
+            var ended = false
+            var misses = 0
+            // 아래의 코루틴은 모두 Main에서만 돌아 값을 동시에 바꾸지 않는다. run()과 같은 이유로 immediate는 쓰지 않는다.
+            while (true) {
+                val pieces = work(sessionId, messageId)?.pieces ?: break
+                val open = shell?.closed == null // 사용자가 명령 실행을 막았으면 새로 시작하지 않는다.
+                val ready = pieces.indices.filter { i -> !pieces[i].done && i !in running && pieces[i].after.all { pieces[it].ok } }
+                if (open) ready.take(limit - running.size).forEach { index ->
+                    running += index
+                    launch(Dispatchers.Main) {
+                        runPlannedPiece(sessionId, messageId, index, shell, limit + 1)
+                        running -= index
+                        news = true
+                        changed.trySend(Unit)
+                    }
+                }
+                // 빈자리가 없으면 계획해도 바로 시작할 수 없으므로, 그동안 나온 결과를 모아 한 번에 묻는다.
+                if (open && news && !planning && !ended && running.size < limit) {
+                    planning = true
+                    launch(Dispatchers.Main) {
+                        if (running.isNotEmpty()) delay(GATHER_MS)
+                        news = false
+                        when (planNext(sessionId, messageId, running, shell != null)) {
+                            Next.GO_ON -> misses = 0
+                            Next.END -> ended = true
+                            Next.MISSED -> if (++misses < MAX_MISSES) news = true else ended = true
+                        }
+                        planning = false
+                        changed.trySend(Unit)
+                    }
+                }
+                if (running.isEmpty() && !planning) break
+                changed.receive()
+            }
+        }
+        // 앞 일이 실패했거나 명령을 실행할 수 없게 되어 시작하지 못한 조각
+        val reason = shell?.closed ?: tr("앞 일이 끝나지 않아 시작하지 않았습니다.", "Not started because an earlier task did not finish.")
+        changeWork(sessionId, messageId) { work ->
+            work.copy(pieces = work.pieces.map {
+                if (it.done) it else it.copy(done = true, answer = it.answer.copy(error = reason))
+            })
+        }
+        if (work(sessionId, messageId)?.pieces?.any { it.ok } == true) mergeResults(sessionId, messageId)
+    }
+
+    /** 조각 하나가 받을 글을 지금까지의 결과로 만들어 실행한다. 다른 Worker의 결과에 든 비밀은 묻지 않고 가린다. */
+    private suspend fun runPlannedPiece(sessionId: String, messageId: String, index: Int, shell: WorkerShell?, share: Int) {
+        fun fail(reason: String) = changeWork(sessionId, messageId) { work ->
+            work.copy(pieces = work.pieces.mapIndexed { i, piece -> if (i == index) piece.copy(done = true, answer = piece.answer.copy(error = reason)) else piece })
+        }
+        val now = work(sessionId, messageId) ?: return
+        val piece = now.pieces[index]
+        val built = Planner.message(piece, index, now, asked(sessionId, messageId))
+            ?: return fail(tr("조각에 필요한 메시지나 파일이 대화에 없습니다.", "A message or file that a part needs is no longer in this chat."))
+        val message = built.copy(content = withContext(Dispatchers.Default) { Secrets.mask(built.content) })
+        val safe = checking.withLock { secrets.checkAll(listOf(tr("조각 ${index + 1}", "Part ${index + 1}") to message)) }?.single()
+            ?: return fail(tr("비밀로 보이는 값이 있어 보내지 않았습니다.", "Not sent because it seems to contain secrets."))
+        try {
+            val settings = config.settings.copy(sshEnabled = shell != null)
+            val plan = check.plan(listOf(safe), listOf(piece.model), settings, share)
+                ?: return fail(tr("잔액이나 사용 한도 또는 모델의 문제로 보내지 못했습니다.", "Could not be sent because of your balance, usage limit, or the model."))
+            val system = PromptBuilder.build(settings, config.personalization) + "\n\n" + Planner.RULE
+            runPiece(sessionId, messageId, index, ModelCall.Request(piece.model, system, listOf(safe), settings, plan, Parallel.TIME_LIMIT, share, retries = RETRIES), shell)
+        } finally {
+            composer.deleteUnused(safe.attachments - message.attachments.toSet())
+        }
+    }
+
+    /** 다시 계획한 뒤에 할 일. [MISSED]는 답을 받지 못했거나 읽을 수 없는 경우다. */
+    private enum class Next { GO_ON, END, MISSED }
+
+    /** 지금까지의 결과를 보내 다음 일을 받고, 대화에 적는다. */
+    private suspend fun planNext(sessionId: String, messageId: String, running: Set<Int>, shell: Boolean): Next {
+        val messages = asked(sessionId, messageId)
+        val now = work(sessionId, messageId) ?: return Next.END
+        val report = Planner.report(messages, now, running)
+        val message = ChatMessage(role = Role.USER, content = withContext(Dispatchers.Default) { Secrets.mask(report) })
+        val settings = judgeSettings(careful = true)
+        val model = settings.judgeModel
+        val plan = check.plan(listOf(message), listOf(model), settings) ?: return Next.END
+        val prompt = if (shell) Planner.STEP_PROMPT + "\n\n" + Planner.SHELL_NOTE else Planner.STEP_PROMPT
+        val request = ModelCall.Request(model, PromptBuilder.withLanguage(prompt), listOf(message), settings, plan, JUDGE_SECONDS, retries = RETRIES)
+        val id = UUID.randomUUID().toString()
+        fun note(call: ChatMessage, reason: String = "") = changeWork(sessionId, messageId) { work ->
+            work.copy(plans = work.plans.map { if (it.id == id) call.copy(content = reason, reasoning = "", cost = it.cost ?: call.cost) else it })
+        }
+        changeWork(sessionId, messageId) { it.copy(planning = true, plans = it.plans + ChatMessage(id = id, role = Role.ASSISTANT, model = model)) }
+        try {
+            val answer = call.run(id, request, { countRequest(sessionId, messageId) }, { late(id, it) }) { note(it) }
+            if (answer.error != null) return Next.MISSED
+            val latest = work(sessionId, messageId) ?: return Next.END
+            val step = withContext(Dispatchers.Default) { Planner.step(answer.content, latest, running.toSet(), messages) }
+            if (step == null) {
+                note(answer.copy(error = tr("계획을 읽을 수 없습니다.", "The plan could not be read.")))
+                return Next.MISSED
+            }
+            note(answer, step.reason)
+            changeWork(sessionId, messageId) { work ->
+                // 계획을 읽는 사이 시작한 조각은 빼지 않는다. 뺀 조각의 결과를 기다리던 것도 함께 뺀다.
+                fun waiting(i: Int) = i !in running && !work.pieces[i].done
+                val gone = work.pieces.indices.filterTo(mutableSetOf()) { waiting(it) && (step.done || it in step.dropped) }
+                do {
+                    val more = gone.addAll(work.pieces.indices.filter { waiting(it) && work.pieces[it].after.any(gone::contains) })
+                } while (more)
+                work.copy(
+                    goals = step.goals,
+                    pieces = work.pieces.mapIndexed { i, piece -> if (i in gone) piece.copy(done = true, skipped = true) else piece } +
+                        if (step.done) emptyList() else step.added.mapIndexed { i, piece -> piece.copy(model = config.settings.pieceModel(work.pieces.size + i)) },
+                )
+            }
+            return if (step.done) Next.END else Next.GO_ON
+        } finally {
+            changeWork(sessionId, messageId) { it.copy(planning = false) }
+            chats.persist(sessionId)
+        }
+    }
+
+    /** 병렬 작업을 시킨 요청까지의 대화 */
+    private fun asked(sessionId: String, messageId: String): List<ChatMessage> {
+        val messages = chats.messages(sessionId)
+        val before = messages.take(messages.indexOfFirst { it.id == messageId })
+        return before.take(before.indexOfLast { it.role == Role.USER } + 1)
+    }
+
+    // ---- 조각 하나 ----
 
     private suspend fun runPiece(sessionId: String, messageId: String, index: Int, request: ModelCall.Request, shell: WorkerShell?) {
         val start = System.nanoTime()
@@ -234,7 +413,7 @@ class ParallelWork(
             // 지난번에 보내지 않기로 한 출력이 들어 있을 수 있다.
             if (!checkOutputs(earlier.filter { it.role == Role.NOTICE })) return stopped(unsent())
             // 폴더 이름은 다시 실행해도 같고, 다른 병렬 작업의 폴더와는 겹치지 않는다.
-            val system = request.system + "\n\n" + Pieces.shellRule("part${index + 1}-${messageId.take(4)}")
+            val system = request.system + "\n\n" + Pieces.shellRule("part${index + 1}-${messageId.take(4)}", request.retries > 0)
             var failures = 0
             while (true) {
                 val history = history()
@@ -302,18 +481,19 @@ class ParallelWork(
 
     /** 결과를 하나로 합친다. 보낼 수 없거나 실패하면 이어 붙인 글이 그대로 남는다. */
     private suspend fun mergeResults(sessionId: String, messageId: String) {
-        val messages = chats.messages(sessionId)
         val work = work(sessionId, messageId) ?: return
-        val question = messages.take(messages.indexOfFirst { it.id == messageId }).lastOrNull { it.role == Role.USER } ?: return
-        val message = ChatMessage(role = Role.USER, content = Pieces.mergeRequest(question.content, work.pieces))
-        val safe = secrets.checkAll(listOf(tr("합칠 결과", "Results to merge") to message))?.single() ?: return
+        val question = asked(sessionId, messageId).lastOrNull() ?: return
+        val message = ChatMessage(role = Role.USER, content = Pieces.mergeRequest(question.content, work.pieces, work.goals))
+        // Planner가 이끄는 작업은 조각끼리 주고받을 때처럼 묻지 않고 가린다.
+        val safe = if (work.planned) message.copy(content = withContext(Dispatchers.Default) { Secrets.mask(message.content) })
+        else secrets.checkAll(listOf(tr("합칠 결과", "Results to merge") to message))?.single() ?: return
         // 합친 글은 조각들을 모두 담아야 하므로 답변 길이를 결과의 합계보다 짧게 두지 않는다.
         val written = work.pieces.sumOf { it.answer.outputTokens ?: 0 }
-        val settings = plain().let { if (it.maxTokens == 0) it else it.copy(maxTokens = maxOf(it.maxTokens, written + written / 5)) }
+        val settings = plain().let { if (it.maxTokens == 0 || work.planned) it else it.copy(maxTokens = maxOf(it.maxTokens, written + written / 5)) }
         val model = work.merger.ifEmpty { settings.mergeModel }
         val plan: SpendPlanner.Plan.Send = check.plan(listOf(safe), listOf(model), settings) ?: return
         val id = UUID.randomUUID().toString()
-        val request = ModelCall.Request(model, PromptBuilder.withLanguage(Pieces.MERGE_PROMPT), listOf(safe), settings, plan, Parallel.TIME_LIMIT)
+        val request = ModelCall.Request(model, PromptBuilder.withLanguage(if (work.planned) Pieces.PLANNED_MERGE_PROMPT else Pieces.MERGE_PROMPT), listOf(safe), settings, plan, Parallel.TIME_LIMIT, retries = if (work.planned) RETRIES else 0)
         fun keep(answer: ChatMessage) = chats.replaceMessage(sessionId, messageId) {
             it.copy(content = answer.content, parallel = it.parallel?.copy(merge = answer))
         }
@@ -323,7 +503,7 @@ class ParallelWork(
 
         // 결과를 가리고 보냈으면 가린 글과 대조한다. 가린 값을 빠진 것으로 보고 되살리면 안 된다.
         val pieces = if (safe == message) work.pieces else work.pieces.map { it.copy(answer = it.answer.copy(content = Secrets.mask(it.answer.content))) }
-        suspend fun compare(answer: ChatMessage) = withContext(Dispatchers.Default) { MergeCheck.check(answer.content, pieces, question.content) }
+        suspend fun compare(answer: ChatMessage) = withContext(Dispatchers.Default) { MergeCheck.check(answer.content, pieces, question.content, all = !work.planned) }
         fun accept(answer: ChatMessage, result: MergeCheck.Result, unused: ChatMessage?) = chats.replaceMessage(sessionId, messageId) {
             // 대조하는 사이 뒤늦게 확인된 비용을 잃지 않게 적어 둔 것을 쓴다.
             fun cost(of: ChatMessage) = listOfNotNull(it.parallel?.merge, it.parallel?.repair).firstOrNull { saved -> saved.id == of.id }?.cost ?: of.cost

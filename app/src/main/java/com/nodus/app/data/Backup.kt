@@ -123,7 +123,7 @@ object Backup {
     private fun decodeVersion(o: JsonObject) = decodeAnswer(o).copy(parallel = o.obj("parallel")?.let(::decodeParallel))
 
     private fun decodeParallel(o: JsonObject): Parallel? {
-        val pieces = o.items("pieces").filter { it.isJsonObject }.take(Parallel.MAX).map {
+        val pieces = o.items("pieces").filter { it.isJsonObject }.take(Parallel.MAX_PLANNED).map {
             val p = it.asJsonObject
             Piece(
                 title = p.str("title").orEmpty(),
@@ -136,6 +136,8 @@ object Backup {
                 started = p.str("started") == "true",
                 done = p.str("done") == "true",
                 seconds = p.money("seconds") ?: 0.0,
+                after = p.numbers("after"),
+                skipped = p.str("skipped") == "true",
             )
         }
         if (pieces.isEmpty()) return null
@@ -147,13 +149,20 @@ object Backup {
             merge = o.obj("merge")?.let(::decodeAnswer),
             repair = o.obj("repair")?.let(::decodeAnswer),
             report = o.obj("report")?.let {
-                MergeReport(it.count("lost") ?: 0, it.strings("added"), it.strings("misplaced"), it.strings("uncited").mapNotNull(String::toIntOrNull))
+                MergeReport(it.count("lost") ?: 0, it.strings("added"), it.strings("misplaced"), it.numbers("uncited"))
             },
             requests = o.count("requests") ?: 0,
             seconds = o.money("seconds") ?: 0.0,
             earlierCost = o.money("earlierCost") ?: 0.0,
+            goals = o.items("goals").filter { it.isJsonObject }.map {
+                val g = it.asJsonObject
+                Goal(g.str("text").orEmpty(), g.str("met") == "true", g.numbers("evidence"))
+            },
+            plans = o.items("plans").filter { it.isJsonObject }.map { decodeAnswer(it.asJsonObject) },
         )
     }
+
+    private fun JsonObject.numbers(key: String) = strings(key).mapNotNull(String::toIntOrNull)
 
     private fun JsonObject.strings(key: String) = items(key).filter { it.isJsonPrimitive }.map { it.asString }
 

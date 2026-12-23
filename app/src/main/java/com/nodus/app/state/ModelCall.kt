@@ -23,6 +23,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
@@ -45,6 +46,7 @@ class ModelCall(
      * @property settings 보낼 때 쓸 설정
      * @property seconds 제한 시간. 이만큼 지나면 연결을 끊는다.
      * @property share 남은 돈을 나눠 쓰는 요청 수
+     * @property retries 요청이 몰려 거절당했을 때 기다렸다가 다시 보낼 횟수
      * @property cacheSession 이어서 여러 번 보낼 대화면 그 ID. 앞부분을 제공사의 캐시에 저장한다.
      */
     data class Request(
@@ -56,6 +58,7 @@ class ModelCall(
         val seconds: Int,
         val share: Int = 1,
         val cacheSession: String? = null,
+        val retries: Int = 0,
     )
 
     /**
@@ -114,6 +117,7 @@ class ModelCall(
             }
         }
 
+        var retries = 0
         try {
             withTimeout(request.seconds * 1000L) {
                 while (true) {
@@ -122,6 +126,11 @@ class ModelCall(
                         break
                     } catch (e: ApiException) {
                         if (!answer.isEmpty) throw e
+                        if (e.code in BUSY && retries < request.retries && "per-day" !in e.message.orEmpty()) {
+                            retries++
+                            delay(RETRY_DELAY * retries)
+                            continue
+                        }
                         options = options.without(e) ?: throw e
                     }
                 }
@@ -151,6 +160,12 @@ class ModelCall(
             if (actual != null && countable && sameModel(answer.served, model)) tokens.learn(model, request.system, request.history, actual)
         }
         return answer.applyTo(blank)
+    }
+
+    private companion object {
+        /** 잠시 뒤에 다시 보내면 될 수 있는 오류 */
+        val BUSY = setOf(429, 502, 503)
+        const val RETRY_DELAY = 15_000L
     }
 
     private fun timeLimit(seconds: Int): String {

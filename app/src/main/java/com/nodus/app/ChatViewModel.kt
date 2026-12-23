@@ -668,8 +668,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val notice = tr("병렬로 나누지 않고 순서대로 처리합니다 · $reason", "Handled as one request, not in parallel · $reason")
             if (submit(message, notice)) sent(typed.first, typed.second)
         }
-        // 순서를 말로 밝힌 요청은 모델에 물을 것도 없이 나누지 않는다.
-        Splitter.sequential(message.content)?.let {
+        val planned = settings.parallelPlan
+        // 순서를 말로 밝힌 요청은 모델에 물을 것도 없이 나누지 않는다. Planner는 순서가 있는 일도 맡긴다.
+        if (!planned) Splitter.sequential(message.content)?.let {
             return oneByOne(tr("앞의 결과를 쓰는 작업으로 보입니다 (\"$it\")", "it seems to use an earlier result (\"$it\")"))
         }
         parallelProblem(settings.judgeModel)?.let {
@@ -682,7 +683,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         judging = true
         job = viewModelScope.launch {
             val (verdict, record) = try {
-                parallel.judge(messages, parallel.judgeRequest(messages, shell = server != null) ?: return@launch discardCopies(message))
+                parallel.judge(messages, parallel.judgeRequest(messages, shell = server != null, planned) ?: return@launch discardCopies(message), planned)
             } catch (e: CancellationException) {
                 discardCopies(message)
                 throw e
@@ -700,7 +701,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 is Splitter.Verdict.Single -> oneByOne(verdict.reason)
                 is Splitter.Verdict.Split -> parallelDraft = ParallelDraft(
                     sessionId, verdict.reason, verdict.pieces.mapIndexed { i, piece -> piece.copy(model = settings.pieceModel(i)) }, question = message, typed = typed, judged = record,
-                    server = server?.takeIf { it.sameAs(workerServer) }, merger = settings.mergeModel,
+                    server = server?.takeIf { it.sameAs(workerServer) }, goals = record.goals, merger = settings.mergeModel,
                 )
             }
         }
@@ -729,7 +730,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val sessionId = draft.sessionId
         viewModelScope.launch {
             val messages = current.messages + listOfNotNull(draft.question)
-            val ready = parallel.prepare(draft, messages) {
+            // Planner가 이끄는 작업은 앞의 결과에 따라 보낼 글이 달라지므로 조각을 시작할 때 만들고 검사한다.
+            val ready = if (draft.planned) {
+                if (!parallel.canStart(draft, messages.filter { it.role == Role.USER })) return@launch
+                ParallelWork.Ready(emptyList(), draft.pieces.toList(), emptyList())
+            } else parallel.prepare(draft, messages) {
                 alert = Alert(tr("조각에 필요한 메시지나 파일이 대화에 없습니다.", "A message or file that a part needs is no longer in this chat."))
             } ?: return@launch
             val open = parallelDraft === draft && !busy && current.id == sessionId
@@ -741,7 +746,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     if (!server.sameAs(workerServer)) false else true.takeIf { watching && current.id == sessionId }
                 }
             }
-            receiveParallel(sessionId) { parallel.run(sessionId, messageId, draft.indexes, ready, shell) }
+            receiveParallel(sessionId) {
+                if (draft.planned) parallel.runPlanned(sessionId, messageId, shell) else parallel.run(sessionId, messageId, draft.indexes, ready, shell)
+            }
         }
     }
 
@@ -798,17 +805,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 지금 병렬 작업의 조각들이 명령을 실행하는 길 */
     private var shell: WorkerShell? = null
 
-    /** 실패한 조각만 다시 실행하는 계획을 보여 준다. 명령을 스스로 실행하던 조각은 실패하기 전까지의 과정에 이어서 한다. */
+    /** 실패한 조각만 다시 실행하는 계획을 보여 준다. Planner가 이끌던 작업은 실패한 것이 없어도 다음 계획부터 이어 간다. 명령을 스스로 실행하던 조각은 실패하기 전까지의 과정에 이어서 한다. */
     fun retryParallel(message: ChatMessage) {
         val work = message.parallel ?: return
         if (busy || preparing || current.messages.lastOrNull()?.id != message.id) return
-        val failed = work.pieces.indices.filterNot { work.pieces[it].ok }
-        if (failed.isEmpty()) return
+        val failed = work.pieces.indices.filter { work.pieces[it].failed }
+        if (failed.isEmpty() && !work.planned) return
         val server = workerServer
         val pieces = failed.map { i ->
-            work.pieces[i].let { Piece(it.title, it.task, it.messages, it.files, it.model, if (server != null) it.turns else emptyList()) }
+            work.pieces[i].let { Piece(it.title, it.task, it.messages, it.files, it.model, if (server != null) it.turns else emptyList(), after = it.after) }
         }
-        parallelDraft = ParallelDraft(current.id, "", pieces, failed, messageId = message.id, server = server, merger = work.merger)
+        parallelDraft = ParallelDraft(current.id, "", pieces, failed, messageId = message.id, server = server, goals = work.goals, merger = work.merger)
     }
 
     /** 성공한 결과만으로 [model]이 합친다. */

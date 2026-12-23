@@ -50,6 +50,16 @@ fun reasoningFor(model: ModelInfo?, wanted: ReasoningEffort): ReasoningChoice {
     }
 }
 
+/**
+ * 나누거나 계획하는 호출에 쓸 강도. 이때는 답을 끝까지 받아야 다음으로 넘어가므로, 채팅의 강도가 높아도 약하게 부른다.
+ * @param careful 결과를 읽고 정하는 일이라 조금은 생각해야 하는지. 강도를 고를 수 없는 모델이면 켜면 길게 생각하므로 끈다.
+ */
+fun quickEffort(model: ModelInfo?, usual: ReasoningEffort, careful: Boolean): ReasoningEffort {
+    val adjustable = model?.reasoning?.efforts.orEmpty().any { slug -> ReasoningEffort.ofSlug(slug).let { it != null && it != ReasoningEffort.NONE } }
+    val quick = if (careful && adjustable) ReasoningEffort.LOW else ReasoningEffort.NONE
+    return if (usual == ReasoningEffort.AUTO) quick else minOf(usual, quick)
+}
+
 /** 이 모델에서 고를 수 있는 값과 표시할 이름. 조절할 수 없는 모델이면 비어 있다. */
 fun reasoningOptions(model: ModelInfo?): List<Pair<ReasoningEffort, String>> {
     val support = model?.reasoning ?: return emptyList()

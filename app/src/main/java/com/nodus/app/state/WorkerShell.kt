@@ -27,6 +27,9 @@ class WorkerShell(
     /** 사용자가 인증을 거절한 이유. 다른 조각이 같은 것을 또 묻지 않게 한다. */
     private var refusal: AuthException? = null
 
+    /** 사용자가 자동 실행을 껐거나 인증을 거절해 더는 명령을 실행할 수 없으면 그 이유 */
+    val closed: String? get() = refusal?.message ?: off().message.takeIf { allowed() == false }
+
     /**
      * 명령 하나를 실행한다. 사용자가 채팅을 벗어나 있으면 돌아올 때까지 기다린다.
      * @return 서버의 프로그램이 끝까지 돌았는지

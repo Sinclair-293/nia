@@ -44,7 +44,8 @@ object MergeCheck {
     private val inlineCode = Regex("`([^`\n]{1,300})`")
     private val space = Regex("""\s+""")
 
-    fun check(merged: String, pieces: List<Piece>, request: String): Result {
+    /** @param all 원본의 값이 모두 있어야 하는지. 뒤의 조각이 앞의 결과를 고쳐 쓰는 작업이면 빠져도 되므로, 없는 값을 지어냈는지와 출처만 본다. */
+    fun check(merged: String, pieces: List<Piece>, request: String, all: Boolean = true): Result {
         val segments = parseSegments(merged)
         val prose = segments.filterIsInstance<Segment.Text>().flatMap { it.text.lines() }
         val present = values(merged).mapTo(hashSetOf()) { it.key }
@@ -53,7 +54,7 @@ object MergeCheck {
 
         val names = linkedSetOf<String>()
         val lost = pieces.mapIndexedNotNull { index, piece ->
-            if (!piece.ok) return@mapIndexedNotNull null
+            if (!piece.ok || !all) return@mapIndexedNotNull null
             val gone = parseSegments(piece.answer.content).flatMap { segment ->
                 when (segment) {
                     is Segment.Text -> segment.text.lines().filter { line ->
@@ -90,8 +91,8 @@ object MergeCheck {
             }
         }
         val everywhere = cited(prose.joinToString("\n").replace(inlineCode, ""))
-        val (uncited, unmentioned) = pieces.indices.filter { it + 1 !in everywhere }.partition { pieces[it].ok }
-        return Result(lost, names.toList(), added.toList(), misplaced.toList(), uncited.map { it + 1 }, unmentioned.map { it + 1 })
+        val (uncited, unmentioned) = pieces.indices.filter { it + 1 !in everywhere && !pieces[it].skipped }.partition { pieces[it].ok }
+        return Result(lost, names.toList(), added.toList(), misplaced.toList(), if (all) uncited.map { it + 1 } else emptyList(), unmentioned.map { it + 1 })
     }
 
     /** 합치는 모델에 보낼 고칠 점 */

@@ -26,20 +26,24 @@ import com.nodus.app.tr
 /** AI가 낸 명령을 묻지 않고 실행하는 고급 사용자용 설정. 켤 때마다 위험을 보여 주고 동의와 인증을 받는다. */
 @Composable
 fun DangerSection(vm: ChatViewModel) {
-    if (vm.settings.activeSsh == null) return
-    val on = vm.lock.rules.autoRun
+    val ready = vm.settings.activeSsh != null
+    val on = ready && vm.lock.rules.autoRun
     var warning by remember { mutableStateOf(false) }
     Section(tr("매우 위험", "Very dangerous"), Palette.Error) {
         Toggle(tr("명령 자동 실행", "Run commands automatically"), tr(
             "고급 사용자용 · AI가 낸 명령을 위험한 것까지 묻지 않고 서버에서 실행하고 출력을 AI에게 보냅니다.",
             "For advanced users · Runs every command from the AI on your server without asking, dangerous ones included, and sends the output to the AI.",
-        ), on) { if (it) warning = true else vm.changeLock { rules -> rules.copy(autoRun = false) } }
+        ), on, enabled = ready) { if (it) warning = true else vm.changeLock { rules -> rules.copy(autoRun = false) } }
+        if (!ready) Hint(tr(
+            "위의 'SSH 원격 디버깅'을 켜고 본인 서버를 등록하면 켤 수 있습니다.",
+            "To turn this on, first turn on 'SSH remote debugging' above and register your own server.",
+        ))
         if (on) ErrorText(tr(
             "매우 위험 · 파일을 지우는 명령도 확인 없이 실행됩니다.",
             "Very dangerous · commands that delete files also run without confirmation.",
         ))
     }
-    if (warning && !vm.covered) AutoRunDialog(vm) { warning = false }
+    if (warning && ready && !vm.covered) AutoRunDialog(vm) { warning = false }
 }
 
 @Composable
