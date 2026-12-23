@@ -48,7 +48,7 @@ keyPassword=...
 | `logic/Parallel.kt`, `logic/MergeCheck.kt`, `state/ParallelWork.kt`, `state/WorkerShell.kt`, `state/ModelCall.kt`, `ui/ParallelUi.kt` | 병렬 작업의 판단 규칙, 합친 글과 원본의 대조, 조각 실행과 합치기, 조각이 명령을 실행하는 길, 대화에 바로 적지 않는 호출, 화면 |
 | `logic/Secrets.kt`, `logic/Danger.kt` | 비밀 값과 위험한 명령을 찾는 규칙 |
 | `data/DeviceAuth.kt`, `data/SshLog.kt` | 지문·기기 잠금 인증 창, SSH 실행 기록 |
-| `net/SshClient.kt`, `data/SshKeys.kt`, `logic/Ssh.kt` | SSH 접속과 호스트 키 확인, Keystore의 SSH 키, 서버에서 돌리는 스크립트와 결과 형식 |
+| `net/SshClient.kt`, `com/jcraft/jsch/Signals.kt`, `data/SshKeys.kt`, `logic/Ssh.kt` | SSH 접속과 호스트 키 확인, Keystore의 SSH 키, 서버에서 돌리는 스크립트와 결과 형식 |
 | `data/` | 저장하는 자료형, 설정·대화·목록·첨부·초안 파일, 백업, 오프라인 OCR |
 | `logic/` | 시스템 프롬프트, 거절 감지, 비용 계산, 토크나이저, 명령 해석, 코드 블록과 수식 해석 |
 | `ui/ChatScreen.kt`, `ui/Messages.kt`, `ui/Composer.kt` | 채팅 화면, 메시지, 입력창 |
