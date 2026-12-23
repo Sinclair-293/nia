@@ -7,6 +7,7 @@ enum class SecretKind(private val ko: String, private val en: String, internal v
     PRIVATE_KEY("개인키", "Private key", "[REDACTED PRIVATE KEY]"),
     OPENROUTER("OpenRouter 키 (sk-or-)", "OpenRouter key (sk-or-)", "[REDACTED OPENROUTER KEY]"),
     ANTHROPIC("Anthropic 키 (sk-ant-)", "Anthropic key (sk-ant-)", "[REDACTED ANTHROPIC KEY]"),
+    OPENAI("OpenAI 형식의 키 (sk-, sk-proj-)", "OpenAI-style key (sk-, sk-proj-)", "[REDACTED OPENAI KEY]"),
     GITHUB("GitHub 토큰 (ghp_, github_pat_)", "GitHub token (ghp_, github_pat_)", "[REDACTED GITHUB TOKEN]"),
     AWS("AWS 액세스 키 (AKIA)", "AWS access key (AKIA)", "[REDACTED AWS KEY]"),
     ASSIGNMENT("password= 같은 대입문", "Assignment such as password=", "[REDACTED]");
@@ -23,6 +24,8 @@ object Secrets {
     private val tokens = listOf(
         SecretKind.OPENROUTER to Regex("""(?<![A-Za-z0-9])sk-or-[A-Za-z0-9_-]{8,}"""),
         SecretKind.ANTHROPIC to Regex("""(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{8,}"""),
+        // DeepSeek처럼 같은 형식을 쓰는 곳의 키도 찾는다. sk-로 시작하는 CSS 이름을 빼려고 20자 이상이고 숫자가 있는 것만 본다.
+        SecretKind.OPENAI to Regex("""(?<![A-Za-z0-9])sk-(?:(?:proj|svcacct|admin|None)-(?=[A-Za-z_-]{0,100}[0-9])[A-Za-z0-9_-]{20,}|(?=[A-Za-z]{0,100}[0-9])[A-Za-z0-9]{20,})"""),
         SecretKind.GITHUB to Regex("""(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,})"""),
         SecretKind.AWS to Regex("""(?<![A-Za-z0-9])AKIA[A-Z0-9]{12,}"""),
     )
