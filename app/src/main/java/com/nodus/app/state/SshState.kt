@@ -35,6 +35,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -62,7 +64,13 @@ class SshState(
     private class Ticket(val server: SshServer, val current: Pass, val next: Pass?)
 
     private val client = SshClient()
+
+    /** 접속하고 키를 바꾸는 일은 한 번에 하나만 한다. 겹치면 한쪽이 쓰는 키를 다른 쪽이 지울 수 있다. 명령을 실행하는 동안은 잡고 있지 않는다. */
+    private val gate = Mutex()
     private var job: Job? = null
+
+    /** [work]를 시작한 횟수. 멈춘 작업이 늦게 끝나면서 새 작업의 상태를 지우지 않게 한다. */
+    private var works = 0
     private var link: SshLink? = null
     private var ticket: Ticket? = null
 
@@ -217,7 +225,7 @@ class SshState(
         work {
             val failure = try {
                 val opened = connected(server)
-                keyStore { load(config.settings.ssh?.keySlot ?: server.keySlot) }?.let { opened.revoke(it) }
+                keyStore { load(registered(server).keySlot) }?.let { opened.revoke(it) }
                 null
             } catch (e: AuthException) {
                 if (lock.secure) throw e // 인증하면 서버에서도 지울 수 있으므로 아직 아무것도 지우지 않는다.
@@ -240,6 +248,9 @@ class SshState(
     fun renewKey() {
         val server = config.settings.activeSsh ?: return
         work {
+            // 이미 열린 연결로는 키를 바꾸지 않는다. 명령이 쓰고 있으면 끝난 뒤에 끊기고 다음에 접속할 때 바뀐다.
+            close()
+            if (running) return@work
             connected(server)
             release()
         }
@@ -249,13 +260,14 @@ class SshState(
         if (job?.isActive == true) return
         working = true
         error = null
+        val id = ++works
         job = scope.launch {
             try {
-                action()
+                gate.withLock { action() }
             } catch (e: IOException) {
-                error = e.message
+                if (id == works) error = e.message
             } finally {
-                working = false
+                if (id == works) working = false
             }
         }
     }
@@ -286,18 +298,28 @@ class SshState(
     /** 잠금을 푼다. 등록한 서버가 있으면 곧이어 할 접속의 인증까지 한 번에 받는다. */
     suspend fun unlock() {
         val server = config.settings.activeSsh
-        if (server != null && !lock.rules.sshNever && !usable(server)) {
+        // 다른 접속이 끝나기를 기다리느라 화면의 잠금을 늦게 풀지 않는다.
+        if (server != null && !lock.rules.sshNever && !usable(server) && gate.tryLock()) {
             try {
-                return prepare(server)
+                return ready(server)
             } catch (e: SshException) {
                 // 키를 쓸 수 없어도 화면의 잠금은 풀 수 있어야 한다. 이유는 접속할 때 알린다.
+            } finally {
+                gate.unlock()
             }
         }
         lock.ask(tr("Nodus 잠금 해제", "Unlock Nodus"))
     }
 
     /** 접속에 필요한 인증을 받아 둔다. 이미 연결돼 있으면 묻지 않는다. */
-    suspend fun prepare(server: SshServer) {
+    suspend fun prepare(server: SshServer) = gate.withLock { ready(registered(server)) }
+
+    /** 지금 등록된 [server]. 기다리는 사이 키가 바뀌었을 수 있으므로 접속하기 직전에 다시 읽는다. */
+    private fun registered(server: SshServer): SshServer = config.settings.ssh?.takeIf(server::sameAs)
+        ?: throw SshException(tr("등록한 서버가 바뀌어 접속하지 않았습니다.", "The registered server changed, so no connection was made."))
+
+    /** [gate]를 잡고 부른다. */
+    private suspend fun ready(server: SshServer) {
         lock.requireUsable()
         if (usable(server)) return
         val guarded = !lock.rules.sshNever
@@ -321,9 +343,10 @@ class SshState(
         return Pass(key, signature)
     }
 
-    /** 열려 있는 연결. 없으면 인증을 받아 접속한다. */
-    private suspend fun connected(server: SshServer): SshLink {
-        prepare(server)
+    /** 열려 있는 연결. 없으면 인증을 받아 접속한다. [gate]를 잡고 부른다. */
+    private suspend fun connected(wanted: SshServer): SshLink {
+        val server = registered(wanted)
+        ready(server)
         link?.takeIf { it.alive }?.let { return it }
         val (current, next) = ticket?.let { it.current to it.next } ?: throw locked()
         ticket = null // 서명 하나로는 한 번만 접속할 수 있다.
@@ -414,8 +437,13 @@ class SshState(
             }
         }
         try {
-            val opened = connected(server)
-            running = true
+            val opened = gate.withLock {
+                try {
+                    connected(server).also { running = true }
+                } finally {
+                    if (!running) release()
+                }
+            }
             val entry = if (record) log.start(Ssh.target(server), Secrets.mask(command), auto) else null
             val code = opened.run(command, output::add)
             if (entry != null) log.finish(entry, code)
@@ -428,7 +456,7 @@ class SshState(
             status = Ssh.errorStatus(e.message.orEmpty())
             false
         } finally {
-            release()
+            if (running) release()
             painter.cancel()
             report()
         }

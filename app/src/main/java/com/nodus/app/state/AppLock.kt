@@ -116,7 +116,7 @@ class AppLock(
     suspend fun change(edit: (LockRules) -> LockRules) {
         var new = edit(rules).valid()
         secure = auth.available
-        val needsLock = new.wholeApp && !rules.wholeApp || new.autoRun && !rules.autoRun || new.autoDanger && !rules.autoDanger
+        val needsLock = new.wholeApp && !rules.wholeApp || new.autoRun && !rules.autoRun
         if (needsLock && !secure) throw AuthException(noScreenLock())
         if (secure && rules.loosenedBy(new)) {
             ask(tr("잠금 설정 변경", "Change lock settings"))

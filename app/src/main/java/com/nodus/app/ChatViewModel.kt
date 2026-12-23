@@ -385,7 +385,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val preparing: Boolean get() = composer.preparing || secrets.checking
 
     fun attach(uris: List<Uri>) = composer.attach(uris)
-    fun detach(attachment: Attachment) = composer.detach(attachment)
+
+    /** 입력한 내용을 보내려고 검사하거나 압축하는 중인지. 그동안 첨부를 지우면 내용 없는 첨부가 전송된다. */
+    val sending: Boolean get() = compressing || judging || secrets.checking
+
+    fun detach(attachment: Attachment) {
+        if (!sending) composer.detach(attachment)
+    }
+
     suspend fun thumbnail(attachment: Attachment): Bitmap? = files.thumbnail(attachment)
     fun cameraTarget(): Uri = composer.cameraTarget()
     fun cancelPhoto() = composer.cancelPhoto()
@@ -928,17 +935,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 사용자가 채팅 화면을 보고 있는지 */
     private val watching: Boolean get() = visible && screen == Screen.CHAT && !covered
 
-    private fun mayAutoRun(dangers: List<String>) = lock.rules.autoRun && watching && (dangers.isEmpty() || lock.rules.autoDanger)
+    private val mayAutoRun: Boolean get() = lock.rules.autoRun && watching
 
     /**
-     * 방금 받은 답변이 명령을 요청했고 '매우 위험' 설정이 켜져 있으면 묻지 않고 실행한 뒤 결과를 AI에게 보낸다.
+     * 방금 받은 답변이 명령을 요청했고 '매우 위험' 설정이 켜져 있으면, 위험해 보이는 명령이라도 묻지 않고 실행한 뒤 결과를 AI에게 보낸다.
      * 사용자가 지켜볼 수 있을 때만 한다. 하나라도 어긋나면 실행하지 않고 답변의 버튼을 그대로 둔다.
      */
     private fun autoRun(sessionId: String) {
         val server = settings.activeSsh
         val answer = current.messages.lastOrNull()
-        if (!lock.rules.autoRun || server == null || current.id != sessionId || answer?.role != Role.ASSISTANT || answer.error != null || answer.parallel != null) return
-        if (busy || !watching || approval != null || alert != null) return
+        if (!mayAutoRun || server == null || current.id != sessionId || answer?.role != Role.ASSISTANT || answer.error != null || answer.parallel != null) return
+        if (busy || approval != null || alert != null) return
         val command = Ssh.requested(answer.content) ?: return
         if (autoLeft <= 0) {
             alert = Alert(tr(
@@ -947,13 +954,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             ))
             return
         }
-        val wanted = SshApproval(command, Danger.reasons(command), server, ask = true, typed = false, auto = true)
-        if (!mayAutoRun(wanted.dangers)) {
-            approval = SshApproval(command, wanted.dangers, server, ask = true, typed = false)
-            return
-        }
         autoLeft--
-        runSsh(wanted)
+        runSsh(SshApproval(command, Danger.reasons(command), server, ask = true, typed = false, auto = true))
     }
 
     /** 창에 보여 준 바로 그 명령을 한 번 실행한다. 그사이 닫혔거나 바뀐 창이면 아무것도 하지 않는다. */
@@ -961,7 +963,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (approval !== shown) return
         approval = null
         autoLeft = MAX_AUTO_RUNS
-        if (!busy && settings.activeSsh == shown.server) runSsh(shown)
+        if (!busy && shown.server.sameAs(settings.activeSsh)) runSsh(shown)
     }
 
     fun decline() {
@@ -978,8 +980,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 ssh.prepare(approved.server)
                 if (current.id != sessionId) return@launch
                 // 인증하고 접속하는 사이 설정을 껐거나 채팅 화면을 벗어났으면 실행하지 않는다.
-                if (approved.auto && !mayAutoRun(approved.dangers)) return@launch
-                if (approved.typed) input = ""
+                if (approved.auto && !mayAutoRun) return@launch
+                // 그사이 새로 쓴 글은 지우지 않는다.
+                if (approved.typed && Ssh.parse(input) == approved.command) input = ""
                 if (approved.auto) {
                     val count = MAX_AUTO_RUNS - autoLeft
                     addNotice(tr("묻지 않고 자동 실행 ($count/$MAX_AUTO_RUNS)", "Ran automatically without asking ($count/$MAX_AUTO_RUNS)"))

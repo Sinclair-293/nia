@@ -31,6 +31,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -273,7 +275,13 @@ class SshLink internal constructor(private val session: Session, private val tim
         val reason: String get() = errors.trim().take(300).let { if (it.isEmpty()) "" else "\n$it" }
     }
 
-    private suspend fun execute(script: String, input: String, onOutput: (ByteArray) -> Unit = {}): Done = suspendCancellableCoroutine { result ->
+    private suspend fun execute(script: String, input: String, onOutput: (ByteArray) -> Unit = {}): Done {
+        // 이미 중단했으면 서버에서 아무것도 시작하지 않는다.
+        currentCoroutineContext().ensureActive()
+        return start(script, input, onOutput)
+    }
+
+    private suspend fun start(script: String, input: String, onOutput: (ByteArray) -> Unit): Done = suspendCancellableCoroutine { result ->
         val io = CoroutineScope(Dispatchers.IO)
         val opened = AtomicReference<ChannelExec>()
         io.launch {

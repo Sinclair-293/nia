@@ -127,7 +127,7 @@ private fun PendingFiles(vm: ChatViewModel) {
                     if (file.isImage) Thumbnail(vm, file, Modifier.padding(end = 8.dp).size(28.dp).clip(RoundedCornerShape(4.dp)))
                     Text(file.name, fontSize = 13.sp, maxLines = 1)
                     Meta(formatSize(file.size), Modifier.padding(start = 8.dp))
-                    SmallIcon(Icons.Rounded.Close, tr("${file.name} 첨부 삭제", "Remove ${file.name}")) { vm.detach(file) }
+                    SmallIcon(Icons.Rounded.Close, tr("${file.name} 첨부 삭제", "Remove ${file.name}"), enabled = !vm.sending) { vm.detach(file) }
                 }
             }
         }

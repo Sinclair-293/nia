@@ -1,5 +1,6 @@
 package com.nodus.app.data
 
+import com.google.gson.annotations.SerializedName
 import com.nodus.app.tr
 import java.util.UUID
 
@@ -266,7 +267,10 @@ data class SshServer(
     val hostKey: String = "",
     /** 이 서버에 등록한 키의 Keystore 이름 */
     val keySlot: String = SshKeys.SLOTS.first(),
-)
+) {
+    /** 같은 서버인지. 키는 잠금 설정에 따라 바뀌므로 비교하지 않는다. */
+    fun sameAs(other: SshServer?): Boolean = this == other?.copy(keySlot = keySlot)
+}
 
 /** 잠금과 화면 보호 설정. 백업과 다른 설정에 섞여 바뀌지 않도록 [AppSettings]와 따로 저장한다. */
 data class LockRules(
@@ -280,10 +284,12 @@ data class LockRules(
     val wholeApp: Boolean = false,
     /** 키 입력 화면과 SSH 화면의 캡처를 막을지 */
     val blockCapture: Boolean = true,
-    /** AI가 낸 명령을 묻지 않고 실행할지. 위험에 동의하고 인증한 경우에만 켜진다. */
+    /**
+     * AI가 낸 명령을 위험해 보이는 것까지 묻지 않고 실행할지. 위험에 동의하고 인증한 경우에만 켜진다.
+     * 1.21.0에서는 autoRun이 위험한 명령을 계속 묻는다는 뜻이었다. 그때의 동의를 넓혀 쓰지 않도록 다른 이름으로 저장한다.
+     */
+    @SerializedName("autoRunAll")
     val autoRun: Boolean = false,
-    /** 위험해 보이는 명령까지 묻지 않고 실행할지 */
-    val autoDanger: Boolean = false,
 ) {
     /** 지금 설정대로면 잠글 것이 있는지 */
     val active: Boolean get() = wholeApp || !sshNever
@@ -291,13 +297,12 @@ data class LockRules(
     /** [new]로 바꾸면 잠금이 지금보다 느슨해지는지. 하나라도 그러면 인증을 받아야 한다. */
     fun loosenedBy(new: LockRules): Boolean =
         new.leaveSeconds > leaveSeconds || new.idleSeconds > idleSeconds || new.sshNever && !sshNever || wholeApp && !new.wholeApp ||
-            new.autoRun && !autoRun || new.autoDanger && !autoDanger
+            new.autoRun && !autoRun
 
     /** 고를 수 있는 값이 아니면 기본값으로 되돌린다. */
     fun valid() = copy(
         leaveSeconds = leaveSeconds.takeIf { it in LEAVE } ?: LockRules().leaveSeconds,
         idleSeconds = idleSeconds.takeIf { it in IDLE } ?: LockRules().idleSeconds,
-        autoDanger = autoDanger && autoRun,
     )
 
     companion object {
