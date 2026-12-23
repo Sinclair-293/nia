@@ -1,0 +1,287 @@
+package com.nodus.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nodus.app.ChatViewModel
+import com.nodus.app.Screen
+import com.nodus.app.data.SshServer
+import com.nodus.app.logic.Ssh
+import com.nodus.app.tr
+import java.util.Base64
+
+/** SSH가 다루는 정보. 동작이 바뀌면 함께 고친다. */
+private val processing get() = listOf(
+    tr("처리하는 정보", "What is processed") to tr(
+        "서버 주소, 포트, 아이디, 비밀번호, 서버의 호스트 키, 앱이 만든 SSH 키, 실행한 명령과 그 출력",
+        "Server address, port, username, password, the server's host key, the SSH key made by the app, and the commands you run and their output",
+    ),
+    tr("쓰는 목적", "Why") to tr(
+        "본인 서버에 접속해 허락한 명령을 실행하고, 원하면 결과를 AI에게 묻는 데만 씁니다.",
+        "Only to connect to your own server, run the commands you approve, and ask the AI about the results if you want to.",
+    ),
+    tr("기기에 저장하는 것", "Stored on this device") to tr(
+        "서버 주소, 포트, 아이디, 호스트 키는 암호화해 저장합니다. SSH 개인키는 Android Keystore 안에 만들어 앱도 꺼낼 수 없습니다. ",
+        "The server address, port, username, and host key are stored encrypted. The SSH private key is created inside the Android Keystore, and even the app cannot extract it. ",
+    ) + tr(
+        "명령과 출력은 다른 대화처럼 앱 전용 공간에 저장되며 따로 암호화하지 않습니다. 내보낸 백업 파일에도 들어갑니다. ",
+        "Commands and output are stored in the app's private storage like your other chats, without separate encryption, and are included in exported backups. ",
+    ) + tr(
+        "실행 기록에는 시각, 서버, 명령, 종료 코드만 따로 남깁니다. 출력은 넣지 않고, 명령 속의 비밀 값은 찾은 것만 가립니다. 백업 파일에는 들어가지 않습니다. 임시 대화에서 실행한 명령은 기록하지 않습니다.",
+        "The command log separately keeps only the time, server, command, and exit code. It never includes output, and secrets found in commands are masked. It is not part of backups. Commands run in temporary chats are not logged.",
+    ),
+    tr("저장하지 않는 것", "Not stored") to tr(
+        "서버 비밀번호는 저장하지 않습니다. SSH 키를 등록할 때 한 번 쓰고 버립니다. 지문과 PIN은 시스템만 확인하고 앱에는 통과했는지만 알려 줍니다.",
+        "The server password is not stored. It is used once to register the SSH key and is then discarded. Your fingerprint and PIN are checked by the system, which only tells the app whether you passed.",
+    ),
+    tr("서버에 남기는 것", "Left on your server") to tr(
+        "~/.ssh/authorized_keys에 공개키 한 줄을 넣고 ~/${Ssh.FOLDER} 폴더를 만듭니다. 접속 기록은 서버의 로그에 남습니다.",
+        "One public key line in ~/.ssh/authorized_keys and a ~/${Ssh.FOLDER} folder. Connections are recorded in the server's logs.",
+    ),
+    tr("보내는 곳", "Where it is sent") to tr(
+        "명령은 본인 서버로 암호화해 보냅니다. 출력은 'AI에게 보내기'가 든 버튼을 눌렀을 때만 OpenRouter와 모델 제공사(직접 연결한 모델은 그 회사)에 보내며, 그 대화에서 이어 묻는 동안 다시 전송됩니다. ",
+        "Commands go to your own server over an encrypted connection. Output is sent to OpenRouter and the model provider (or directly to the company of a directly connected model) only when you tap a button that sends it to the AI, and is sent again while you continue that chat. ",
+    ) + tr(
+        "서버 주소, 아이디, 비밀번호, SSH 키는 AI에게 보내지 않습니다. 다만 출력에 주소나 아이디가 들어 있으면 함께 전달됩니다. 개발자에게는 아무것도 보내지 않습니다.",
+        "The server address, username, password, and SSH key are not sent to the AI, but if the output contains the address or username, it is included. Nothing is sent to the developer.",
+    ),
+    tr("보관 기간과 삭제", "Retention and deletion") to tr(
+        "'서버 삭제'를 누르면 기기의 서버 정보와 SSH 키, 서버의 공개키를 지웁니다. 명령과 출력은 대화를 삭제할 때, 실행 기록은 '모두 지우기'를 누를 때 지워집니다. AI에게 보낸 내용의 보관 기간은 각 회사의 정책을 따릅니다.",
+        "'Delete server' erases the server details and SSH key on this device and the public key on the server. Commands and output are erased when you delete the chat, and the command log when you tap 'Delete all'. Content sent to the AI is retained under each company's policy.",
+    ),
+)
+
+/** 빨간 글씨로 보여 주는 위험 */
+private fun risks(never: Boolean) = listOf(
+    tr(
+        "허락한 명령은 서버에서 실제로 실행되며 되돌릴 수 없습니다. 파일이 지워지거나 서버가 망가질 수 있습니다.",
+        "Commands you approve really run on your server and cannot be undone. They can delete files or break the server.",
+    ),
+    tr(
+        "~/${Ssh.FOLDER} 폴더는 시작 위치일 뿐 울타리가 아닙니다. 명령은 이 계정이 볼 수 있는 모든 파일에 닿을 수 있습니다. root 대신 권한이 적은 전용 계정을 쓰세요.",
+        "The ~/${Ssh.FOLDER} folder is only the starting point, not a fence. Commands can reach every file this account can. Use a dedicated account with few permissions instead of root.",
+    ),
+    tr(
+        "AI는 틀린 명령이나 위험한 명령을 낼 수 있습니다. 파일이나 출력에 숨은 글이 AI를 속일 수도 있습니다. 뜻을 모르는 명령은 허락하지 마세요.",
+        "The AI can propose wrong or dangerous commands, and text hidden in files or output can trick it. Do not approve a command you do not understand.",
+    ),
+    tr(
+        "출력이나 메모리 내용에 비밀번호, 키, 개인정보가 있으면 AI 회사에 전달되며 되돌릴 수 없습니다.",
+        "If output or memory contents contain passwords, keys, or personal data, they reach the AI company and cannot be taken back.",
+    ),
+    tr(
+        "출처를 모르는 바이너리를 디버깅하면 그 프로그램이 서버에서 실제로 실행됩니다. 중요한 자료가 없는 가상 머신에서 하세요.",
+        "Debugging a binary from an unknown source really runs it on your server. Do it in a virtual machine without important data.",
+    ),
+    tr(
+        "기기를 잃어버리면 서버의 ~/.ssh/authorized_keys에서 nodus로 끝나는 줄을 지우세요. ",
+        "If you lose this device, delete the line ending in nodus from ~/.ssh/authorized_keys on the server. ",
+    ) + if (never) tr(
+        "지금은 'SSH 잠그지 않음'이 켜져 있어, 잠금 풀린 기기를 든 사람은 누구나 서버에서 명령을 실행할 수 있습니다.",
+        "'Never lock SSH' is on, so anyone holding this device while it is unlocked can run commands on the server.",
+    ) else tr(
+        "접속할 때 지문이나 기기 잠금(PIN·패턴·비밀번호)을 확인하지만, 인증한 뒤 다시 잠기기 전까지는 이 기기를 든 사람이 명령을 실행할 수 있습니다. 기기의 PIN을 아는 사람도 접속할 수 있습니다.",
+        "Connecting requires your fingerprint or device lock (PIN, pattern, or password), but after you verify, anyone holding the device can run commands until it locks again. Anyone who knows the device PIN can connect too.",
+    ),
+    tr(
+        "본인 서버나 허락받은 서버에만 쓰세요. 남의 서버에 허락 없이 접속하면 처벌받을 수 있습니다.",
+        "Use it only on servers you own or have permission to use. Unauthorized access can be a crime.",
+    ),
+)
+
+@Composable
+fun SshSection(vm: ChatViewModel) {
+    val on = vm.settings.sshEnabled
+    var reading by remember { mutableStateOf(false) }
+    val never = vm.lock.rules.sshNever
+    DisposableEffect(vm) { onDispose(vm.ssh::clear) }
+    Section(tr("SSH 원격 디버깅", "SSH remote debugging")) {
+        Toggle(tr("SSH 사용", "Use SSH"), tr(
+            "본인 리눅스 서버에서 AI가 낸 명령을 허락할 때마다 하나씩 실행",
+            "Runs commands proposed by the AI on your own Linux server, one at a time, each with your approval",
+        ), on) { if (it) reading = true else vm.setSshEnabled(false) }
+        if (on) {
+            ErrorText(tr(
+                "허락한 명령은 서버에서 실제로 실행되며 되돌릴 수 없습니다.",
+                "Commands you approve really run on your server and cannot be undone.",
+            ))
+            if (never) ErrorText(tr(
+                "잠금 꺼짐 · 잠금 풀린 이 기기를 든 사람은 누구나 서버에서 명령을 실행할 수 있습니다.",
+                "Lock is off · anyone holding this device while it is unlocked can run commands on your server.",
+            ))
+            val server = vm.settings.ssh
+            when {
+                !vm.lock.secure && !never -> NoScreenLock()
+                server == null -> ServerForm(vm)
+                vm.lock.sshCovered -> LockedBlock(vm)
+                else -> RegisteredServer(vm, server)
+            }
+            vm.ssh.error?.let { ErrorText(it) }
+            Choices {
+                SoftButton({ vm.screen = Screen.SSH_LOG }) { Text(tr("실행 기록", "Command log")) }
+                SoftButton({ reading = true }) { Text(tr("개인정보 처리·위험 안내 보기", "Privacy & risks")) }
+            }
+        } else if (vm.settings.ssh != null) {
+            Hint(tr("꺼져 있어 접속하지 않습니다. 등록한 서버는 남아 있으며, 지우려면 켠 뒤 삭제하세요.", "Off, so no connections are made. The registered server is kept. To erase it, turn SSH on and delete it."))
+        }
+    }
+    // 위장 화면이나 잠금 화면 위에는 창을 띄우지 않는다.
+    if (vm.covered) return
+    if (reading) Agreement(vm, on, { reading = false }) { vm.setSshEnabled(true) }
+    vm.ssh.offered?.let { HostKeyDialog(vm, it) }
+}
+
+/** 모두 읽을 수 있게 스크롤되는 안내. 동의해야만 켜진다. */
+@Composable
+private fun Agreement(vm: ChatViewModel, agreed: Boolean, onDismiss: () -> Unit, onAgree: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    modifier = Modifier.wideDialog(),
+    properties = secretDialog(vm),
+    shape = DialogShape,
+    title = { Text(tr("SSH 개인정보 처리와 위험", "SSH privacy and risks")) },
+    text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            ErrorText(tr("위험할 수 있는 점", "Risks"))
+            risks(vm.lock.rules.sshNever).forEach { ErrorText("· $it") }
+            Text(tr("개인정보 처리", "Privacy"), color = Palette.Highlight, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            processing.forEach { (title, text) ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Palette.Text)
+                    Hint(text)
+                }
+            }
+        }
+    },
+    confirmButton = {
+        if (agreed) TextButton(onDismiss) { Text(tr("닫기", "Close")) }
+        else RiskButtons(tr("위험을 이해했고 동의함", "I understand the risks and agree"), onDismiss) {
+            onAgree()
+            onDismiss()
+        }
+    },
+)
+
+@Composable
+private fun ServerForm(vm: ChatViewModel) {
+    var host by remember { mutableStateOf("") }
+    var port by remember { mutableStateOf("22") }
+    var user by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    val copy = rememberCopy()
+    // 주소와 아이디가 키보드의 추천 단어로 남지 않게 한다.
+    val plain = KeyboardOptions(keyboardType = KeyboardType.Password)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Field(
+            host, { host = it }, Modifier.weight(1f), label = { Text(tr("서버 주소", "Server address")) },
+            placeholder = { Text("192.168.0.10") }, singleLine = true, keyboardOptions = plain,
+        )
+        Field(
+            port, { port = it }, Modifier.weight(0.42f), label = { Text(tr("포트", "Port")) },
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+    }
+    Field(user, { user = it }, Modifier.fillMaxWidth(), label = { Text(tr("아이디", "Username")) }, singleLine = true, keyboardOptions = plain)
+    Field(
+        password, { password = it }, Modifier.fillMaxWidth(), label = { Text(tr("비밀번호 (저장 안 함)", "Password (not stored)")) },
+        supportingText = { Text(tr("비밀번호 로그인을 꺼 둔 서버는 비워 두세요.", "Leave empty if the server does not allow password login.")) },
+        singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = plain,
+    )
+    PrimaryButton({
+        vm.ssh.check(host, port, user, password)
+        if (vm.ssh.working) password = ""
+    }, enabled = host.isNotBlank() && user.isNotBlank() && !vm.ssh.working) {
+        Text(if (vm.ssh.working) tr("접속 중", "Connecting") else tr("연결", "Connect"))
+    }
+    vm.ssh.manualLine?.let { line ->
+        Text(tr(
+            "아래 줄을 서버의 ~/.ssh/authorized_keys에 추가한 뒤, 비밀번호를 비워 둔 채 다시 연결하세요.",
+            "Add the line below to ~/.ssh/authorized_keys on the server, then connect again with the password left empty.",
+        ), fontSize = 13.sp, lineHeight = 20.sp)
+        SelectionContainer { Text(line, fontFamily = JetBrainsMono, fontSize = 11.sp, lineHeight = 16.sp, color = Palette.Muted) }
+        SoftButton({ copy(line) }) { Text(tr("복사", "Copy")) }
+    }
+    Hint(tr(
+        "서버에 sshd와 gdb가 필요합니다. 밖에서 집 서버에 접속하려면 양쪽에 Tailscale 같은 VPN을 켜고 그 주소를 입력하세요.",
+        "The server needs sshd and gdb. To reach a home server from outside, turn on a VPN such as Tailscale on both sides and enter that address.",
+    ))
+}
+
+@Composable
+private fun RegisteredServer(vm: ChatViewModel, server: SshServer) {
+    var deleting by remember { mutableStateOf(false) }
+    Text(Ssh.target(server), fontFamily = JetBrainsMono, fontSize = 14.sp)
+    Hint(tr(
+        "채팅에서 디버깅을 부탁하면 AI가 실행할 명령을 제안합니다. 직접 실행하려면 /ssh <명령>을 입력하세요. ~/${Ssh.FOLDER} 폴더에서 시작하고 최대 ${Ssh.TIME_LIMIT}초입니다.",
+        "Ask for debugging help in a chat and the AI proposes a command to run. To run one yourself, type /ssh <command>. Commands start in ~/${Ssh.FOLDER} and run for at most ${Ssh.TIME_LIMIT} seconds.",
+    ))
+    SoftButton({ deleting = true }, enabled = !vm.busy && !vm.ssh.working) {
+        Text(if (vm.ssh.working) tr("삭제 중", "Deleting") else tr("서버 삭제", "Delete server"))
+    }
+    if (deleting && !vm.covered) AlertDialog(
+        onDismissRequest = { deleting = false },
+        modifier = Modifier.dialogBorder(),
+        shape = DialogShape,
+        title = { Text(tr("서버를 삭제할까요?", "Delete this server?")) },
+        text = { Text(tr(
+            "이 기기의 서버 정보와 SSH 키, 서버에 등록한 공개키를 지웁니다. ~/${Ssh.FOLDER} 폴더와 그 안의 파일은 남습니다.",
+            "This erases the server details and SSH key on this device and the public key on the server. The ~/${Ssh.FOLDER} folder and its files stay.",
+        )) },
+        confirmButton = {
+            TextButton({
+                deleting = false
+                vm.ssh.remove()
+            }) { Text(tr("삭제", "Delete"), color = Palette.Error) }
+        },
+        dismissButton = { TextButton({ deleting = false }) { Text(tr("취소", "Cancel")) } },
+    )
+}
+
+/** 로그인하기 전에 서버가 진짜인지 사용자가 확인한다. */
+@Composable
+private fun HostKeyDialog(vm: ChatViewModel, server: SshServer) = AlertDialog(
+    onDismissRequest = vm.ssh::cancel,
+    modifier = Modifier.wideDialog(),
+    properties = secretDialog(vm),
+    shape = DialogShape,
+    title = { Text(tr("서버 지문 확인", "Check the server fingerprint")) },
+    text = {
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(Ssh.target(server), fontFamily = JetBrainsMono, fontSize = 13.sp)
+            Text(remember(server) { Ssh.fingerprint(Base64.getDecoder().decode(server.hostKey)) }, fontFamily = JetBrainsMono, fontSize = 14.sp, color = Palette.Text)
+            Hint(tr("서버에서 아래 명령을 실행해 나온 값과 같은지 확인하세요.", "Run the command below on the server and check that the value matches."))
+            val file = if (server.hostKeyType == "ssh-rsa") "rsa" else "ecdsa"
+            SelectionContainer { Text("ssh-keygen -lf /etc/ssh/ssh_host_${file}_key.pub", fontFamily = JetBrainsMono, fontSize = 12.sp) }
+            ErrorText(tr(
+                "다르면 다른 서버가 끼어든 것일 수 있습니다. 등록하지 마세요. 비밀번호가 새어 나갈 수 있습니다.",
+                "If it differs, another server may be impersonating yours. Do not register it, or your password could leak.",
+            ))
+            Hint(tr(
+                "등록하면 로그인해서 이 앱의 공개키를 ~/.ssh/authorized_keys에 추가하고 ~/${Ssh.FOLDER} 폴더를 만듭니다.",
+                "Registering logs in, adds this app's public key to ~/.ssh/authorized_keys, and creates the ~/${Ssh.FOLDER} folder.",
+            ))
+        }
+    },
+    confirmButton = { TextButton(vm.ssh::accept) { Text(tr("같음 · 등록", "Matches · register")) } },
+    dismissButton = { TextButton(vm.ssh::cancel) { Text(tr("취소", "Cancel")) } },
+)

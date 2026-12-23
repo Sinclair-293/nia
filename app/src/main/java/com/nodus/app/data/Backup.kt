@@ -1,0 +1,157 @@
+package com.nodus.app.data
+
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.nodus.app.net.count
+import com.nodus.app.net.dbl
+import com.nodus.app.net.int
+import com.nodus.app.net.items
+import com.nodus.app.net.money
+import com.nodus.app.net.obj
+import com.nodus.app.net.str
+import com.nodus.app.tr
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+class BackupData(val sessions: List<ChatSession>, val personalization: Personalization?)
+
+object Backup {
+    private const val FORMAT = "nodus-backup"
+
+    /** 텍스트 첨부는 512KB까지라 이보다 많을 수 없다. 큰 값을 그대로 두면 합계가 넘쳐 음수가 된다. */
+    private const val MAX_FILE_TOKENS = 1_000_000
+    private val gson = Gson()
+    private val pretty = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+
+    /** 세션과 첨부 ID는 파일 이름이 되므로 경로 문자가 섞인 ID를 받아들이지 않는다. */
+    private val safeId = Regex("[A-Za-z0-9-]{1,64}")
+
+    fun encodeSession(session: ChatSession): String = gson.toJson(session)
+
+    fun decodeSession(json: String): ChatSession? =
+        runCatching { decodeSession(JsonParser.parseString(json).asJsonObject) }.getOrNull()
+
+    /** API 키는 백업에 넣지 않는다. */
+    fun exportJson(sessions: List<ChatSession>, personalization: Personalization): String =
+        pretty.toJson(
+            linkedMapOf(
+                "format" to FORMAT,
+                "version" to 1,
+                "exportedAt" to System.currentTimeMillis(),
+                "personalization" to personalization,
+                "sessions" to sessions,
+            ),
+        )
+
+    fun importJson(text: String): BackupData {
+        val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
+        require(root != null && root.str("format") == FORMAT) { tr("Nodus JSON 백업 파일이 아닙니다.", "This is not a Nodus JSON backup file.") }
+        val sessions = root.items("sessions").filter { it.isJsonObject }
+            .map { decodeSession(it.asJsonObject) }
+        return BackupData(sessions, root.obj("personalization")?.let(::decodePersonalization))
+    }
+
+    fun exportMarkdown(sessions: List<ChatSession>): String = buildString {
+        val time = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        append(tr("# Nodus 대화 백업\n", "# Nodus chat backup\n"))
+        for (session in sessions) {
+            append("\n---\n\n## ${session.title}\n\n")
+            append(tr(
+                "- 모델: ${session.model}\n- 마지막 수정: ${time.format(Date(session.updatedAt))}\n",
+                "- Model: ${session.model}\n- Last modified: ${time.format(Date(session.updatedAt))}\n",
+            ))
+            for (message in session.messages) {
+                val who = when (message.role) {
+                    Role.USER -> tr("사용자", "User")
+                    Role.ASSISTANT -> "AI (${message.model})"
+                    else -> tr("안내", "Notice")
+                }
+                append("\n### $who\n\n${message.content}\n")
+                message.attachments.forEach { append(tr("\n첨부: ${it.name}\n", "\nAttachment: ${it.name}\n")) }
+                message.error?.let { append("\n> $it\n") }
+                message.citations.forEach { append("\n- [${it.title}](${it.url})") }
+                if (message.citations.isNotEmpty()) append("\n")
+            }
+        }
+    }
+
+    private fun decodeSession(o: JsonObject): ChatSession {
+        val now = System.currentTimeMillis()
+        val updated = o.dbl("updatedAt")?.toLong() ?: now
+        return ChatSession(
+            id = o.str("id")?.takeIf { safeId.matches(it) } ?: UUID.randomUUID().toString(),
+            title = o.str("title") ?: tr("가져온 대화", "Imported chat"),
+            model = o.str("model").orEmpty(),
+            createdAt = o.dbl("createdAt")?.toLong() ?: updated,
+            updatedAt = updated,
+            messages = uniqueIds(o.items("messages").filter { it.isJsonObject }.map { decodeMessage(it.asJsonObject) }),
+            pinned = o.str("pinned") == "true",
+        )
+    }
+
+    /**
+     * 메시지 ID는 화면 목록(LazyColumn)의 key라서 한 대화 안에서 겹치면 앱이 종료된다.
+     * 가려진 버전도 화면에 나올 수 있으므로 함께 확인하고, 겹치는 메시지는 버리고 겹치는 버전에는 새 ID를 준다.
+     */
+    private fun uniqueIds(messages: List<ChatMessage>): List<ChatMessage> {
+        val shown = messages.distinctBy { it.id }
+        val used = shown.mapTo(mutableSetOf()) { it.id }
+        return shown.map { m ->
+            m.copy(versions = m.versions.map { if (used.add(it.id)) it else it.copy(id = UUID.randomUUID().toString()) })
+        }
+    }
+
+    private fun decodeMessage(o: JsonObject): ChatMessage {
+        val versions = o.items("versions").filter { it.isJsonObject }.map { decodeVersion(it.asJsonObject) }
+        return decodeVersion(o).copy(versions = versions, versionIndex = (o.int("versionIndex") ?: 0).coerceIn(0, versions.size))
+    }
+
+    private fun decodeVersion(o: JsonObject) = ChatMessage(
+        id = o.str("id") ?: UUID.randomUUID().toString(),
+        role = o.str("role")?.takeIf { it == Role.USER || it == Role.ASSISTANT } ?: Role.NOTICE,
+        content = o.str("content").orEmpty(),
+        original = o.str("original").orEmpty(),
+        reasoning = o.str("reasoning").orEmpty(),
+        model = o.str("model").orEmpty(),
+        cost = o.money("cost"),
+        outputTokens = o.count("outputTokens"),
+        outputEstimated = o.str("outputEstimated") == "true",
+        promptTokens = o.count("promptTokens"),
+        cachedTokens = o.count("cachedTokens") ?: 0,
+        hiddenTokens = o.count("hiddenTokens") ?: 0,
+        seconds = o.money("seconds"),
+        citations = o.items("citations").filter { it.isJsonObject }.mapNotNull {
+            val c = it.asJsonObject
+            c.str("url")?.let { url -> Citation(c.str("title") ?: url, url) }
+        },
+        attachments = o.items("attachments").filter { it.isJsonObject }.mapNotNull {
+            val a = it.asJsonObject
+            val id = a.str("id")?.takeIf(safeId::matches) ?: return@mapNotNull null
+            Attachment(
+                id = id,
+                name = a.str("name").orEmpty(),
+                isPdf = a.str("isPdf") == "true",
+                size = a.money("size")?.toLong() ?: 0,
+                tokens = (a.count("tokens") ?: 0).coerceAtMost(MAX_FILE_TOKENS),
+                repoPath = a.str("repoPath").orEmpty(),
+                repoSha = a.str("repoSha").orEmpty(),
+                mime = a.str("mime").orEmpty(),
+            )
+        },
+        error = o.str("error"),
+        createdAt = o.dbl("createdAt")?.toLong() ?: 0L,
+    )
+
+    private fun decodePersonalization(o: JsonObject) = Personalization(
+        enabled = o.str("enabled") != "false",
+        memories = o.items("memories").filter { it.isJsonObject }
+            .mapNotNull { it.asJsonObject.str("text") }.map { MemoryItem(text = it) },
+        preferences = o.str("preferences").orEmpty(),
+        formatChips = o.items("formatChips").filter { it.isJsonPrimitive }.map { it.asString },
+        customFormat = o.str("customFormat").orEmpty(),
+    )
+}

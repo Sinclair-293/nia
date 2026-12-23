@@ -1,0 +1,376 @@
+package com.nodus.app.net
+
+import com.jcraft.jsch.ChannelExec
+import com.jcraft.jsch.HostKey
+import com.jcraft.jsch.HostKeyRepository
+import com.jcraft.jsch.Identity
+import com.jcraft.jsch.JSch
+import com.jcraft.jsch.JSchAlgoNegoFailException
+import com.jcraft.jsch.JSchChangedHostKeyException
+import com.jcraft.jsch.JSchException
+import com.jcraft.jsch.JSchUnknownHostKeyException
+import com.jcraft.jsch.Session
+import com.jcraft.jsch.UserInfo
+import com.nodus.app.data.SshKey
+import com.nodus.app.data.SshServer
+import com.nodus.app.logic.Ssh
+import com.nodus.app.tr
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.ConnectException
+import java.net.UnknownHostException
+import java.security.GeneralSecurityException
+import java.security.ProviderException
+import java.security.Signature
+import java.util.Base64
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+
+/** 사용자에게 그대로 보여 줄 수 있는 SSH 오류 */
+class SshException(message: String, val loginFailed: Boolean = false) : IOException(message)
+
+/** 등록하면서 알게 된 서버의 상태 */
+data class SshEnrollment(val root: Boolean, val gdb: Boolean)
+
+/** 본인 서버에 접속한다. 호스트 키가 등록한 것과 다르면 로그인하기 전에 멈춘다. */
+class SshClient(private val connectTimeout: Int = 10_000) {
+    /** 로그인하지 않고 서버의 호스트 키만 받아 온다. */
+    suspend fun findHostKey(host: String, port: Int, user: String): SshServer {
+        val pin = Pin(null)
+        val server = SshServer(host, port, user)
+        val session = session(server, pin)
+        connect(session) {
+            try {
+                session.connect(connectTimeout)
+            } catch (_: JSchUnknownHostKeyException) {
+                // 확인한 적 없는 키라 여기서 멈춘다. 비밀번호는 아직 보내지 않았다.
+            } finally {
+                session.disconnect()
+            }
+        }
+        val key = pin.offered ?: throw SshException("no host key")
+        return server.copy(hostKeyType = HostKey(host, key).type, hostKey = Base64.getEncoder().encodeToString(key))
+    }
+
+    /**
+     * SSH 키로 로그인한다.
+     * @param signature 이미 인증을 받아 바로 쓸 수 있는 서명. 접속 한 번에 하나를 쓴다.
+     */
+    suspend fun open(server: SshServer, key: SshKey, signature: Signature): SshLink = login(server, KeystoreIdentity(key, signature)) {
+        setConfig("PreferredAuthentications", "publickey")
+        setConfig("PubkeyAcceptedAlgorithms", SshKey.TYPE)
+    }
+
+    /** 비밀번호로 로그인한다. 서버를 등록할 때만 쓴다. */
+    suspend fun open(server: SshServer, password: String): SshLink = login(server) {
+        setConfig("PreferredAuthentications", "password,keyboard-interactive")
+        setPassword(password.toByteArray())
+    }
+
+    private suspend fun login(server: SshServer, identity: Identity? = null, credentials: Session.() -> Unit): SshLink {
+        val session = session(server, Pin(Base64.getDecoder().decode(server.hostKey)), identity)
+        session.setConfig("server_host_key", if (server.hostKeyType == "ssh-rsa") RSA else server.hostKeyType)
+        session.credentials()
+        try {
+            connect(session) { session.connect(connectTimeout) }
+        } catch (e: CancellationException) {
+            // 로그인이 끝나는 순간에 취소됐으면 이미 연결돼 있을 수 있다. 아무도 쓰지 않을 연결을 남기지 않는다.
+            withContext(NonCancellable + Dispatchers.IO) { session.disconnect() }
+            throw e
+        }
+        return SshLink(session, connectTimeout)
+    }
+
+    /** 다른 스레드에서 접속하고, 취소하면 바로 끊는다. */
+    private suspend fun connect(session: Session, work: () -> Unit) = suspendCancellableCoroutine { result ->
+        val io = CoroutineScope(Dispatchers.IO)
+        io.launch {
+            try {
+                work()
+                result.resume(Unit)
+            } catch (e: Exception) {
+                session.disconnect()
+                result.resumeWithException(explain(e))
+            }
+        }
+        result.invokeOnCancellation { io.launch { session.disconnect() } }
+    }
+
+    private fun session(server: SshServer, pin: Pin, identity: Identity? = null): Session {
+        val jsch = JSch()
+        if (identity != null) jsch.addIdentity(identity, null)
+        return jsch.getSession(server.user, server.host, server.port).apply { harden(pin) }
+    }
+
+    private fun Session.harden(pin: Pin) {
+        hostKeyRepository = pin
+        // 안드로이드에 들어 있는 암호화 구현만 쓴다. CBC와 SHA-1은 받지 않는다.
+        setConfig("StrictHostKeyChecking", "yes")
+        setConfig("kex", "ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group16-sha512,diffie-hellman-group14-sha256")
+        setConfig("server_host_key", "ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,$RSA")
+        for (way in listOf("c2s", "s2c")) {
+            setConfig("cipher.$way", "aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes128-ctr")
+            setConfig("mac.$way", "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha2-512")
+            setConfig("compression.$way", "none")
+        }
+        // 출력이 없는 동안에도 연결이 살아 있는지 확인한다.
+        serverAliveInterval = 10_000
+        serverAliveCountMax = 2
+    }
+
+    /** 등록한 호스트 키 하나만 받아들인다. 등록한 것이 없으면 받은 키를 적어 두고 거절한다. */
+    private class Pin(private val known: ByteArray?) : HostKeyRepository {
+        @Volatile
+        var offered: ByteArray? = null
+
+        override fun check(host: String?, key: ByteArray): Int {
+            offered = key
+            return when {
+                known == null -> HostKeyRepository.NOT_INCLUDED
+                known.contentEquals(key) -> HostKeyRepository.OK
+                else -> HostKeyRepository.CHANGED
+            }
+        }
+
+        override fun add(hostkey: HostKey?, ui: UserInfo?) = Unit
+        override fun remove(host: String?, type: String?) = Unit
+        override fun remove(host: String?, type: String?, key: ByteArray?) = Unit
+        override fun getKnownHostsRepositoryID() = "nodus"
+        override fun getHostKey(): Array<HostKey> = emptyArray()
+        override fun getHostKey(host: String?, type: String?): Array<HostKey> = emptyArray()
+    }
+
+    /** 서명을 Keystore에 맡긴다. 개인키는 이 클래스도 볼 수 없다. */
+    private class KeystoreIdentity(private val key: SshKey, private val signature: Signature) : Identity {
+        override fun setPassphrase(passphrase: ByteArray?) = true
+        override fun getPublicKeyBlob() = key.blob
+
+        /** JSch는 다른 예외를 삼키고 "Auth fail"로 바꾸므로, 서버의 거부와 구분되는 예외로 던진다. */
+        override fun getSignature(data: ByteArray) = try {
+            key.sign(data, signature)
+        } catch (e: GeneralSecurityException) {
+            throw ProviderException(e)
+        }
+
+        override fun getAlgName() = SshKey.TYPE
+        override fun getName() = "nodus"
+        override fun isEncrypted() = false
+        override fun clear() = Unit
+    }
+
+    companion object {
+        private const val RSA = "rsa-sha2-512,rsa-sha2-256"
+
+        fun explain(e: Exception): SshException = e as? SshException ?: SshException(describe(e), loginFailed = isLoginFailure(e))
+
+        private fun isLoginFailure(e: Exception) = e is JSchException && e.message.orEmpty().startsWith("Auth ")
+
+        private fun describe(e: Exception): String {
+            val causes = generateSequence<Throwable>(e) { it.cause }.take(5).toList()
+            val message = causes.joinToString(" ") { it.message.orEmpty() }
+            return when {
+                e is JSchChangedHostKeyException -> tr(
+                    "서버의 호스트 키가 등록할 때와 다릅니다. 다른 서버가 끼어들었을 수 있어 접속하지 않았습니다. 서버를 다시 설치한 것이 맞다면 설정에서 삭제하고 다시 등록하세요.",
+                    "The server's host key differs from the one you registered. Another server may be impersonating it, so no connection was made. If you reinstalled the server, delete it in Settings and register it again.",
+                )
+                e is JSchAlgoNegoFailException -> tr(
+                    "서버와 공통으로 쓸 수 있는 암호화 방식이 없습니다. ECDSA 또는 RSA 호스트 키와 ecdh-sha2-nistp256 키 교환이 필요합니다.",
+                    "There is no encryption method in common with the server. It needs an ECDSA or RSA host key and ecdh-sha2-nistp256 key exchange.",
+                )
+                isLoginFailure(e) -> tr(
+                    "로그인이 거부되었습니다. 아이디와 비밀번호, 또는 서버에 등록된 공개키를 확인하세요. 2단계 인증을 요구하는 서버에는 접속할 수 없습니다.",
+                    "Login was refused. Check your username and password, or the public key registered on the server. Servers that require two-factor authentication are not supported.",
+                )
+                causes.any { it is UnknownHostException } -> tr("서버 주소를 찾을 수 없습니다.", "Server address not found.")
+                causes.any { it is ConnectException } && "refused" in message -> tr("연결이 거부되었습니다. sshd가 켜져 있는지와 포트를 확인하세요.", "Connection refused. Check that sshd is running and the port is correct.")
+                "ENETUNREACH" in message || "EHOSTUNREACH" in message || "unreachable" in message -> tr(
+                    "서버까지 가는 경로가 없습니다. Wi-Fi나 Tailscale 같은 VPN을 확인하세요.",
+                    "No route to the server. Check your Wi-Fi or a VPN such as Tailscale.",
+                )
+                causes.any { it is GeneralSecurityException || it is ProviderException } -> tr(
+                    "기기의 보안 저장소가 SSH 키의 서명을 거부했습니다. 다시 시도해 인증하세요.",
+                    "The device's secure storage refused to sign with the SSH key. Try again and verify it is you.",
+                )
+                "timeout" in message.lowercase() || "timed out" in message.lowercase() -> tr(
+                    "시간 안에 응답이 없습니다. 서버가 켜져 있는지, 밖이라면 Tailscale 같은 VPN이 켜져 있는지 확인하세요.",
+                    "No response in time. Check that the server is on and, if you are away from home, that a VPN such as Tailscale is connected.",
+                )
+                "session is down" in message || "channel is down" in message ->
+                    tr("서버와의 연결이 끊어졌습니다. 다시 시도하세요.", "The connection to the server was lost. Try again.")
+                "invalid server's version string" in message || "connection is closed by foreign host" in message ->
+                    tr("SSH 서버의 응답이 아니거나 서버가 연결을 끊었습니다. 포트를 확인하세요.", "This is not an SSH server, or it closed the connection. Check the port.")
+                else -> message.trim().ifEmpty { e.javaClass.simpleName }
+            }
+        }
+    }
+}
+
+/** 로그인한 연결 하나. 잠글 때까지 열어 두고 명령마다 채널만 새로 만든다. */
+class SshLink internal constructor(private val session: Session, private val timeout: Int) {
+    val alive: Boolean get() = session.isConnected
+
+    /** 멈추는 중인 명령이 있는지. 서버에 신호를 보내기 전에 끊으면 프로그램이 계속 돈다. */
+    private var stopping = false
+    private var closing = false
+
+    /** 끊는 데 통신이 필요하므로 화면 스레드에서 부르지 않는다. */
+    fun close() {
+        synchronized(this) {
+            closing = true
+            if (stopping) return
+        }
+        session.disconnect()
+    }
+
+    /** 공개키를 서버에 등록하고 폴더를 만든다. */
+    suspend fun enroll(key: SshKey): SshEnrollment {
+        val done = execute(Ssh.ENROLL_SCRIPT, key.line)
+        if (done.code == Ssh.UNSAFE_FOLDER) throw unsafeFolder()
+        if (done.code == Ssh.NO_TIMEOUT) throw SshException(tr("서버에 timeout 명령(coreutils)이 필요합니다.", "The server needs the timeout command (coreutils)."))
+        val answer = done.ready ?: throw SshException(tr("서버에 공개키를 등록하지 못했습니다.", "Could not register the public key on the server.") + done.reason)
+        return SshEnrollment(root = " uid=0 " in answer, gdb = "gdb=yes" in answer)
+    }
+
+    /** 서버에서 공개키를 지운다. */
+    suspend fun revoke(key: SshKey) {
+        val done = execute(Ssh.REMOVE_SCRIPT, key.encoded)
+        if (done.ready == null) throw SshException(tr("서버에서 공개키를 지우지 못했습니다.", "Could not remove the public key from the server.") + done.reason)
+    }
+
+    /**
+     * ~/nodus에서 명령 하나를 실행하고 종료 코드를 돌려준다. 취소하면 서버의 프로그램도 멈춘다.
+     * @param onOutput 받는 대로 부른다. 화면 스레드가 아니다.
+     */
+    suspend fun run(command: String, onOutput: (ByteArray) -> Unit): Int {
+        val done = execute(Ssh.RUN_SCRIPT, command, onOutput)
+        return when {
+            done.ready != null -> done.code
+            done.code == Ssh.NO_FOLDER -> throw SshException(tr(
+                "서버에 ~/${Ssh.FOLDER} 폴더가 없습니다. 폴더를 만들거나 서버를 다시 등록하세요.",
+                "There is no ~/${Ssh.FOLDER} folder on the server. Create it or register the server again.",
+            ))
+            done.code == Ssh.UNSAFE_FOLDER -> throw unsafeFolder()
+            else -> throw SshException(tr("서버에서 명령을 시작하지 못했습니다.", "Could not start the command on the server.") + done.reason)
+        }
+    }
+
+    private fun unsafeFolder() = SshException(tr(
+        "~/${Ssh.FOLDER}가 바로가기(심볼릭 링크)이거나 이 계정의 폴더가 아니라서 쓰지 않습니다.",
+        "~/${Ssh.FOLDER} is a symbolic link or does not belong to this account, so it will not be used.",
+    ))
+
+    /** @property ready 스크립트가 준비를 마쳤다고 알린 줄. 거기까지 가지 못했으면 null이다. */
+    private class Done(val code: Int, val ready: String?, private val errors: String) {
+        val reason: String get() = errors.trim().take(300).let { if (it.isEmpty()) "" else "\n$it" }
+    }
+
+    private suspend fun execute(script: String, input: String, onOutput: (ByteArray) -> Unit = {}): Done = suspendCancellableCoroutine { result ->
+        val io = CoroutineScope(Dispatchers.IO)
+        val opened = AtomicReference<ChannelExec>()
+        io.launch {
+            try {
+                val channel = session.openChannel("exec") as ChannelExec
+                opened.set(channel)
+                val done = try {
+                    read(channel, script, input, onOutput)
+                } finally {
+                    channel.disconnect()
+                }
+                result.resume(done)
+            } catch (e: Exception) {
+                // 한도를 넘겨 멈춘 것이 아니라면 연결이 온전한지 알 수 없으므로 이어 쓰지 않는다.
+                if (e !is SshException) session.disconnect()
+                result.resumeWithException(SshClient.explain(e))
+            }
+        }
+        result.invokeOnCancellation {
+            synchronized(this) { stopping = true }
+            io.launch { stop(opened.get()) }
+        }
+    }
+
+    /**
+     * 서버의 프로그램을 멈춘다. 연결을 끊기만 하면 제한 시간까지 계속 돈다.
+     * 신호를 받지 않는 옛 서버이거나 아직 시작하는 중이면 연결까지 끊는다.
+     */
+    private fun stop(channel: ChannelExec?) {
+        var answered = false
+        if (channel != null && channel.isConnected) {
+            runCatching { channel.sendSignal("TERM") }
+            val deadline = System.nanoTime() + STOP_WAIT
+            while (channel.isConnected && System.nanoTime() < deadline) Thread.sleep(50)
+            answered = !channel.isConnected
+        }
+        val cut = synchronized(this) {
+            stopping = false
+            closing || !answered
+        }
+        if (cut) session.disconnect()
+    }
+
+    /** [input]은 표준 입력으로 보낸다. 준비를 알리는 줄까지는 결과에 넣지 않는다. */
+    private fun read(channel: ChannelExec, script: String, input: String, onOutput: (ByteArray) -> Unit): Done {
+        channel.setCommand(script)
+        channel.setInputStream(input.toByteArray().inputStream())
+        val errors = Capped()
+        channel.setErrStream(errors)
+        val stream = channel.inputStream
+        channel.connect(timeout)
+        val head = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var ready: String? = null
+        var received = 0
+        while (true) {
+            val count = stream.read(buffer)
+            if (count < 0) break
+            received += count
+            if (ready != null) {
+                onOutput(buffer.copyOf(count))
+            } else {
+                head.write(buffer, 0, count)
+                // 바이트와 글자가 하나씩 짝이 맞는 문자표로 찾는다.
+                val text = head.toString(Charsets.ISO_8859_1.name())
+                val mark = readyLine.find(text)
+                if (mark != null) {
+                    ready = mark.groupValues[1]
+                    val rest = text.substring(mark.range.last + 1)
+                    if (rest.isNotEmpty()) onOutput(rest.toByteArray(Charsets.ISO_8859_1))
+                }
+            }
+            if (received > MAX_BYTES) {
+                // 신호에 대한 서버의 응답을 받으려면 밀린 출력을 계속 읽어야 한다. 읽은 것은 버린다.
+                thread { stop(channel) }
+                while (stream.read(buffer) >= 0) continue
+                throw SshException(tr("출력이 ${MAX_BYTES / 1024 / 1024}MB를 넘어 중단했습니다.", "Stopped: the output went over ${MAX_BYTES / 1024 / 1024} MB."))
+            }
+        }
+        // 종료 코드는 출력이 끝난 뒤에 따로 온다.
+        val deadline = System.nanoTime() + 5_000_000_000
+        while (!channel.isClosed && System.nanoTime() < deadline) Thread.sleep(10)
+        if (channel.exitStatus < 0 && !session.isConnected) throw SshException(tr("실행 중에 연결이 끊어졌습니다.", "The connection was lost while the command was running."))
+        return Done(channel.exitStatus, ready, errors.toString())
+    }
+
+    /** 처음 4KB만 남긴다. */
+    private class Capped : ByteArrayOutputStream() {
+        override fun write(b: ByteArray, off: Int, len: Int) = super.write(b, off, minOf(len, 4096 - count))
+        override fun write(b: Int) {
+            if (count < 4096) super.write(b)
+        }
+    }
+
+    private companion object {
+        const val MAX_BYTES = 1024 * 1024
+        const val STOP_WAIT = 3_000_000_000L
+        val readyLine = Regex("(?:^|\n)(${Ssh.READY}[^\n]*)\n")
+    }
+}
