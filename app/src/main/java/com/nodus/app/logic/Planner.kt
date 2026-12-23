@@ -10,7 +10,6 @@ import com.nodus.app.data.Piece
 import com.nodus.app.data.Role
 import com.nodus.app.net.arr
 import com.nodus.app.net.str
-import com.nodus.app.tr
 
 /**
  * 목표를 세워 할 일을 나누고, 결과가 나올 때마다 다음 일을 정하는 Planner의 지시와 대답.

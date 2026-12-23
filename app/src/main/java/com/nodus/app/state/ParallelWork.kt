@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.nodus.app.data.AppSettings
 import com.nodus.app.data.Attachment
 import com.nodus.app.data.AttachmentStore
 import com.nodus.app.data.ChatMessage
