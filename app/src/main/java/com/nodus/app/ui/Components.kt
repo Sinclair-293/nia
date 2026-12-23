@@ -32,6 +32,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -59,6 +60,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import com.nodus.app.ChatViewModel
 import com.nodus.app.tr
 
 val ControlShape = RoundedCornerShape(10.dp)
@@ -80,6 +83,11 @@ fun Modifier.dialogBorder() = border(Hairline, DialogShape)
 fun Modifier.wideDialog() = padding(horizontal = 12.dp).widthIn(max = 520.dp).fillMaxWidth().dialogBorder()
 
 val WideDialog = DialogProperties(usePlatformDefaultWidth = false)
+
+/** 키나 SSH 내용이 나오는 창. 창은 저마다 따로 캡처되므로 설정이 켜져 있으면 창마다 막는다. */
+fun secretDialog(vm: ChatViewModel) = DialogProperties(usePlatformDefaultWidth = false, securePolicy = securePolicy(vm))
+
+fun securePolicy(vm: ChatViewModel) = if (vm.lock.rules.blockCapture) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
 
 private val buttonPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
 
@@ -118,6 +126,36 @@ fun SoftButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bool
         contentPadding = buttonPadding,
         content = content,
     )
+
+/**
+ * 위험한 일을 확인받는 창의 버튼. 취소는 테두리만, 실행은 빨간색으로 채워 모양부터 다르고, 잘못 누르지 않게 사이를 띄운다.
+ * 이 테두리는 눈에 띄어야 하므로 다른 곳의 옅은 선과 달리 밝은 회색이다.
+ * @param action 누르면 일어나는 일. 색을 구분하지 못해도 알 수 있게 "확인"이라고만 쓰지 않는다.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RiskButtons(action: String, onCancel: () -> Unit, enabled: Boolean = true, onAction: () -> Unit) =
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(
+            onCancel,
+            shape = ControlShape,
+            border = BorderStroke(1.dp, Palette.Faint),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Palette.Text),
+            contentPadding = buttonPadding,
+        ) { Text(tr("취소", "Cancel")) }
+        Button(
+            onAction,
+            enabled = enabled,
+            shape = ControlShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Palette.Danger,
+                contentColor = Palette.Text,
+                disabledContainerColor = Palette.Raised,
+                disabledContentColor = Palette.Disabled,
+            ),
+            contentPadding = buttonPadding,
+        ) { Text(action, fontWeight = FontWeight.SemiBold) }
+    }
 
 /** 여러 값 중에서 고르는 칩 */
 @Composable

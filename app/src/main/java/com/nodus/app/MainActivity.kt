@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
+        vm.auth.activity = this
         if (savedInstanceState == null) receive(intent)
         setContent { NodusTheme { NodusApp(vm) } }
     }
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        vm.lock.back() // 화면을 그리기 전에 먼저 잠근다.
         vm.visible = true
         AnswerNotice.clear(this)
     }
@@ -76,6 +78,18 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         vm.visible = false
         vm.saveDrafts()
+        vm.lock.leave()
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        if (vm.auth.activity === this) vm.auth.activity = null
+        super.onDestroy()
+    }
+
+    /** 화면을 만지거나 키를 누를 때마다 온다. 가만히 두면 잠그는 시간을 잰다. */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        vm.lock.touch()
     }
 }

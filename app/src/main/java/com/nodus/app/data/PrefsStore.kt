@@ -108,6 +108,10 @@ class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device
         get() = read("calibration", TokenCalibration())
         set(value) = write("calibration", value)
 
+    var lock: LockRules
+        get() = read("lock", LockRules()).valid()
+        set(value) = write("lock", value)
+
     private inline fun <reified T : Any> read(key: String, default: T): T {
         val json = prefs.getString(key, null) ?: return default
         return runCatching { gson.fromJson(json, T::class.java) }.getOrNull() ?: default

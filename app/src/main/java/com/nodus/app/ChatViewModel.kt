@@ -1,6 +1,10 @@
 package com.nodus.app
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
@@ -9,24 +13,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nodus.app.data.AppSettings
 import com.nodus.app.data.Attachment
 import com.nodus.app.data.AttachmentStore
+import com.nodus.app.data.AuthException
 import com.nodus.app.data.CatalogStore
 import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.ChatSession
 import com.nodus.app.data.DraftStore
 import com.nodus.app.data.Drafts
+import com.nodus.app.data.LockRules
 import com.nodus.app.data.MemoryItem
 import com.nodus.app.data.ModelInfo
 import com.nodus.app.data.Personalization
 import com.nodus.app.data.PrefsStore
 import com.nodus.app.data.Role
 import com.nodus.app.data.SessionStore
+import com.nodus.app.data.SshLog
+import com.nodus.app.data.SshServer
+import com.nodus.app.data.SystemAuth
 import com.nodus.app.data.TextScanner
 import com.nodus.app.data.UsageRecord
+import com.nodus.app.logic.Danger
 import com.nodus.app.logic.ErrorAnalysis
 import com.nodus.app.logic.FollowUp
 import com.nodus.app.logic.NcCommand
@@ -50,6 +61,7 @@ import com.nodus.app.net.OpenRouterClient
 import com.nodus.app.net.Provider
 import com.nodus.app.state.AnswerGenerator
 import com.nodus.app.state.ApiKeys
+import com.nodus.app.state.AppLock
 import com.nodus.app.state.ArtifactShelf
 import com.nodus.app.state.ArtifactState
 import com.nodus.app.state.BackupTool
@@ -60,6 +72,7 @@ import com.nodus.app.state.ModelCatalog
 import com.nodus.app.state.NetcatRunner
 import com.nodus.app.state.PromptCompressor
 import com.nodus.app.state.SandboxCleaner
+import com.nodus.app.state.SecretGuard
 import com.nodus.app.state.SendCheck
 import com.nodus.app.state.SettingsState
 import com.nodus.app.state.Spending
@@ -68,6 +81,7 @@ import com.nodus.app.state.StealthMode
 import com.nodus.app.state.TokenMeter
 import com.nodus.app.state.Turn
 import com.nodus.app.tr
+import java.io.IOException
 import java.time.LocalDateTime
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -76,6 +90,13 @@ import kotlinx.coroutines.launch
 
 private const val MAX_RECENT_MODELS = 5
 private const val MAX_INLINE_CODE = 20_000
+
+/**
+ * 허락을 기다리는 명령. 창에 보여 준 문자열이 그대로 실행되도록 만든 뒤에는 바꿀 수 없다.
+ * @property dangers 위험해 보이는 이유. 비어 있어도 안전하다는 뜻은 아니다.
+ * @property typed 사용자가 /ssh로 직접 입력했는지
+ */
+class SshApproval(val command: String, val dangers: List<String>, val server: SshServer, val ask: Boolean, val typed: Boolean)
 
 /**
  * 화면이 쓰는 창구. 상태와 규칙은 state 패키지의 클래스가 나눠 맡고,
@@ -106,6 +127,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 보내기 전에 프롬프트를 압축하는 중인지 */
     var compressing by mutableStateOf(false)
         private set
+    /** 사용자의 허락을 기다리는 명령 */
+    var approval by mutableStateOf<SshApproval?>(null)
+        private set
     val busy: Boolean get() = streamingSessionId != null || compressing || ncSessionId != null || sshSessionId != null
 
     private val startedAt = System.currentTimeMillis()
@@ -132,10 +156,24 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val compressor = PromptCompressor(client, config, models, spending)
     private val netcat = NetcatRunner(chats)
     private val backup = BackupTool(viewModelScope, app.contentResolver, config, chats, composer, show)
-    val ssh = SshState(viewModelScope, config, chats, show)
+    private val secrets = SecretGuard(viewModelScope, files, chats, composer, show)
+    val auth = SystemAuth(app)
+    val lock = AppLock(viewModelScope, prefs, auth)
+    val sshLog = SshLog(app, viewModelScope)
+    val ssh = SshState(viewModelScope, config, chats, lock, sshLog, show)
     val github = GitHubState(viewModelScope, { settings }, ::toast)
 
+    /** 화면이 꺼지면 항상 잠근다. 이 신호는 앱이 실행 중일 때 등록한 수신기에만 온다. */
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = lock.screenOff()
+    }
+
     init {
+        lock.onLock = {
+            approval = null
+            ssh.close()
+        }
+        ContextCompat.registerReceiver(app, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         config.reportProblem(AlertAction.SETTINGS)
         sandbox.finishLeftover()
         viewModelScope.launch {
@@ -157,6 +195,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        getApplication<Application>().unregisterReceiver(screenOff)
+        ssh.close()
         GenerationService.setActive(getApplication(), false)
     }
 
@@ -166,9 +206,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         models.refreshIfStale()
     }
 
-    /** 위장 화면 위에는 알림도 띄우지 않는다. */
+    /** 위장 화면이나 잠금 화면 위에는 알림도 띄우지 않는다. */
     private fun toast(message: String) {
-        if (!stealth) Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
+        if (!covered) Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
     }
 
     // ---- 설정 ----
@@ -182,6 +222,46 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     var stealth: Boolean by stealthMode::on
     val stealthRestored: Boolean get() = stealthMode.restored
+
+    /** 앱의 내용을 다른 화면으로 덮고 있는지. 그동안 새 창을 띄우지 않는다. */
+    val covered: Boolean get() = stealth || lock.appCovered
+
+    // ---- 잠금 ----
+
+    /** SSH 명령과 결과를 가릴지. 서버를 등록하지 않았으면 지킬 것이 없다. 등록한 서버를 지우려면 인증이 필요하다. */
+    val sshCovered: Boolean get() = lock.sshCovered && settings.ssh != null
+
+    fun unlock() {
+        viewModelScope.launch {
+            try {
+                ssh.unlock()
+            } catch (e: IOException) {
+                report(e)
+            }
+        }
+    }
+
+    /** 잠금 설정을 바꾼다. 느슨하게 바꿀 때는 인증을 통과해야 바뀐다. */
+    fun changeLock(edit: (LockRules) -> LockRules) {
+        viewModelScope.launch {
+            val before = lock.rules
+            try {
+                lock.change(edit)
+            } catch (e: IOException) {
+                return@launch report(e)
+            }
+            when {
+                before.sshNever == lock.rules.sshNever -> Unit
+                lock.rules.sshNever -> ssh.close()
+                else -> ssh.renewKey()
+            }
+        }
+    }
+
+    /** 사용자가 스스로 그만둔 인증은 오류가 아니다. */
+    private fun report(e: IOException) {
+        if (e is AuthException && e.canceled) toast(e.message.orEmpty()) else alert = Alert(e.message.orEmpty())
+    }
 
     // ---- 비용 ----
 
@@ -271,7 +351,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val pending: List<Attachment> get() = composer.pending
     val attaching: Boolean get() = composer.attaching
     val scanning: Boolean get() = composer.scanning
-    val preparing: Boolean get() = composer.preparing
+    val preparing: Boolean get() = composer.preparing || secrets.checking
 
     fun attach(uris: List<Uri>) = composer.attach(uris)
     fun detach(attachment: Attachment) = composer.detach(attachment)
@@ -394,8 +474,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             null -> {
                 val typed = Ssh.parse(text)
                 if (typed != null) {
-                    // 실행하지 못한 명령은 고쳐 쓸 수 있게 입력창에 남긴다.
-                    if (runSsh(typed, ask = false)) input = ""
+                    // 허락하지 않은 명령은 고쳐 쓸 수 있게 입력창에 남긴다.
+                    requestSsh(typed, ask = false, typed = true)
                     return true
                 }
                 remember(parseMemoryCommand(text) ?: return false)
@@ -433,11 +513,24 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun sendInput(content: String) {
-        if (submit(content, pending)) {
-            composer.clearSent()
-            saveDrafts()
+        val typed = input
+        val files = pending
+        secrets.check(ChatMessage(role = Role.USER, content = content, attachments = files)) { message ->
+            if (message != null && submit(message)) sent(typed, files)
         }
     }
+
+    private fun sent(typed: String, files: List<Attachment>) {
+        composer.clearSent(typed, files)
+        secrets.onSent()
+        saveDrafts()
+    }
+
+    /** 보내기 전에 답을 기다리는 비밀 검사 */
+    val secretQuestion: SecretGuard.Question? get() = secrets.question
+
+    fun answerSecrets(question: SecretGuard.Question, mask: Boolean) = secrets.answer(question, mask)
+    fun cancelSecrets() = secrets.cancel()
 
     /** 입력창에 붙여 넣은 에러 로그를 분석 지침과 함께 보낸다. */
     fun analyzeInput() {
@@ -448,9 +541,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 이 대화를 보낼 모델들 */
     private fun routeFor(history: List<ChatMessage>) = models.route(images = history.any { m -> m.attachments.any { it.isImage } })
 
-    /** 보냈으면 true. 막혔으면 이유를 경고로 띄우고 false를 돌려준다. */
-    private fun submit(content: String, attachments: List<Attachment>, original: String = "", notice: String? = null): Boolean {
-        val message = ChatMessage(role = Role.USER, content = content, original = original, attachments = attachments)
+    /** 비밀 검사를 마친 메시지를 보낸다. 보냈으면 true. 막혔으면 이유를 경고로 띄우고 false를 돌려준다. */
+    private fun submit(message: ChatMessage, notice: String? = null): Boolean {
+        if (busy) return false
         val route = routeFor(current.messages + message)
         val plan = check.plan(current.messages + message, route) ?: return false
         val id = current.id
@@ -465,28 +558,33 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val text = input.trim()
         if (text.isEmpty() || busy || preparing) return
         if (isCommand(text)) return send()
+        val files = pending
+        // 압축도 다른 모델에 보내는 일이므로 그보다 먼저 검사한다.
+        secrets.check(ChatMessage(role = Role.USER, content = text, attachments = files)) { message ->
+            if (message != null && !busy) compress(message, text, files)
+        }
+    }
+
+    private fun compress(message: ChatMessage, typed: String, files: List<Attachment>) {
         val sessionId = current.id
         // 어차피 보낼 수 없는 요청이면 압축에 돈을 쓰지 않는다.
-        val question = current.messages + ChatMessage(content = text, attachments = pending)
+        val question = current.messages + message
         check.plan(question, routeFor(question)) ?: return
         compressing = true
         job = viewModelScope.launch {
             val result = try {
-                compressor.compress(text)
+                compressor.compress(message.content)
             } finally {
                 compressing = false
             }
             ensureActive() // 중단했다면 여기서 끝나고 보내지 않는다.
             if (current.id != sessionId) {
-                val kept = if (input.trim().startsWith(text)) tr(" 입력한 내용은 그대로 유지됩니다.", " Your text is still in the input box.") else ""
+                val kept = if (input.trim().startsWith(typed)) tr(" 입력한 내용은 그대로 유지됩니다.", " Your text is still in the input box.") else ""
                 alert = Alert(tr("압축 중 다른 대화로 이동해 전송을 취소했습니다.$kept", "Sending was canceled because you switched chats during compression.$kept"))
                 return@launch
             }
-            val original = if (result.text == text) "" else text
-            if (submit(result.text, pending, original, result.notice)) {
-                composer.clearSent(input.trim().removePrefix(text).trim()) // 압축하는 사이 다른 앱에서 공유한 글은 남긴다.
-                saveDrafts()
-            }
+            val original = if (result.text == message.content) "" else message.content
+            if (submit(message.copy(content = result.text, original = original), result.notice)) sent(typed, files)
         }
     }
 
@@ -509,19 +607,26 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // ---- 다시 답하기 ----
 
     /** 같은 질문에 다시 답하게 한다. 이전 답변은 버전으로 남는다. */
-    fun regenerate() {
+    fun regenerate() = afterCheck {
         val messages = current.messages
         val lastUser = messages.indexOfLast { it.role == Role.USER }
-        if (busy || lastUser < 0) return
+        if (lastUser < 0) return@afterCheck
         val answer = messages.drop(lastUser + 1).lastOrNull { it.role == Role.ASSISTANT }
         val kept = messages.take(lastUser + 1)
         answerAgain(kept, answer, routeFor(kept))
     }
 
+    /** 새 메시지 없이 대화를 다시 보내는 일도 비밀 검사를 마친 뒤에 한다. */
+    private fun afterCheck(send: () -> Unit) {
+        if (!busy) secrets.check(null) {
+            secrets.onSent()
+            if (!busy) send()
+        }
+    }
+
     /** 마지막 답변의 검토를 [model]에 맡긴다. 질문과 이전 답변을 함께 보내고, 새 답변은 같은 자리의 다음 버전이 된다. */
-    fun escalate(model: String) {
-        val answer = current.messages.lastOrNull()?.takeIf { it.role == Role.ASSISTANT } ?: return
-        if (busy) return
+    fun escalate(model: String) = afterCheck {
+        val answer = current.messages.lastOrNull()?.takeIf { it.role == Role.ASSISTANT } ?: return@afterCheck
         val review = if (answer.content.isBlank()) emptyList() else {
             listOf(answer, ChatMessage(role = Role.USER, content = FollowUp.ESCALATE))
         }
@@ -546,13 +651,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 길이 제한이나 중단, 연결 끊김으로 잘린 답변을 이어서 받는다. */
-    fun continueAnswer() {
+    fun continueAnswer() = afterCheck {
         val session = current
-        val cut = session.messages.lastOrNull()?.takeIf { it.role == Role.ASSISTANT && it.error != null && it.content.isNotBlank() } ?: return
-        if (busy) return
+        val cut = session.messages.lastOrNull()?.takeIf { it.role == Role.ASSISTANT && it.error != null && it.content.isNotBlank() } ?: return@afterCheck
         val route = listOf(models.slugOf(cut.model))
         val extra = listOf(ChatMessage(role = Role.USER, content = FollowUp.CONTINUE))
-        val plan = check.plan(session.messages + extra, route) ?: return
+        val plan = check.plan(session.messages + extra, route) ?: return@afterCheck
         generate(session.id, route, plan, Turn(extra = extra, base = cut))
     }
 
@@ -585,7 +689,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             alert = Alert(tr("다른 답변을 생성 중입니다. 완료 후 다시 시도하세요.", "Another answer is being generated. Try again when it finishes."))
             return
         }
-        if (submit(ErrorAnalysis.fromCode(state.language, state.code, log), emptyList())) closeArtifact()
+        secrets.check(ChatMessage(role = Role.USER, content = ErrorAnalysis.fromCode(state.language, state.code, log))) { message ->
+            if (message != null && submit(message)) closeArtifact()
+        }
     }
 
     // ---- SSH ----
@@ -600,46 +706,74 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * 사용자가 허락한 명령을 서버에서 실행한다. 버튼을 누르거나 /ssh를 직접 입력했을 때만 부른다.
+     * AI가 낸 명령에서 실행 버튼을 눌렀거나 사용자가 /ssh를 입력했다. 위험해 보이거나 직접 입력한 명령은 창에서 한 번 더 확인받는다.
      * @param ask 끝나면 결과를 AI에게 보낼지
-     * @return 실행을 시작했는지
      */
-    fun runSsh(command: String, ask: Boolean): Boolean {
-        if (busy) return false
+    fun requestSsh(command: String, ask: Boolean, typed: Boolean = false) {
+        if (busy) return
         val server = settings.activeSsh
         val problem = if (server == null) tr("설정에서 SSH를 켜고 서버를 등록하세요.", "Turn on SSH and register a server in Settings.") else Ssh.problem(command)
         if (server == null || problem != null) {
             alert = Alert(problem.orEmpty(), if (server == null) AlertAction.SETTINGS else AlertAction.NONE)
-            return false
+            return
         }
+        val wanted = SshApproval(command, Danger.reasons(command), server, ask, typed)
+        if (typed || wanted.dangers.isNotEmpty()) approval = wanted else runSsh(wanted)
+    }
+
+    /** 창에 보여 준 바로 그 명령을 한 번 실행한다. 그사이 닫혔거나 바뀐 창이면 아무것도 하지 않는다. */
+    fun approve(shown: SshApproval) {
+        if (approval !== shown) return
+        approval = null
+        if (!busy && settings.activeSsh == shown.server) runSsh(shown)
+    }
+
+    fun decline() {
+        approval = null
+    }
+
+    /** 허락받은 명령을 서버에서 실행한다. */
+    private fun runSsh(approved: SshApproval) {
         val sessionId = current.id
-        val message = ssh.placeholder(command)
-        chats.append(sessionId, message)
+        val temporary = current.temporary
         sshSessionId = sessionId
         job = viewModelScope.launch {
-            val done = try {
-                ssh.run(sessionId, message.id, server, command)
+            val finished = try {
+                ssh.prepare(approved.server)
+                if (current.id != sessionId) return@launch
+                if (approved.typed) input = ""
+                val message = ssh.placeholder(approved.command)
+                chats.append(sessionId, message)
+                // 임시 대화에서 실행한 명령은 흔적을 남기지 않는다.
+                message.id.takeIf { ssh.run(sessionId, message.id, approved.server, approved.command, record = !temporary) }
+            } catch (e: IOException) {
+                report(e)
+                null
             } finally {
                 sshSessionId = null
                 chats.persist(sessionId)
             }
             // 그사이 다른 대화로 옮겼으면 보내지 않는다. 결과는 대화에 남아 있어 나중에 보낼 수 있다.
-            if (done && ask && current.id == sessionId) sendSshResult(message.id)
+            if (finished != null && approved.ask && current.id == sessionId) sendSshResult(finished)
         }
-        return true
     }
 
     /** 실행 결과를 사용자 메시지로 바꿔 AI에게 보낸다. 막히면 결과는 그대로 남는다. */
     fun sendSshResult(messageId: String) {
-        val session = current
-        val result = session.messages.lastOrNull()?.takeIf { it.id == messageId && it.role == Role.NOTICE } ?: return
+        fun result() = current.messages.lastOrNull()?.takeIf { it.id == messageId && it.role == Role.NOTICE }
+        val shown = result() ?: return
         if (busy) return
-        val messages = session.messages.dropLast(1) + result.copy(role = Role.USER)
-        val route = routeFor(messages)
-        val plan = check.plan(messages, route) ?: return
-        chats.moveToFront(session.copy(messages = session.messages.dropLast(1)))
-        chats.append(session.id, messages.last())
-        generate(session.id, route, plan)
+        secrets.check(shown.copy(role = Role.USER)) { message ->
+            val session = current
+            if (message == null || busy || result() == null) return@check
+            val before = session.messages.dropLast(1)
+            val route = routeFor(before + message)
+            val plan = check.plan(before + message, route) ?: return@check
+            chats.moveToFront(session.copy(messages = before))
+            chats.append(session.id, message)
+            secrets.onSent()
+            generate(session.id, route, plan)
+        }
     }
 
     // ---- GitHub ----

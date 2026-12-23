@@ -26,6 +26,18 @@ fun hiddenCount(code: String): Int = if (isPlain(code)) 0 else hidden.findAll(co
 fun revealHidden(code: String): String =
     if (isPlain(code)) code else hidden.replace(code) { "‹U+%04X›".format(it.value.codePointAt(0)) }
 
+/**
+ * 셸 명령에서는 정상적인 글에 쓰이는 것도 숨은 문자로 본다. 모든 \r과 쪽 나눔, 폭이 없는 문자, 그리고 빈칸처럼 보이지만
+ * 셸이 단어의 일부로 읽는 특수한 공백이다.
+ */
+private val hiddenInCommand = Regex("""${hidden.pattern}|[\x0C\r\u00A0\u1680\u2000-\u200D\u202F\u205F\u2800\u3000\uFEFF]|(?<=[\x00-\x7F])[\uFE0E\uFE0F](?!\u20E3)""")
+
+fun hasHiddenInCommand(command: String): Boolean = !isPlain(command) && hiddenInCommand.containsMatchIn(command)
+
+/** 허락받을 명령을 보여 주는 글. 숨은 문자와 함께 줄바꿈과 탭도 표시해, 화면 너비 때문에 넘어간 줄과 구분한다. */
+fun revealCommand(command: String): String = hiddenInCommand.replace(command) { "‹U+%04X›".format(it.value.codePointAt(0)) }
+    .replace("\t", "⇥\t").replace("\n", "↵\n")
+
 /** 편집기처럼 글자 수가 달라지면 안 되는 곳에서 쓴다. */
 fun maskHidden(code: String): String =
     if (isPlain(code)) code else hidden.replace(code) { "\uFFFD".repeat(it.value.length) }

@@ -180,7 +180,7 @@ private fun RouletteChip(vm: ChatViewModel, spinning: () -> Boolean, onSpin: (St
             } finally {
                 onSpin(null)
             }
-            if (!vm.stealth) Toast.makeText(context, "${picked.id}\n${priceLabel(picked)}", Toast.LENGTH_LONG).show()
+            if (!vm.covered) Toast.makeText(context, "${picked.id}\n${priceLabel(picked)}", Toast.LENGTH_LONG).show()
         }
     }
 }

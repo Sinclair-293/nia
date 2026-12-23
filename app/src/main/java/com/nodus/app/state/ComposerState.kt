@@ -47,10 +47,10 @@ class ComposerState(
         input = if (input.isBlank()) text else input.trimEnd() + separator + text
     }
 
-    /** 첨부를 보냈으므로 입력창에서 뺀다. 파일은 대화가 계속 쓴다. */
-    fun clearSent(rest: String = "") {
-        input = rest
-        pending = emptyList()
+    /** 보낸 글과 첨부를 입력창에서 뺀다. 보내기 전에 확인하는 사이 다른 앱에서 공유한 것은 남긴다. */
+    fun clearSent(text: String = input, files: List<Attachment> = pending) {
+        input = input.trim().removePrefix(text.trim()).trim()
+        pending = pending.filter { file -> files.none { it.id == file.id } }
     }
 
     /** 쓰던 글과 첨부를 버린다. 파일은 [deleteUnused]로 지워야 한다. */

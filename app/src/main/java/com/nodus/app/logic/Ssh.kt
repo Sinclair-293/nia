@@ -31,7 +31,7 @@ object Ssh {
     /** 실행하지 않을 이유. 화면에서 다 확인할 수 없는 명령은 허락을 받아도 실행하지 않는다. */
     fun problem(command: String): String? = when {
         command.isBlank() -> tr("실행할 명령이 없습니다. 사용법: /ssh <명령>", "There is no command to run. Usage: /ssh <command>")
-        hiddenCount(command) > 0 -> tr("보이지 않는 문자가 섞여 있어 실행하지 않습니다.", "This command contains hidden characters, so it will not be run.")
+        hasHiddenInCommand(command) -> tr("보이지 않는 문자가 섞여 있어 실행하지 않습니다.", "This command contains hidden characters, so it will not be run.")
         command.length > MAX_CHARS || command.count { it == '\n' } >= MAX_LINES -> tr(
             "명령이 너무 길어 실행하지 않습니다. 최대 ${MAX_LINES}줄, ${MAX_CHARS}자입니다.",
             "This command is too long to run. The limit is $MAX_LINES lines or $MAX_CHARS characters.",

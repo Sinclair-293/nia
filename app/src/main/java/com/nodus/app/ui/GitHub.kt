@@ -23,6 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +67,7 @@ fun GitHubSheet(vm: ChatViewModel) {
         shape = sheetShape,
         containerColor = Palette.Surface,
         dragHandle = null,
+        properties = ModalBottomSheetProperties(securePolicy = securePolicy(vm)),
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding().padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
             if (!github.configured) {

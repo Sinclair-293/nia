@@ -52,9 +52,15 @@ fun NodusApp(vm: ChatViewModel) {
             Screen.SETTINGS -> SettingsScreen(vm)
             Screen.MEMORY -> MemoryScreen(vm)
             Screen.ABOUT -> AboutScreen(vm)
+            Screen.SSH_LOG -> SshLogScreen(vm)
         }
-        // 창과 경고가 위장 화면 위에 뜨지 않게 한다. 원래 화면으로 돌아가면 표시된다.
-        if (vm.stealth) Stealth(vm) else Dialogs(vm)
+        // 창과 경고가 위장 화면이나 잠금 화면 위에 뜨지 않게 한다. 원래 화면으로 돌아가면 표시된다.
+        when {
+            vm.stealth -> Stealth(vm)
+            vm.lock.appCovered -> LockScreen(vm)
+            else -> Dialogs(vm)
+        }
+        CaptureGuard(vm)
     }
 }
 
@@ -118,6 +124,8 @@ private fun Stealth(vm: ChatViewModel) {
 private fun Dialogs(vm: ChatViewModel) {
     if (vm.github.sheetOpen) GitHubSheet(vm)
     vm.github.push?.let { PushDialog(vm, it) }
+    vm.approval?.let { ApprovalDialog(vm, it) }
+    vm.secretQuestion?.let { SecretDialog(vm, it) }
     vm.alert?.let { AlertBox(vm, it) }
 }
 

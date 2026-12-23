@@ -158,7 +158,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                     ArtifactTab.VIEW -> CodeView(state, hideMachineCode) { hideMachineCode = it }
                     ArtifactTab.EDIT -> CodeEditor(state)
                     ArtifactTab.PREVIEW -> if (document != null) {
-                        key(reload, document) { WebPreview(document, state.storageKey, dialogs = { !vm.stealth }) }
+                        key(reload, document) { WebPreview(document, state.storageKey, dialogs = { !vm.covered }) }
                     } else {
                         Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
                             Text(

@@ -74,9 +74,17 @@ private val privacy get() = listOf(
         "Connects only if you turn it on in Settings and register a server. Commands you approve are sent to your own server over an encrypted connection, and their output goes to OpenRouter and the model provider when you tap a button that sends it to the AI. ",
     ) +
         tr(
-            "서버 주소, 아이디, 호스트 키는 암호화해 저장하고 비밀번호는 저장하지 않습니다. 자세한 내용은 설정의 SSH에 있습니다.",
-            "The server address, username, and host key are stored encrypted, and the password is never stored. Details are under SSH in Settings.",
+            "접속할 때 지문이나 기기 잠금을 확인합니다('SSH 잠그지 않음'을 켜면 확인하지 않음). 서버 주소, 아이디, 호스트 키는 암호화해 저장하고 비밀번호는 저장하지 않습니다. ",
+            "Connecting requires your fingerprint or device lock (not if you turn on 'Never lock SSH'). The server address, username, and host key are stored encrypted, and the password is never stored. ",
+        ) +
+        tr(
+            "실행한 시각, 서버, 명령, 종료 코드는 기기 안에만 기록하며 언제든 지울 수 있습니다. 자세한 내용은 설정의 SSH에 있습니다.",
+            "The time, server, command, and exit code of each run are logged only on this device, and you can delete them at any time. Details are under SSH in Settings.",
         ),
+    tr("보내기 전 비밀 검사", "Secret check before sending") to tr(
+        "AI에게 보낼 메시지, 명령 출력, 텍스트 첨부에 개인키, API 키, 비밀번호 대입문이 있는지 기기 안에서 검사하고 있으면 묻습니다. 모든 비밀을 찾지는 못하며 PDF, 이미지, 메모리, 시스템 프롬프트는 검사하지 않습니다.",
+        "Messages, command output, and text attachments going to the AI are checked on this device for private keys, API keys, and password assignments, and you are asked if any are found. The check cannot find every secret and does not cover PDFs, images, memory, or the system prompt.",
+    ),
     tr("/nc와 미리보기", "/nc and previews") to tr(
         "/nc는 입력한 주소로 암호화 없이 연결합니다. 웹 미리보기와 콘솔의 코드는 인터넷에 접속할 수 있으므로 실행하기 전에 확인하세요.",
         "/nc connects to the address you enter without encryption. Code in the web preview and console can access the internet, so check it before you run it.",

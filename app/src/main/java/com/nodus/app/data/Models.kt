@@ -154,7 +154,41 @@ data class SshServer(
     val hostKeyType: String = "",
     /** Base64로 적은 호스트 키 */
     val hostKey: String = "",
+    /** 이 서버에 등록한 키의 Keystore 이름 */
+    val keySlot: String = SshKeys.SLOTS.first(),
 )
+
+/** 잠금과 화면 보호 설정. 백업과 다른 설정에 섞여 바뀌지 않도록 [AppSettings]와 따로 저장한다. */
+data class LockRules(
+    /** 앱을 벗어나고 이만큼 지나면 잠근다. */
+    val leaveSeconds: Int = 120,
+    /** 이만큼 만지지 않으면 잠근다. */
+    val idleSeconds: Int = 300,
+    /** 위험에 동의하고 SSH를 잠그지 않기로 했는지 */
+    val sshNever: Boolean = false,
+    /** SSH뿐 아니라 앱 전체를 잠글지 */
+    val wholeApp: Boolean = false,
+    /** 키 입력 화면과 SSH 화면의 캡처를 막을지 */
+    val blockCapture: Boolean = true,
+) {
+    /** 지금 설정대로면 잠글 것이 있는지 */
+    val active: Boolean get() = wholeApp || !sshNever
+
+    /** [new]로 바꾸면 잠금이 지금보다 느슨해지는지. 하나라도 그러면 인증을 받아야 한다. */
+    fun loosenedBy(new: LockRules): Boolean =
+        new.leaveSeconds > leaveSeconds || new.idleSeconds > idleSeconds || new.sshNever && !sshNever || wholeApp && !new.wholeApp
+
+    /** 고를 수 있는 값이 아니면 기본값으로 되돌린다. */
+    fun valid() = copy(
+        leaveSeconds = leaveSeconds.takeIf { it in LEAVE } ?: LockRules().leaveSeconds,
+        idleSeconds = idleSeconds.takeIf { it in IDLE } ?: LockRules().idleSeconds,
+    )
+
+    companion object {
+        val LEAVE = listOf(0, 60, 120, 300)
+        val IDLE = listOf(60, 300, 900)
+    }
+}
 
 /** slug가 비어 있으면 OpenRouter 기본 동작(모델 자체 지원, 없으면 유료 OCR)을 따른다. */
 enum class PdfEngine(val slug: String, private val ko: String, private val en: String) {
