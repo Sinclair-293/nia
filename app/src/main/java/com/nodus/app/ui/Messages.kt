@@ -136,9 +136,11 @@ fun AssistantMessage(vm: ChatViewModel, message: ChatMessage, streaming: Boolean
             if (message.reasoning.isNotEmpty()) Reasoning(message.reasoning)
             // 조각을 다시 실행하는 동안에는 지난번에 이어 붙인 글을 보이지 않는다.
             if (work == null || !streaming || work.merge != null) {
-                // 병렬 작업의 답변에서는 명령을 실행할 수 없다. 여러 조각의 명령이 허락 없이 섞이지 않게 한다.
+                // 합친 글에서는 명령을 실행할 수 없다. 여러 조각의 명령이 허락 없이 섞이지 않게 한다.
                 val request: (@Composable (Segment.Code) -> Unit)? = if (work != null) null else ({ SshRequest(vm, it, ready = it.closed && !streaming) })
-                AnswerText(vm, segments, inset, request)
+                // 실패한 조각의 글에는 실행하지 못한 명령이 그대로 들어 있을 수 있다.
+                if (work != null && vm.sshCovered && SSH_BLOCK in message.content) Box(inset) { LockedBlock(vm) }
+                else AnswerText(vm, segments, inset, request)
             }
             if (work != null) ParallelCard(vm, message, work, streaming, isLast)
             if (message.citations.isNotEmpty()) {

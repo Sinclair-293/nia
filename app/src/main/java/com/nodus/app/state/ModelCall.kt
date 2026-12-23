@@ -5,6 +5,7 @@ import com.nodus.app.data.AppSettings
 import com.nodus.app.data.AttachmentStore
 import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.Role
+import com.nodus.app.logic.PromptCache
 import com.nodus.app.logic.ReasoningEffort
 import com.nodus.app.logic.RefusalDetector
 import com.nodus.app.logic.SearchMode
@@ -40,18 +41,21 @@ class ModelCall(
     private val directClient = DirectClient()
 
     /**
+     * @property history 보낼 메시지들. 마지막이 답할 메시지다.
      * @property settings 보낼 때 쓸 설정
      * @property seconds 제한 시간. 이만큼 지나면 연결을 끊는다.
      * @property share 남은 돈을 나눠 쓰는 요청 수
+     * @property cacheSession 이어서 여러 번 보낼 대화면 그 ID. 앞부분을 제공사의 캐시에 저장한다.
      */
     data class Request(
         val model: String,
         val system: String,
-        val message: ChatMessage,
+        val history: List<ChatMessage>,
         val settings: AppSettings,
         val plan: SpendPlanner.Plan.Send,
         val seconds: Int,
         val share: Int = 1,
+        val cacheSession: String? = null,
     )
 
     /**
@@ -71,7 +75,7 @@ class ModelCall(
         var lastChange = 0L
         var options = Options(
             searchTool = settings.searchMode == SearchMode.AUTO && direct == null && catalog.canSearchByTool(listOf(model)),
-            caching = false,
+            caching = request.cacheSession != null && PromptCache.supports(settings, model),
             summary = direct != null,
             reasoning = reasoningFor(info, ReasoningEffort.of(settings.reasoningEffort)),
         )
@@ -82,11 +86,12 @@ class ModelCall(
                 model = model,
                 fallbacks = emptyList(),
                 systemPrompt = request.system,
-                history = listOf(request.message),
+                history = request.history,
                 maxTokens = request.plan.maxTokens ?: info?.maxOutput.takeIf { direct != null },
                 includeSampling = options.sampling,
                 reasoning = options.reasoning,
                 vision = catalog.readsImages(model),
+                cacheSession = request.cacheSession.takeIf { options.caching },
                 searchTool = options.searchTool,
                 budget = spending.available?.div(request.share),
                 maxPrice = request.plan.maxPrice,
@@ -136,14 +141,14 @@ class ModelCall(
         } finally {
             answer.ended = true
             if (direct != null && answer.generationId != null) {
-                answer.cost = answer.priceBy(info) { tokens.estimate(model, listOf(request.message)) }
+                answer.cost = answer.priceBy(info) { tokens.estimate(model, request.history) }
             }
             onChange(answer.applyTo(blank))
             if (direct != null) answer.cost?.let(spending::addDirect)
             else spending.record(settings.apiKey.trim(), answer.generationId, answer.cost, answer.ownKeyCost, onLate)
-            val countable = settings.searchMode == SearchMode.OFF && request.message.attachments.none { it.isPdf || it.isImage }
+            val countable = settings.searchMode == SearchMode.OFF && request.history.none { m -> m.attachments.any { it.isPdf || it.isImage } }
             val actual = answer.promptTokens
-            if (actual != null && countable && sameModel(answer.served, model)) tokens.learn(model, request.system, listOf(request.message), actual)
+            if (actual != null && countable && sameModel(answer.served, model)) tokens.learn(model, request.system, request.history, actual)
         }
         return answer.applyTo(blank)
     }

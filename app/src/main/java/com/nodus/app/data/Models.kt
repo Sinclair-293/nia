@@ -92,6 +92,7 @@ data class ChatMessage(
  * @property messages 이 조각에만 함께 보낸 이전 메시지의 ID
  * @property files 이 조각에만 함께 보낸 첨부 파일의 ID
  * @property model 이 조각을 맡긴 모델
+ * @property turns 명령을 스스로 실행하는 조각이면 [answer]에 이르기까지의 명령 요청과 실행 결과. 결과는 안내 버블로 둔다.
  * @property answer 받은 결과. 실패했으면 error에 이유가 있다.
  * @property started 차례가 되어 요청을 보냈는지
  * @property done 성공이든 실패든 끝났는지
@@ -103,12 +104,23 @@ data class Piece(
     val messages: List<String> = emptyList(),
     val files: List<String> = emptyList(),
     val model: String = "",
+    val turns: List<ChatMessage> = emptyList(),
     val answer: ChatMessage = ChatMessage(role = Role.ASSISTANT),
     val started: Boolean = false,
     val done: Boolean = false,
     val seconds: Double = 0.0,
 ) {
     val ok: Boolean get() = done && answer.error == null && answer.content.isNotBlank()
+
+    val cost: Double get() = (turns + answer).sumOf { it.cost ?: 0.0 }
+
+    fun has(id: String): Boolean = answer.id == id || turns.any { it.id == id }
+
+    fun update(id: String, change: (ChatMessage) -> ChatMessage): Piece = when {
+        answer.id == id -> copy(answer = change(answer))
+        turns.any { it.id == id } -> copy(turns = turns.map { if (it.id == id) change(it) else it })
+        else -> this
+    }
 }
 
 /**
@@ -152,12 +164,12 @@ data class Parallel(
     /** 합친 글을 끝까지 받았는지 */
     val merged: Boolean get() = merge != null && merge.error == null && merge.content.isNotBlank()
 
-    val cost: Double get() = earlierCost + (pieces.map { it.answer } + judge + listOfNotNull(merge, repair)).sumOf { it.cost ?: 0.0 }
+    val cost: Double get() = earlierCost + pieces.sumOf { it.cost } + (listOf(judge) + listOfNotNull(merge, repair)).sumOf { it.cost ?: 0.0 }
 
-    fun has(id: String): Boolean = judge.id == id || merge?.id == id || repair?.id == id || pieces.any { it.answer.id == id }
+    fun has(id: String): Boolean = judge.id == id || merge?.id == id || repair?.id == id || pieces.any { it.has(id) }
 
     fun update(id: String, change: (ChatMessage) -> ChatMessage): Parallel = copy(
-        pieces = pieces.map { if (it.answer.id == id) it.copy(answer = change(it.answer)) else it },
+        pieces = pieces.map { it.update(id, change) },
         judge = if (judge.id == id) change(judge) else judge,
         merge = merge?.let { if (it.id == id) change(it) else it },
         repair = repair?.let { if (it.id == id) change(it) else it },

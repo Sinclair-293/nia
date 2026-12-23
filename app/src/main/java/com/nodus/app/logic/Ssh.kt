@@ -26,6 +26,9 @@ object Ssh {
 
     private val typed = Regex("""^/ssh(?:\s+(.*))?$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
+    /** 실행하기 시작한 명령의 화면 표시 */
+    fun started(command: String): String = report(command, "", Netcat.RUNNING)
+
     /** 입력창에 직접 쓴 /ssh의 명령. /ssh가 아니면 null이다. */
     fun parse(input: String): String? = typed.matchEntire(input.trim())?.groupValues?.get(1)?.trim()
 
@@ -40,9 +43,13 @@ object Ssh {
         else -> null
     }
 
+    private fun blocks(answer: String) = parseSegments(answer).filterIsInstance<Segment.Code>().filter { it.language == SSH_BLOCK }
+
+    /** 답변이 명령을 하나라도 요청하는지. 실행할 수 없는 것도 센다. */
+    fun asks(answer: String): Boolean = blocks(answer).isNotEmpty()
+
     /** 답변이 실행을 요청한 명령. 명령이 하나가 아니거나 실행할 수 없는 것이면 null이다. */
-    fun requested(answer: String): String? = parseSegments(answer).filterIsInstance<Segment.Code>().filter { it.language == SSH_BLOCK }
-        .singleOrNull()?.takeIf { it.closed }?.code?.trim()?.takeIf { problem(it) == null }
+    fun requested(answer: String): String? = blocks(answer).singleOrNull()?.takeIf { it.closed }?.code?.trim()?.takeIf { problem(it) == null }
 
     /**
      * 명령은 셸 문장에 끼워 넣지 않고 표준 입력으로 넘긴다. 따옴표를 바꿔 쓰다가 화면에 보인 것과 다른 명령이 실행되는 일을 막는다.

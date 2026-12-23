@@ -44,6 +44,12 @@ files: ids of the files this part needs.
 needs: numbers of the parts whose results this part would need. Be honest; a valid split has [] everywhere.
 If you do not split, use {"split":false,"reason":"one short sentence","parts":[]}."""
 
+    /** 조각을 맡은 모델이 명령을 스스로 실행할 때 [PROMPT]에 덧붙이는 말 */
+    const val SHELL_NOTE =
+        "Each assistant can also run shell commands on the user's Linux server on its own, as many as it needs, and all of them share that server at the same time. " +
+            "Split by goal, not by command: say what to find out or build and what to report. " +
+            "Do not split when two parts would change the same files, processes, ports, or settings."
+
     private const val MAX_SHOWN = 30
     private const val OLD_CHARS = 1500
     private const val LAST_CHARS = 12_000
@@ -169,6 +175,25 @@ object Pieces {
         "[Independent part]\nYour task is one independent part of a larger request. The other parts are handled separately and you cannot see them. " +
             "Do only this task, completely. If something you need is missing, say exactly what instead of guessing."
 
+    /** 명령을 스스로 실행하는 조각의 규칙. [folder]는 조각끼리 파일이 섞이지 않게 나눠 준 이름이다. */
+    fun shellRule(folder: String): String =
+        "[Autonomous worker]\nYour commands run at once without anyone checking them, and the output comes back as the next message. " +
+            "Work step by step on your own: one command per message, read the output, then decide the next. Never ask the user anything. " +
+            "Other workers use the same server at the same time. Create ./$folder and write only there, and never touch files or processes that are not yours. " +
+            "When the task is done or cannot be done, answer without a ```$SSH_BLOCK block. Only that last message is passed on, " +
+            "so give every finding in it with the exact values, commands, and output lines that prove it, and say what you could not confirm."
+
+    /** 명령을 요청했지만 실행할 수 없는 답변에 돌려주는 말 */
+    fun notRun(): String = tr(
+        "실행하지 않았습니다. $SSH_BLOCK 블록은 메시지마다 하나만, 끝까지 닫아서 보내야 합니다. 보이지 않는 문자가 있거나 너무 긴 명령도 실행하지 않습니다.",
+        "Not run. Send exactly one closed $SSH_BLOCK block per message. Commands with hidden characters or that are too long are not run either.",
+    )
+
+    private const val SHORT_OUTPUT = 600
+
+    /** 오래된 실행 결과를 줄인다. 앞부분과 끝부분만 남긴다. */
+    fun shortened(message: ChatMessage): ChatMessage = message.copy(content = excerpt(message.content, SHORT_OUTPUT))
+
     /**
      * 조각 하나에 보낼 메시지. 대화 전체가 아니라 그 조각이 고른 메시지와 파일만 담는다.
      * @return 고른 메시지나 파일이 대화에 없으면 null
@@ -235,7 +260,13 @@ Parts of the user's request were done separately. Combine their results into one
     /** 앱이 종료되거나 중단되어 끝나지 않은 조각을 정리하고, 합친 글이 없으면 결과를 이어 붙인다. */
     fun settle(message: ChatMessage, reason: String): ChatMessage {
         val work = message.parallel ?: return message
-        val pieces = work.pieces.map { if (it.done) it else it.copy(done = true, answer = it.answer.copy(error = it.answer.error ?: reason)) }
+        val pieces = work.pieces.map { piece ->
+            if (piece.done) piece else piece.copy(
+                done = true,
+                turns = piece.turns.map { turn -> Netcat.interrupted(turn.content, Ssh.errorStatus(reason))?.let { turn.copy(content = it) } ?: turn },
+                answer = piece.answer.copy(error = piece.answer.error ?: reason),
+            )
+        }
         val settled = work.copy(pieces = pieces)
         return message.copy(parallel = settled, content = if (settled.merged) settled.merge!!.content else join(pieces))
     }

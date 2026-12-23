@@ -75,8 +75,8 @@ private val processing get() = listOf(
 /** 빨간 글씨로 보여 주는 위험 */
 private fun risks(never: Boolean, auto: Boolean) = listOfNotNull(
     tr(
-        "지금은 '명령 자동 실행'이 켜져 있어, AI가 낸 명령이 위험한 것까지 허락 없이 실행됩니다.",
-        "'Run commands automatically' is on, so every command from the AI, dangerous ones included, runs without your approval.",
+        "지금은 '명령 자동 실행'이 켜져 있어, AI가 낸 명령이 위험한 것까지 허락 없이 실행됩니다. 병렬 작업의 AI들도 각자 명령을 실행합니다.",
+        "'Run commands automatically' is on, so every command from the AI, dangerous ones included, runs without your approval. The AIs in parallel work run their own commands too.",
     ).takeIf { auto },
     tr(
         "허락한 명령은 서버에서 실제로 실행되며 되돌릴 수 없습니다. 파일이 지워지거나 서버가 망가질 수 있습니다.",

@@ -72,6 +72,10 @@ private fun AutoRunDialog(vm: ChatViewModel, onDismiss: () -> Unit) = AlertDialo
                 "횟수 제한 없이 이어서 실행합니다. 명령마다 AI를 다시 불러 요금이 계속 나가므로, 멈추지 않으면 잔액이나 사용 한도까지 쓸 수 있습니다.",
                 "There is no limit on how many commands run in a row. Each one calls the AI again and costs money, so unless you stop it, it can use up your balance or usage limit.",
             ))
+            ErrorText(tr(
+                "병렬 작업에서는 여러 AI가 동시에 각자 명령을 실행합니다.",
+                "In parallel work, several AIs run their own commands at the same time.",
+            ))
             Text(tr("지워져도 되는 가상 머신과 권한이 적은 계정에서만 쓰세요.", "Use it only with a virtual machine you can afford to lose and an account with few permissions."))
             Hint(tr(
                 "채팅 화면을 보고 있는 동안 실행하고, 그동안 화면이 저절로 꺼지지 않습니다. 중단 버튼을 누르면 바로 멈춥니다. 잠금 시간이 지나면 다시 인증해야 이어집니다. 켜려면 인증이 필요하고, SSH를 끄거나 서버를 삭제하면 함께 꺼집니다.",

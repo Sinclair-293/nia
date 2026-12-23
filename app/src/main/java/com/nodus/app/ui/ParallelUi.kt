@@ -14,6 +14,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,6 +29,11 @@ import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.MergeReport
 import com.nodus.app.data.Parallel
 import com.nodus.app.data.Piece
+import com.nodus.app.data.Role
+import com.nodus.app.data.SshServer
+import com.nodus.app.logic.Netcat
+import com.nodus.app.logic.SSH_BLOCK
+import com.nodus.app.logic.Ssh
 import com.nodus.app.logic.find
 import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.isFree
@@ -94,6 +101,12 @@ private fun time(seconds: Double) =
     if (seconds < 60) tr(String.format(Locale.US, "%.0f초", seconds), String.format(Locale.US, "%.0f s", seconds))
     else tr("${seconds.toInt() / 60}분 ${seconds.toInt() % 60}초", "${seconds.toInt() / 60} min ${seconds.toInt() % 60} s")
 
+/** 명령이나 출력이 들어 있어 잠기면 가려야 하는 조각인지 */
+val Piece.showsSsh: Boolean get() = turns.isNotEmpty() || SSH_BLOCK in answer.content
+
+/** 스스로 실행한 명령의 수 */
+private val Piece.commands: Int get() = turns.count { it.content.startsWith(Ssh.PREFIX) }
+
 /** 조각들을 보내기 전에 무엇을 몇 번 보내는지 보여 주고 고르게 한다. */
 @Composable
 fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
@@ -118,11 +131,14 @@ fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
                         "This decision can be wrong. If one part needs another part's result, choose 'As one request'.",
                     ), fontSize = 13.sp, lineHeight = 20.sp)
                 }
+                draft.server?.let { ShellWarning(it, draft.pieces.size) }
                 draft.pieces.forEachIndexed { i, piece ->
                     Column(Modifier.fillMaxWidth().card().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("${draft.indexes[i] + 1}. ${piece.title}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
                         Hint(piece.task)
                         Meta(context(vm, draft, piece), maxLines = 6)
+                        val ran = piece.commands
+                        if (ran > 0) Meta(tr("명령 ${ran}개를 실행한 데서 이어서 합니다", "Continues after the $ran command(s) already run"), maxLines = 2)
                         PieceModel(vm, piece.model) { draft.pieces[i] = piece.copy(model = it) }
                         Problem(vm, piece.model)
                     }
@@ -133,8 +149,8 @@ fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
                     Problem(vm, merger)
                 }
                 Text(tr(
-                    "호출 ${draft.calls - 1}개가 나갑니다 (조각 ${draft.pieces.size} + 합치기 1). 합친 글이 원본과 다르면 고치는 호출이 1개 더 나갑니다. 동시에 ${limit}개까지, 호출마다 최대 ${minutes(Parallel.TIME_LIMIT)}입니다.",
-                    "This makes ${draft.calls - 1} calls (${draft.pieces.size} for parts + 1 to merge), and 1 more to correct the merged answer if it differs from the originals. Up to $limit at a time, at most ${minutes(Parallel.TIME_LIMIT)} each.",
+                    "호출 ${draft.calls - 1}개${if (draft.server != null) " 이상이" else "가"} 나갑니다 (조각 ${draft.pieces.size} + 합치기 1). 합친 글이 원본과 다르면 고치는 호출이 1개 더 나갑니다. 동시에 ${limit}개까지, 호출마다 최대 ${minutes(Parallel.TIME_LIMIT)}입니다.",
+                    "This makes ${if (draft.server != null) "at least " else ""}${draft.calls - 1} calls (${draft.pieces.size} for parts + 1 to merge), and 1 more to correct the merged answer if it differs from the originals. Up to $limit at a time, at most ${minutes(Parallel.TIME_LIMIT)} each.",
                 ), fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                 if (draft.pieces.any { vm.catalog.find(it.model)?.isFree == true }) Hint(tr(
                     "OpenRouter의 무료 모델은 분당 20번, 하루 50번(크레딧을 10달러 이상 샀으면 1,000번)까지 부를 수 있어 일부 조각이 거절될 수 있습니다.",
@@ -148,11 +164,25 @@ fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
                 TextButton(vm::cancelParallel) { Text(tr("취소", "Cancel")) }
                 if (draft.question != null) TextButton({ vm.runAsOne(draft) }, enabled = !vm.preparing) { Text(tr("순차로 처리", "As one request")) }
                 PrimaryButton({ vm.runParallel(draft) }, enabled = ready) {
-                    Text(if (draft.question != null) tr("병렬 실행", "Run in parallel") else tr("다시 실행", "Run again"))
+                    Text(if (draft.server != null) tr("위험을 알고 실행", "Run anyway") else if (draft.question != null) tr("병렬 실행", "Run in parallel") else tr("다시 실행", "Run again"))
                 }
             }
         },
     )
+}
+
+/** 조각들이 명령을 스스로 실행할 때의 경고. 자동 실행을 켤 때 동의했더라도 여러 개가 한꺼번에 도는 것은 다시 알린다. */
+@Composable
+private fun ShellWarning(server: SshServer, count: Int) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    ErrorText(tr(
+        "매우 위험 · AI ${count}개가 각자 명령을 정해 묻지 않고 서버에서 실행합니다. 위험한 명령도 마찬가지이고, 서로 하는 일을 모릅니다.",
+        "Very dangerous · $count AIs each decide on commands and run them on your server without asking, dangerous ones included, and none of them knows what the others do.",
+    ))
+    Meta("${Ssh.target(server)} ~/${Ssh.FOLDER}", maxLines = 3)
+    ErrorText(tr(
+        "횟수 제한이 없고 명령마다 AI를 다시 부르므로, 멈추지 않으면 잔액이나 사용 한도까지 쓸 수 있습니다.",
+        "There is no limit on commands and each one calls the AI again, so unless you stop it, it can use up your balance or usage limit.",
+    ))
 }
 
 @Composable
@@ -262,7 +292,10 @@ private fun PieceRow(vm: ChatViewModel, index: Int, piece: Piece) {
     var open by remember { mutableStateOf(false) }
     val error = piece.answer.error
     val stopped = error == ChatMessage.STOPPED
+    val command = piece.turns.lastOrNull()?.takeIf { !piece.done && piece.answer.content.isEmpty() }
     val state = when {
+        command != null && Netcat.interrupted(command.content, "") != null -> tr("명령 실행 중", "Running a command")
+        command != null -> tr("결과를 읽는 중", "Reading the output")
         piece.ok -> tr("완료", "Done")
         piece.done && stopped -> tr("중단됨", "Stopped")
         piece.done -> tr("실패", "Failed")
@@ -275,15 +308,38 @@ private fun PieceRow(vm: ChatViewModel, index: Int, piece: Piece) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text("[${index + 1}] ${piece.title}", fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = Palette.Text)
-            val used = if (piece.started) " · " + tr("${time(piece.seconds)} / 제한 ${minutes(Parallel.TIME_LIMIT)}", "${time(piece.seconds)} of ${minutes(Parallel.TIME_LIMIT)}") else ""
+            val used = if (!piece.started) "" else if (piece.turns.isNotEmpty()) " · " + tr("명령 ${piece.commands}개 · ${time(piece.seconds)}", "${piece.commands} command(s) · ${time(piece.seconds)}")
+            else " · " + tr("${time(piece.seconds)} / 제한 ${minutes(Parallel.TIME_LIMIT)}", "${time(piece.seconds)} of ${minutes(Parallel.TIME_LIMIT)}")
             Meta("$state$used · ${piece.model.substringAfter('/')} · ${if (open) tr("접기", "hide") else tr("펼치기", "show")}", maxLines = 2, strong = piece.ok)
             if (piece.done && error != null && !stopped) ErrorText(error)
         }
         if (open) {
             val inset = Modifier.padding(horizontal = 14.dp)
             Hint(piece.task, inset)
+            if (vm.sshCovered && piece.showsSsh) return@Column Box(inset.padding(bottom = 10.dp)) { LockedBlock(vm) }
+            Turns(vm, piece.turns)
             AnswerText(vm, remember(piece.answer.content) { parseSegments(piece.answer.content) }, inset, request = null)
             Meta(telemetry(piece.answer).orEmpty(), inset.padding(bottom = 10.dp))
+        }
+    }
+}
+
+/** 처음에 펼쳐 보일 과정의 수. 수백 개를 한꺼번에 그리면 화면이 멈춘다. */
+private const val SHOWN_TURNS = 10
+
+/** 조각이 요청한 명령과 실행 결과. 여기서는 다시 실행할 수 없다. */
+@Composable
+private fun Turns(vm: ChatViewModel, turns: List<ChatMessage>) {
+    var shown by remember { mutableIntStateOf(SHOWN_TURNS) }
+    val hidden = (turns.size - shown).coerceAtLeast(0)
+    if (hidden > 0) TextAction(tr("이전 과정 ${hidden}개 더 보기", "Show $hidden earlier step(s)")) { shown += SHOWN_TURNS }
+    turns.drop(hidden).forEach { turn ->
+        key(turn.id) {
+            when {
+                turn.role == Role.ASSISTANT -> AnswerText(vm, remember(turn.content) { parseSegments(turn.content) }, Modifier.padding(horizontal = 14.dp), request = null)
+                turn.content.startsWith(Ssh.PREFIX) -> SshResult(vm, turn, isLast = false)
+                else -> Notice(turn)
+            }
         }
     }
 }

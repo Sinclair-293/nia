@@ -126,6 +126,7 @@ object Backup {
                 messages = p.strings("messages"),
                 files = p.strings("files"),
                 model = p.str("model").orEmpty(),
+                turns = p.items("turns").filter { turn -> turn.isJsonObject }.map { turn -> decodeAnswer(turn.asJsonObject) },
                 answer = p.obj("answer")?.let(::decodeAnswer) ?: ChatMessage(role = Role.ASSISTANT),
                 started = p.str("started") == "true",
                 done = p.str("done") == "true",

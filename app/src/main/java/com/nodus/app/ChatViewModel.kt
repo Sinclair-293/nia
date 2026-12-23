@@ -86,6 +86,7 @@ import com.nodus.app.state.SshState
 import com.nodus.app.state.StealthMode
 import com.nodus.app.state.TokenMeter
 import com.nodus.app.state.Turn
+import com.nodus.app.state.WorkerShell
 import com.nodus.app.tr
 import java.io.IOException
 import java.time.LocalDateTime
@@ -115,7 +116,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var screen by mutableStateOf(Screen.CHAT)
 
     /** 화면에 보이는지. 보이지 않을 때 답변이 끝나면 알린다. */
-    var visible = true
+    var visible by mutableStateOf(true)
 
     // 아래 init에서 바로 읽으므로 그보다 먼저 선언해야 한다.
     private var job: Job? = null
@@ -174,11 +175,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val netcat = NetcatRunner(chats)
     private val backup = BackupTool(viewModelScope, app.contentResolver, config, chats, composer, show)
     private val secrets = SecretGuard(viewModelScope, files, chats, composer, show)
-    private val parallel = ParallelWork(config, chats, files, composer, check, secrets, ModelCall(client, config, models, files, tokens, spending))
+    private val parallel = ParallelWork(config, chats, files, composer, check, secrets, models, ModelCall(client, config, models, files, tokens, spending))
     val auth = SystemAuth(app)
     val lock = AppLock(viewModelScope, prefs, auth)
     val sshLog = SshLog(app, viewModelScope)
-    val ssh = SshState(viewModelScope, config, chats, lock, sshLog, show)
+    val ssh = SshState(viewModelScope, config, lock, sshLog, show)
     val github = GitHubState(viewModelScope, { settings }, ::toast)
 
     /** 화면이 꺼지면 항상 잠근다. 이 신호는 앱이 실행 중일 때 등록한 수신기에만 온다. */
@@ -671,10 +672,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
         // 나누지 못하면 그대로 보내야 하므로, 보낼 수 없는 요청이면 판단에 돈을 쓰지 않는다.
         check.plan(messages, routeFor(messages)) ?: return
+        val server = workerServer
         judging = true
         job = viewModelScope.launch {
             val (verdict, record) = try {
-                parallel.judge(messages, parallel.judgeRequest(messages) ?: return@launch discardCopies(message))
+                parallel.judge(messages, parallel.judgeRequest(messages, shell = server != null) ?: return@launch discardCopies(message))
             } catch (e: CancellationException) {
                 discardCopies(message)
                 throw e
@@ -691,7 +693,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             when (verdict) {
                 is Splitter.Verdict.Single -> oneByOne(verdict.reason)
                 is Splitter.Verdict.Split -> parallelDraft = ParallelDraft(
-                    sessionId, verdict.reason, verdict.pieces.map { it.copy(model = settings.pieceModel) }, question = message, typed = typed, judged = record, merger = settings.mergeModel,
+                    sessionId, verdict.reason, verdict.pieces.map { it.copy(model = settings.pieceModel) }, question = message, typed = typed, judged = record,
+                    server = server?.takeIf { it.sameAs(workerServer) }, merger = settings.mergeModel,
                 )
             }
         }
@@ -727,7 +730,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val messageId = if (open) place(draft, ready.pieces) else null
             if (messageId == null) return@launch composer.deleteUnused(ready.copies)
             parallelDraft = null
-            receiveParallel(sessionId) { parallel.run(sessionId, messageId, draft.indexes, ready) }
+            shell = draft.server?.let { server ->
+                WorkerShell(server, ssh, record = !current.temporary) {
+                    if (!server.sameAs(workerServer)) false else true.takeIf { watching && current.id == sessionId }
+                }
+            }
+            receiveParallel(sessionId) { parallel.run(sessionId, messageId, draft.indexes, ready, shell) }
         }
     }
 
@@ -748,13 +756,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val id = draft.messageId ?: return null
         val old = current.messages.lastOrNull()?.takeIf { it.id == id }?.parallel ?: return null
         chats.replaceMessage(draft.sessionId, id) { message ->
-            val replaced = draft.indexes.map { old.pieces[it].answer }
             val kept = old.unmerged()
             message.copy(parallel = kept.copy(
                 pieces = old.pieces.mapIndexed { i, piece -> pieces.getOrNull(draft.indexes.indexOf(i)) ?: piece },
                 limit = settings.parallelLimit.coerceIn(1, Parallel.MAX),
                 merger = draft.merger,
-                earlierCost = kept.earlierCost + replaced.sumOf { it.cost ?: 0.0 },
+                earlierCost = kept.earlierCost + draft.indexes.sumOf { old.pieces[it].cost } - pieces.sumOf { it.cost },
             ))
         }
         return id
@@ -771,6 +778,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     AnswerNotice.show(getApplication(), failed = !done)
                 }
             } finally {
+                shell = null
                 streamingSessionId = null
                 chats.persist(sessionId)
                 spending.refreshBalance()
@@ -778,14 +786,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 실패한 조각만 다시 실행하는 계획을 보여 준다. */
+    /** 병렬 작업의 조각들이 명령을 스스로 실행할 서버. 자동 실행을 켰을 때만 있다. */
+    private val workerServer: SshServer? get() = settings.activeSsh?.takeIf { lock.rules.autoRun }
+
+    /** 지금 병렬 작업의 조각들이 명령을 실행하는 길 */
+    private var shell: WorkerShell? = null
+
+    /** 실패한 조각만 다시 실행하는 계획을 보여 준다. 명령을 스스로 실행하던 조각은 실패하기 전까지의 과정에 이어서 한다. */
     fun retryParallel(message: ChatMessage) {
         val work = message.parallel ?: return
         if (busy || preparing || current.messages.lastOrNull()?.id != message.id) return
         val failed = work.pieces.indices.filterNot { work.pieces[it].ok }
         if (failed.isEmpty()) return
-        val pieces = failed.map { i -> work.pieces[i].let { Piece(it.title, it.task, it.messages, it.files, it.model) } }
-        parallelDraft = ParallelDraft(current.id, "", pieces, failed, messageId = message.id, merger = work.merger)
+        val server = workerServer
+        val pieces = failed.map { i ->
+            work.pieces[i].let { Piece(it.title, it.task, it.messages, it.files, it.model, if (server != null) it.turns else emptyList()) }
+        }
+        parallelDraft = ParallelDraft(current.id, "", pieces, failed, messageId = message.id, server = server, merger = work.merger)
     }
 
     /** 성공한 결과만으로 [model]이 합친다. */
@@ -897,7 +914,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 끄면 실행 중인 명령도 멈춘다. 등록한 서버는 남는다. */
     fun setSshEnabled(on: Boolean) {
         if (!on) {
-            if (sshSessionId != null) stop()
+            if (sshSessionId != null || shell != null) stop()
             ssh.stop()
         }
         updateSettings { it.copy(sshEnabled = on) }
@@ -964,10 +981,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 // 그사이 새로 쓴 글은 지우지 않는다.
                 if (approved.typed && Ssh.parse(input) == approved.command) input = ""
                 if (approved.auto) addNotice(tr("묻지 않고 자동 실행", "Ran automatically without asking"))
-                val message = ssh.placeholder(approved.command)
+                val message = ChatMessage(role = Role.NOTICE, content = Ssh.started(approved.command))
                 chats.append(sessionId, message)
                 // 임시 대화에서 실행한 명령은 흔적을 남기지 않는다.
-                message.id.takeIf { ssh.run(sessionId, message.id, approved.server, approved.command, record = !temporary, auto = approved.auto) }
+                val done = ssh.run(approved.server, approved.command, record = !temporary, auto = approved.auto) { shown ->
+                    chats.replaceMessage(sessionId, message.id) { it.copy(content = shown) }
+                }
+                message.id.takeIf { done }
             } catch (e: IOException) {
                 report(e)
                 null

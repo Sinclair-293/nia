@@ -182,7 +182,9 @@ private fun LockFace(vm: ChatViewModel) = Box(
 fun CaptureGuard(vm: ChatViewModel) {
     val window = LocalActivity.current?.window ?: return
     val messages = vm.current.messages
-    val hasSsh = remember(messages) { messages.any { it.content.startsWith(Ssh.PREFIX) || SSH_BLOCK in it.content } }
+    val hasSsh = remember(messages) { messages.any { message ->
+        message.content.startsWith(Ssh.PREFIX) || SSH_BLOCK in message.content || message.parallel?.pieces.orEmpty().any { it.showsSsh }
+    } }
     val hide = vm.lock.rules.blockCapture && (
         hasSsh || vm.lock.appCovered || vm.keyMissing || vm.screen == Screen.SETTINGS || vm.screen == Screen.SSH_LOG ||
             vm.approval != null || vm.github.sheetOpen

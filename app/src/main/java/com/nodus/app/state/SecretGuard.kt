@@ -104,9 +104,10 @@ class SecretGuard(
     /**
      * 대화에 적지 않고 보내는 요청들을 검사한다. 모두 검사한 뒤 한 번만 묻는다.
      * @param requests 화면에 보여 줄 이름과 보낼 메시지
+     * @param saved 부른 쪽이 가린 것으로 바꿔 저장하는지
      * @return 보내도 되는 메시지들. 사용자가 취소했거나 가리지 못했으면 null
      */
-    suspend fun checkAll(requests: List<Pair<String, ChatMessage>>): List<ChatMessage>? {
+    suspend fun checkAll(requests: List<Pair<String, ChatMessage>>, saved: Boolean = false): List<ChatMessage>? {
         if (checking || question != null) return null
         val messages = requests.map { it.second }
         checking = true
@@ -117,7 +118,7 @@ class SecretGuard(
         }
         if (found.isEmpty()) return messages
         val choice = CompletableDeferred<Boolean?>()
-        val asked = Question(found, onlyRequest = true, cancel = { choice.complete(null) }) { mask ->
+        val asked = Question(found, onlyRequest = !saved, cancel = { choice.complete(null) }) { mask ->
             question = null
             choice.complete(mask)
         }

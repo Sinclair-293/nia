@@ -216,19 +216,23 @@ class SshClient(private val connectTimeout: Int = 10_000) {
     }
 }
 
-/** 로그인한 연결 하나. 잠글 때까지 열어 두고 명령마다 채널만 새로 만든다. */
+/** 로그인한 연결 하나. 잠글 때까지 열어 두고 명령마다 채널만 새로 만든다. 여러 명령이 동시에 써도 된다. */
 class SshLink internal constructor(private val session: Session, private val timeout: Int) {
-    val alive: Boolean get() = session.isConnected
+    val alive: Boolean get() = session.isConnected && !broken
 
-    /** 멈추는 중인 명령이 있는지. 서버에 신호를 보내기 전에 끊으면 프로그램이 계속 돈다. */
-    private var stopping = false
+    /** 멈추는 중인 명령의 수. 서버에 신호를 보내기 전에 끊으면 프로그램이 계속 돈다. */
+    private var stopping = 0
     private var closing = false
+
+    /** 멈추라는 신호에 답이 없어 더 쓰지 않을 연결인지 */
+    @Volatile
+    private var broken = false
 
     /** 끊는 데 통신이 필요하므로 화면 스레드에서 부르지 않는다. */
     fun close() {
         synchronized(this) {
             closing = true
-            if (stopping) return
+            if (stopping > 0) return
         }
         session.disconnect()
     }
@@ -295,34 +299,46 @@ class SshLink internal constructor(private val session: Session, private val tim
                 }
                 result.resume(done)
             } catch (e: Exception) {
-                // 한도를 넘겨 멈춘 것이 아니라면 연결이 온전한지 알 수 없으므로 이어 쓰지 않는다.
-                if (e !is SshException) session.disconnect()
-                result.resumeWithException(SshClient.explain(e))
+                result.resumeWithException(when {
+                    e is SshException -> e // 한도를 넘겨 멈췄다. 연결은 온전하다.
+                    refused(opened.get()) -> SshException(tr(
+                        "서버가 이 연결에서 명령을 더 동시에 실행하게 해 주지 않습니다. 동시에 실행할 조각을 줄이거나 서버의 sshd 설정에서 MaxSessions를 늘리세요.",
+                        "The server does not allow more commands at the same time on this connection. Run fewer parts at a time, or raise MaxSessions in the server's sshd settings.",
+                    ))
+                    else -> {
+                        session.disconnect() // 연결이 온전한지 알 수 없으므로 이어 쓰지 않는다.
+                        SshClient.explain(e)
+                    }
+                })
             }
         }
         result.invokeOnCancellation {
-            synchronized(this) { stopping = true }
-            io.launch { stop(opened.get()) }
+            synchronized(this) { stopping++ }
+            io.launch {
+                val answered = stop(opened.get())
+                val cut = synchronized(this@SshLink) {
+                    if (!answered) broken = true
+                    // 함께 멈추는 다른 명령의 신호가 서버에 닿기 전에 끊지 않는다.
+                    --stopping == 0 && (closing || broken)
+                }
+                if (cut) session.disconnect()
+            }
         }
     }
 
+    /** 서버가 채널을 열어 주지 않았는지. JSch는 거절한 이유의 번호(RFC 4254 5.1절)를 종료 코드 자리에 적는다. */
+    private fun refused(channel: ChannelExec?) = channel != null && session.isConnected && channel.exitStatus > 0
+
     /**
      * 서버의 프로그램을 멈춘다. 연결을 끊기만 하면 제한 시간까지 계속 돈다.
-     * 신호를 받지 않는 옛 서버이거나 아직 시작하는 중이면 연결까지 끊는다.
+     * @return 멈춘 것을 확인했는지. 신호를 받지 않는 옛 서버이거나 아직 시작하는 중이면 false다.
      */
-    private fun stop(channel: ChannelExec?) {
-        var answered = false
-        if (channel != null && channel.isConnected) {
-            runCatching { channel.sendSignal("TERM") }
-            val deadline = System.nanoTime() + STOP_WAIT
-            while (channel.isConnected && System.nanoTime() < deadline) Thread.sleep(50)
-            answered = !channel.isConnected
-        }
-        val cut = synchronized(this) {
-            stopping = false
-            closing || !answered
-        }
-        if (cut) session.disconnect()
+    private fun stop(channel: ChannelExec?): Boolean {
+        if (channel == null || !channel.isConnected) return false
+        runCatching { channel.sendSignal("TERM") }
+        val deadline = System.nanoTime() + STOP_WAIT
+        while (channel.isConnected && System.nanoTime() < deadline) Thread.sleep(50)
+        return !channel.isConnected
     }
 
     /** [input]은 표준 입력으로 보낸다. 준비를 알리는 줄까지는 결과에 넣지 않는다. */
@@ -356,8 +372,8 @@ class SshLink internal constructor(private val session: Session, private val tim
             }
             if (received > MAX_BYTES) {
                 // 신호에 대한 서버의 응답을 받으려면 밀린 출력을 계속 읽어야 한다. 읽은 것은 버린다.
-                thread { stop(channel) }
-                while (stream.read(buffer) >= 0) continue
+                thread { if (!stop(channel)) channel.disconnect() }
+                runCatching { while (stream.read(buffer) >= 0) continue }
                 throw SshException(tr("출력이 ${MAX_BYTES / 1024 / 1024}MB를 넘어 중단했습니다.", "Stopped: the output went over ${MAX_BYTES / 1024 / 1024} MB."))
             }
         }
