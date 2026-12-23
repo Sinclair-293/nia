@@ -21,13 +21,14 @@ object Secrets {
     private val keyBlock = Regex("""-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]*?-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|[\s\S]*)""")
     private val keyEnd = Regex("""-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----""")
 
+    /** 기기의 정규식 엔진(ICU)은 {8,}처럼 세면서 되풀이하다가 35만 자쯤에서 스택이 넘쳐 예외를 던진다. 그래서 {8}과 *로 나눈다. */
     private val tokens = listOf(
-        SecretKind.OPENROUTER to Regex("""(?<![A-Za-z0-9])sk-or-[A-Za-z0-9_-]{8,}"""),
-        SecretKind.ANTHROPIC to Regex("""(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{8,}"""),
+        SecretKind.OPENROUTER to Regex("""(?<![A-Za-z0-9])sk-or-[A-Za-z0-9_-]{8}[A-Za-z0-9_-]*"""),
+        SecretKind.ANTHROPIC to Regex("""(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{8}[A-Za-z0-9_-]*"""),
         // DeepSeek처럼 같은 형식을 쓰는 곳의 키도 찾는다. sk-로 시작하는 CSS 이름을 빼려고 20자 이상이고 숫자가 있는 것만 본다.
-        SecretKind.OPENAI to Regex("""(?<![A-Za-z0-9])sk-(?:(?:proj|svcacct|admin|None)-(?=[A-Za-z_-]{0,100}[0-9])[A-Za-z0-9_-]{20,}|(?=[A-Za-z]{0,100}[0-9])[A-Za-z0-9]{20,})"""),
-        SecretKind.GITHUB to Regex("""(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,})"""),
-        SecretKind.AWS to Regex("""(?<![A-Za-z0-9])AKIA[A-Z0-9]{12,}"""),
+        SecretKind.OPENAI to Regex("""(?<![A-Za-z0-9])sk-(?:(?:proj|svcacct|admin|None)-(?=[A-Za-z_-]{0,100}[0-9])[A-Za-z0-9_-]{20}[A-Za-z0-9_-]*|(?=[A-Za-z]{0,100}[0-9])[A-Za-z0-9]{20}[A-Za-z0-9]*)"""),
+        SecretKind.GITHUB to Regex("""(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{10}[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]{10}[A-Za-z0-9_]*)"""),
+        SecretKind.AWS to Regex("""(?<![A-Za-z0-9])AKIA[A-Z0-9]{12}[A-Z0-9]*"""),
     )
 
     /**
