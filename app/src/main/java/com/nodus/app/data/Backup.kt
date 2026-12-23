@@ -142,7 +142,7 @@ object Backup {
         }
         if (pieces.isEmpty()) return null
         return Parallel(
-            pieces = pieces,
+            pieces = pieces.mapIndexed { i, piece -> piece.copy(after = piece.after.filter { it in pieces.indices && it != i }) },
             limit = (o.int("limit") ?: 1).coerceIn(1, Parallel.MAX),
             judge = o.obj("judge")?.let(::decodeAnswer) ?: ChatMessage(role = Role.ASSISTANT),
             merger = o.str("merger").orEmpty(),

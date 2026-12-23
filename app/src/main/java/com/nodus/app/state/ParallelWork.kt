@@ -294,8 +294,8 @@ class ParallelWork(
 
     /** 지금까지의 결과를 보내 다음 일을 받고, 대화에 적는다. */
     private suspend fun planNext(sessionId: String, messageId: String, running: Set<Int>, shell: Boolean): Next {
-        val messages = asked(sessionId, messageId)
         val now = work(sessionId, messageId) ?: return Next.END
+        val messages = asked(sessionId, messageId)
         val report = Planner.report(messages, now, running)
         val message = ChatMessage(role = Role.USER, content = withContext(Dispatchers.Default) { Secrets.mask(report) })
         val settings = judgeSettings(careful = true)
@@ -341,7 +341,7 @@ class ParallelWork(
     /** 병렬 작업을 시킨 요청까지의 대화 */
     private fun asked(sessionId: String, messageId: String): List<ChatMessage> {
         val messages = chats.messages(sessionId)
-        val before = messages.take(messages.indexOfFirst { it.id == messageId })
+        val before = messages.takeWhile { it.id != messageId }
         return before.take(before.indexOfLast { it.role == Role.USER } + 1)
     }
 
