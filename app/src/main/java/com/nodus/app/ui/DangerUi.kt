@@ -11,12 +11,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.tr
@@ -66,10 +68,14 @@ private fun AutoRunDialog(vm: ChatViewModel, onDismiss: () -> Unit) = AlertDialo
                 "명령은 이 계정이 볼 수 있는 모든 파일에 닿고, 출력은 묻지 않고 AI 회사에 전달됩니다. 비밀로 보이는 값이 있을 때만 먼저 묻습니다.",
                 "Commands can reach every file this account can, and the output goes to the AI company without asking. You are asked first only when it seems to contain secrets.",
             ))
+            ErrorText(tr(
+                "횟수 제한 없이 이어서 실행합니다. 명령마다 AI를 다시 불러 요금이 계속 나가므로, 멈추지 않으면 잔액이나 사용 한도까지 쓸 수 있습니다.",
+                "There is no limit on how many commands run in a row. Each one calls the AI again and costs money, so unless you stop it, it can use up your balance or usage limit.",
+            ))
             Text(tr("지워져도 되는 가상 머신과 권한이 적은 계정에서만 쓰세요.", "Use it only with a virtual machine you can afford to lose and an account with few permissions."))
             Hint(tr(
-                "채팅 화면을 보고 있을 때만, 한 번에 최대 5번까지 이어서 실행합니다. 중단 버튼을 누르면 바로 멈춥니다. 켜려면 인증이 필요하고, SSH를 끄거나 서버를 삭제하면 함께 꺼집니다.",
-                "It runs only while you are viewing the chat, up to 5 commands in a row. The stop button stops it at once. Turning it on requires verification, and turning off SSH or deleting the server turns it off too.",
+                "채팅 화면을 보고 있는 동안 실행하고, 그동안 화면이 저절로 꺼지지 않습니다. 중단 버튼을 누르면 바로 멈춥니다. 잠금 시간이 지나면 다시 인증해야 이어집니다. 켜려면 인증이 필요하고, SSH를 끄거나 서버를 삭제하면 함께 꺼집니다.",
+                "It runs while you are viewing the chat and keeps the screen on meanwhile. The stop button stops it at once. When the lock time passes, you must verify again to continue. Turning it on requires verification, and turning off SSH or deleting the server turns it off too.",
             ))
         }
     },
@@ -85,6 +91,13 @@ private fun AutoRunDialog(vm: ChatViewModel, onDismiss: () -> Unit) = AlertDialo
 @Composable
 fun AutoRunBanner(vm: ChatViewModel) {
     if (!vm.lock.rules.autoRun || vm.settings.activeSsh == null) return
+    // 이어서 실행하는 동안 화면이 저절로 꺼지면 잠기면서 멈춘다. 잠겨서 인증을 기다릴 때는 켜 두지 않는다.
+    val view = LocalView.current
+    val awake = vm.busy && !vm.lock.locked
+    DisposableEffect(view, awake) {
+        view.keepScreenOn = awake
+        onDispose { view.keepScreenOn = false }
+    }
     Row(
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp).background(Palette.Raised, ControlShape).padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

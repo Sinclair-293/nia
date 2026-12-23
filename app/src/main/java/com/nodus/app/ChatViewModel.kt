@@ -98,9 +98,6 @@ import kotlinx.coroutines.launch
 private const val MAX_RECENT_MODELS = 5
 private const val MAX_INLINE_CODE = 20_000
 
-/** 사용자가 아무것도 하지 않아도 이어서 자동 실행할 수 있는 명령 수 */
-private const val MAX_AUTO_RUNS = 5
-
 /**
  * 허락을 기다리는 명령. 창에 보여 준 문자열이 그대로 실행되도록 만든 뒤에는 바꿀 수 없다.
  * @property dangers 위험해 보이는 이유. 비어 있어도 안전하다는 뜻은 아니다.
@@ -487,7 +484,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // ---- 보내기 ----
 
     fun stop() {
-        autoLeft = 0
         job?.cancel()
     }
 
@@ -583,7 +579,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 비밀 검사를 마친 메시지를 보낸다. 보냈으면 true. 막혔으면 이유를 경고로 띄우고 false를 돌려준다. */
     private fun submit(message: ChatMessage, notice: String? = null): Boolean {
         if (busy) return false
-        autoLeft = MAX_AUTO_RUNS
         val route = routeFor(current.messages + message)
         val plan = check.plan(current.messages + message, route) ?: return false
         val id = current.id
@@ -823,10 +818,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun afterCheck(send: () -> Unit) {
         if (!busy) secrets.check(null) {
             secrets.onSent()
-            if (!busy) {
-                autoLeft = MAX_AUTO_RUNS
-                send()
-            }
+            if (!busy) send()
         }
     }
 
@@ -918,7 +910,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun requestSsh(command: String, ask: Boolean, typed: Boolean = false) {
         if (busy) return
-        autoLeft = MAX_AUTO_RUNS
         val server = settings.activeSsh
         val problem = if (server == null) tr("설정에서 SSH를 켜고 서버를 등록하세요.", "Turn on SSH and register a server in Settings.") else Ssh.problem(command)
         if (server == null || problem != null) {
@@ -929,9 +920,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (typed || wanted.dangers.isNotEmpty()) approval = wanted else runSsh(wanted)
     }
 
-    /** 앞으로 이어서 자동 실행할 수 있는 횟수. 사용자가 무언가를 보내거나 실행하면 다시 채우고, 중단하면 0으로 한다. */
-    private var autoLeft = 0
-
     /** 사용자가 채팅 화면을 보고 있는지 */
     private val watching: Boolean get() = visible && screen == Screen.CHAT && !covered
 
@@ -939,6 +927,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * 방금 받은 답변이 명령을 요청했고 '매우 위험' 설정이 켜져 있으면, 위험해 보이는 명령이라도 묻지 않고 실행한 뒤 결과를 AI에게 보낸다.
+     * AI가 명령을 그만 내거나 사용자가 중단하거나 끌 때까지 횟수 제한 없이 되풀이한다.
      * 사용자가 지켜볼 수 있을 때만 한다. 하나라도 어긋나면 실행하지 않고 답변의 버튼을 그대로 둔다.
      */
     private fun autoRun(sessionId: String) {
@@ -947,14 +936,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (!mayAutoRun || server == null || current.id != sessionId || answer?.role != Role.ASSISTANT || answer.error != null || answer.parallel != null) return
         if (busy || approval != null || alert != null) return
         val command = Ssh.requested(answer.content) ?: return
-        if (autoLeft <= 0) {
-            alert = Alert(tr(
-                "명령을 ${MAX_AUTO_RUNS}번 이어서 자동 실행해 멈췄습니다. 계속하려면 답변의 실행 버튼을 누르세요.",
-                "Stopped after running $MAX_AUTO_RUNS commands in a row automatically. To continue, tap Run in the answer.",
-            ))
-            return
-        }
-        autoLeft--
         runSsh(SshApproval(command, Danger.reasons(command), server, ask = true, typed = false, auto = true))
     }
 
@@ -962,7 +943,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun approve(shown: SshApproval) {
         if (approval !== shown) return
         approval = null
-        autoLeft = MAX_AUTO_RUNS
         if (!busy && shown.server.sameAs(settings.activeSsh)) runSsh(shown)
     }
 
@@ -983,10 +963,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 if (approved.auto && !mayAutoRun) return@launch
                 // 그사이 새로 쓴 글은 지우지 않는다.
                 if (approved.typed && Ssh.parse(input) == approved.command) input = ""
-                if (approved.auto) {
-                    val count = MAX_AUTO_RUNS - autoLeft
-                    addNotice(tr("묻지 않고 자동 실행 ($count/$MAX_AUTO_RUNS)", "Ran automatically without asking ($count/$MAX_AUTO_RUNS)"))
-                }
+                if (approved.auto) addNotice(tr("묻지 않고 자동 실행", "Ran automatically without asking"))
                 val message = ssh.placeholder(approved.command)
                 chats.append(sessionId, message)
                 // 임시 대화에서 실행한 명령은 흔적을 남기지 않는다.
@@ -999,18 +976,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 chats.persist(sessionId)
             }
             // 그사이 다른 대화로 옮겼으면 보내지 않는다. 결과는 대화에 남아 있어 나중에 보낼 수 있다.
-            if (finished != null && approved.ask && current.id == sessionId) sendResult(finished)
+            // 자동 실행을 껐을 때도 묻지 않고 보내지 않는다.
+            if (finished != null && approved.ask && current.id == sessionId && (!approved.auto || lock.rules.autoRun)) sendSshResult(finished)
         }
     }
 
-    /** 사용자가 결과를 보내기로 했다. */
-    fun sendSshResult(messageId: String) {
-        autoLeft = MAX_AUTO_RUNS
-        sendResult(messageId)
-    }
-
     /** 실행 결과를 사용자 메시지로 바꿔 AI에게 보낸다. 막히면 결과는 그대로 남는다. */
-    private fun sendResult(messageId: String) {
+    fun sendSshResult(messageId: String) {
         fun result() = current.messages.lastOrNull()?.takeIf { it.id == messageId && it.role == Role.NOTICE }
         val shown = result() ?: return
         if (busy) return
