@@ -48,10 +48,10 @@ class SendCheck(
                 "Register your OpenRouter API key first.",
             ), AlertAction.SETTINGS)
             model.isBlank() -> Alert(tr("모델을 먼저 선택하세요.", "Select a model first."), AlertAction.SETTINGS)
-            catalog.find(model)?.media == true ->
+            catalog.find(model)?.chat == false ->
                 Alert(tr(
-                    "$model 모델은 그림·음성·영상을 만드는 모델이라 지원하지 않습니다. 다른 모델을 선택하세요.",
-                    "$model creates images, audio, or video and is not supported. Choose another model.",
+                    "$model 모델은 채팅용이 아니어서 쓸 수 없습니다. 다른 모델을 선택하세요.",
+                    "$model is not a chat model and cannot be used. Choose another model.",
                 ), AlertAction.SETTINGS)
             direct != null && config.settings.searchMode != SearchMode.OFF ->
                 Alert(tr(

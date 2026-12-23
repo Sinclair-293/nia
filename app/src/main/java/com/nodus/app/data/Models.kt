@@ -174,9 +174,10 @@ data class ModelInfo(
     val promptPrice: Double? = null,
     val completionPrice: Double? = null,
     val maxOutput: Int? = null,
+    /** 채팅으로 쓸 수 있는지. 채팅 API가 없거나 그림·음성·영상을 만드는 모델은 쓸 수 없다. */
     val chat: Boolean = true,
-    /** 채팅용이 아닐 때 보여줄 용도. 예: images, embeddings */
-    val usage: String = "",
+    /** 채팅 API는 받지만 도구 호출이나 코드 병합처럼 정해진 작업만 하는 모델 */
+    val special: Boolean = false,
     val sampling: Boolean = true,
     /** 제공사가 승인한 조직의 자체 키가 있어야만 쓸 수 있는 모델 */
     val restricted: Boolean = false,
@@ -193,8 +194,6 @@ data class ModelInfo(
     /** 캐시에서 읽을 때와 캐시에 저장할 때의 입력 가격. 모르면 null이다. */
     val cacheReadPrice: Double? = null,
     val cacheWritePrice: Double? = null,
-    /** 그림·음성·영상을 만드는 모델. 앱이 결과를 보여 줄 수 없어 목록에서 뺀다. */
-    val media: Boolean = false,
     /** 도구 호출을 지원하는지. 모르면 지원하지 않는 것으로 본다. */
     val tools: Boolean = false,
     /** 대화를 보관하지 않는 제공사가 있는지. 모르면 null이다. */

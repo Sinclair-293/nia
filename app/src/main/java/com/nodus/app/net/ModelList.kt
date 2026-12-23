@@ -17,6 +17,15 @@ private val approvalPattern = Regex(
 
 fun needsApproval(description: String): Boolean = approvalPattern.containsMatchIn(description)
 
+/** 대화가 아닌 한 가지 작업만 하는 모델. 이것도 알려 주는 필드가 없고 일반 채팅 모델처럼 등록돼 있어 ID와 설명문으로 판별한다. */
+private val specialPattern = Regex(
+    "[/-](?:toolcall|(?:llama-)?guard|safeguard)\\b|constrained decoding model|never generates text|" +
+        "is an? (?:[\\w-]+ ){0,4}(?:extraction|summarization) model\\b|safety classification|" +
+        "\\bapply model\\b|code-patching|requires the prompt to be in the following format|" +
+        "`view_file` and `grep` tools|structured openrouter api request",
+    RegexOption.IGNORE_CASE,
+)
+
 private const val CHAT_ENDPOINT = "/api/v1/chat/completions"
 
 private val mediaOutputs = setOf("image", "audio", "speech", "video")
@@ -33,8 +42,7 @@ fun parseModels(json: String): List<ModelInfo> {
         val pricing = m.obj("pricing")
         val endpoints = m.items("endpoints").filter { it.isJsonPrimitive }.map { it.asString }
         // endpoints 정보가 없으면 막지 않고 채팅 가능으로 본다.
-        val media = makesMedia(id, m)
-        val chat = !media && (endpoints.isEmpty() || CHAT_ENDPOINT in endpoints)
+        val chat = !makesMedia(id, m) && (endpoints.isEmpty() || CHAT_ENDPOINT in endpoints)
         ModelInfo(
             id = id,
             name = m.str("name") ?: id,
@@ -45,9 +53,8 @@ fun parseModels(json: String): List<ModelInfo> {
             cacheWritePrice = pricing?.money("input_cache_write"),
             maxOutput = m.obj("top_provider")?.int("max_completion_tokens")?.takeIf { it > 0 },
             chat = chat,
-            media = media,
+            special = chat && specialPattern.containsMatchIn("$id ${m.str("description").orEmpty()}"),
             vision = m.obj("architecture")?.arr("input_modalities")?.any { it.isJsonPrimitive && it.asString == "image" } ?: true,
-            usage = if (chat || media) "" else endpoints.first().substringAfter("/v1/"),
             sampling = m.get("supported_parameters") == null ||
                 m.items("supported_parameters").any { it.isJsonPrimitive && it.asString == "temperature" },
             tools = m.items("supported_parameters").any { it.isJsonPrimitive && it.asString == "tools" },

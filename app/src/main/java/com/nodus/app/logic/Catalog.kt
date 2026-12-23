@@ -13,7 +13,7 @@ fun searchModels(models: List<ModelInfo>, query: String, newest: Boolean = false
         val target = "${model.id} ${model.name}".lowercase(Locale.ROOT)
         words.all { it in target }
     }.let { found -> if (newest) found.sortedByDescending { it.created } else found }
-        .sortedBy { if (!it.chat) 2 else if (it.restricted) 1 else 0 }
+        .sortedBy { it.restricted }
 }
 
 /** 입력 길이와 지금 시각에 적용되는 토큰당 가격. 가격이 정해지지 않은 모델은 null이다. */
@@ -47,7 +47,7 @@ const val MAX_FALLBACKS = 2
 fun freeFallbacks(models: List<ModelInfo>, primary: String, images: Boolean): List<ModelInfo> {
     fun vendor(id: String) = id.removePrefix("~").substringBefore('/')
     return models.filter {
-        it.isFree && it.chat && !it.restricted && it.expires.isEmpty() && it.reasoning != null && it.sampling && it.tools &&
+        it.isFree && !it.restricted && it.expires.isEmpty() && it.reasoning != null && it.sampling && it.tools &&
             (!images || it.vision) && !it.id.startsWith("~") && vendor(it.id) != vendor(primary)
     }.sortedWith(compareByDescending<ModelInfo> { it.contextLength }.thenByDescending { it.maxOutput ?: 0 }.thenByDescending { it.created })
         .distinctBy { vendor(it.id) }
@@ -84,9 +84,9 @@ fun priceRuleLabel(model: ModelInfo): String? {
     return (tiers + timed).joinToString(" · ").ifEmpty { null }
 }
 
-/** 룰렛이 고를 수 있는 모델: 지금 쓸 수 있는 채팅 모델 전부에서 현재 모델과 곧 종료될 모델을 뺀다. */
+/** 룰렛이 고를 수 있는 모델: 목록의 모델 중 지금 쓸 수 있는 것에서 현재 모델과 곧 종료될 모델을 뺀다. */
 fun rouletteCandidates(models: List<ModelInfo>, current: String): List<ModelInfo> =
-    models.filter { it.chat && !it.restricted && it.expires.isEmpty() && it.id != current }
+    models.filter { !it.restricted && it.expires.isEmpty() && it.id != current }
 
 fun List<ModelInfo>.find(slug: String): ModelInfo? =
     slug.trim().removeSuffix(":online").let { id -> firstOrNull { it.id == id } }
@@ -95,7 +95,7 @@ fun List<ModelInfo>.find(slug: String): ModelInfo? =
 fun priceLabel(model: ModelInfo): String {
     val (input, output) = model.rate(0) ?: return tr("가격 변동", "Variable price")
     return when {
-        input == 0.0 && output == 0.0 -> if (model.chat) tr("무료", "Free") else tr("토큰 외 단위 과금 또는 무료", "Free or billed by a unit other than tokens")
+        input == 0.0 && output == 0.0 -> tr("무료", "Free")
         else -> tr(
             "입력 ${perMillion(input)} · 출력 ${perMillion(output)} (1M 토큰당)",
             "Input ${perMillion(input)} · Output ${perMillion(output)} (per 1M)",

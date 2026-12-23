@@ -42,8 +42,8 @@ class ModelCatalog(
     var models by mutableStateOf<List<ModelInfo>>(emptyList())
         private set
 
-    /** 화면에 보여 줄 모델 */
-    val listed by derivedStateOf { models.filter { !it.media } }
+    /** 화면에 보여 주고 룰렛과 무료 자동 전환이 고를 모델 */
+    val listed by derivedStateOf { models.filter(::conversational) }
     var loading by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -78,7 +78,7 @@ class ModelCatalog(
                 val loaded = received.map { model ->
                     known[model.id]?.let { model.copy(noRetention = it.noRetention, safetyRetention = it.safetyRetention) } ?: model
                 }
-                val shown = loaded.filter { !it.media }
+                val shown = loaded.filter(::conversational)
                 val added = shown.count { it.id !in known }
                 models = loaded
                 if (manual) toast(tr(
@@ -108,6 +108,8 @@ class ModelCatalog(
     fun refreshIfStale() {
         if (error != null || System.currentTimeMillis() - updatedAt > MODELS_MAX_AGE_MS) refresh()
     }
+
+    private fun conversational(model: ModelInfo) = model.chat && !model.special
 
     fun find(slug: String): ModelInfo? = models.find(slug)
 
@@ -147,7 +149,7 @@ class ModelCatalog(
         }
         if (direct != null || !settings.autoFallback || find(primary)?.isFree != true) return listOfNotNull(primary, fallback)
         val chosen = fallback?.takeIf { find(it)?.isFree == true && (!images || readsImages(it)) }
-        val others = freeFallbacks(models, primary, images).map { it.id }.filterNot(::againstPolicy)
+        val others = freeFallbacks(listed, primary, images).map { it.id }.filterNot(::againstPolicy)
         return listOf(primary) + (listOfNotNull(chosen) + others).distinct().take(MAX_FALLBACKS)
     }
 

@@ -115,7 +115,8 @@ fun ModelDropdown(
         Box(Modifier.size(width, if (phone) 320.dp else 480.dp)) {
             LazyColumn(state = list) {
                 val typed = query.trim()
-                if ('/' in typed && vm.modelInfo(typed)?.let { it.media || vm.usable(it) } != true) {
+                val known = vm.modelInfo(typed)
+                if ('/' in typed && (known == null || known.special || known.chat && !vm.usable(known))) {
                     item {
                         Text(
                             tr("'$typed' 직접 사용", "Use '$typed' as is"),
@@ -132,8 +133,8 @@ fun ModelDropdown(
                 }
                 if (results.isEmpty() && vm.catalog.isNotEmpty()) {
                     item { Hint(tr(
-                        "검색 결과 없음 · 그림·음성·영상을 만드는 모델은 표시하지 않습니다.",
-                        "No results · models that create images, audio, or video are not shown.",
+                        "검색 결과 없음 · 채팅용이 아닌 모델은 표시하지 않습니다.",
+                        "No results · models that are not for chat are not shown.",
                     ), Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
                 }
                 items(results, key = { it.id }) { ModelRow(vm, it, it.id == selected, showDate = vm.newestFirst) { pick(it.id) } }
@@ -163,7 +164,6 @@ private fun ModelRow(vm: ChatViewModel, model: ModelInfo, selected: Boolean, sho
         }
         val date = if (showDate && model.created > 0) registeredOn(model) else null
         val detail = when {
-            !model.chat -> listOf(tr("채팅 불가 (${model.usage} 전용)", "Not for chat (${model.usage} only)"))
             !usable -> listOf(tr(
                 "승인된 조직의 자체 키 필요",
                 "Requires an approved organization's own key",

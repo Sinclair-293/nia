@@ -57,6 +57,10 @@ private val privacy get() = listOf(
             "앱이 끌 수 없으며, 기기 설정에서 진단 데이터 공유에 동의한 경우에만 Google에 전송됩니다.",
             "cannot be turned off by the app, and are sent to Google only if you agreed to share diagnostic data in your device settings.",
         ),
+    tr("유해 사이트 검사", "Safe Browsing") to tr(
+        "웹 미리보기와 콘솔은 Android WebView의 세이프 브라우징으로 접속하는 주소가 위험한지 검사합니다. 이때 주소에서 계산한 해시값의 일부가 Google에 전송될 수 있습니다.",
+        "The web preview and console use Android WebView's Safe Browsing to check whether an address is dangerous. Part of a hash of the address may be sent to Google.",
+    ),
     tr("웹 검색", "Web search") to tr(
         "켰을 때만 검색합니다. 검색어가 OpenRouter를 거쳐 검색 회사(Exa 또는 모델 제공사의 검색)에 전달됩니다.",
         "Searches only when turned on. Search queries go through OpenRouter to a search company (Exa or the model provider's own search).",

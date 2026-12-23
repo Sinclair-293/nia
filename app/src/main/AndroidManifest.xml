@@ -57,6 +57,17 @@
             android:name="android.webkit.WebView.MetricsOptOut"
             android:value="true" />
 
+        <!-- 이모지 글꼴을 Google Play 서비스에 요청하지 않는다. 기기의 이모지 글꼴로 충분하다. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
+
         <!-- ML Kit을 data/OfflineMlKit.kt에서 직접 초기화한다. 이유는 그 파일에 있다. -->
         <provider
             android:name="com.google.mlkit.common.internal.MlKitInitProvider"

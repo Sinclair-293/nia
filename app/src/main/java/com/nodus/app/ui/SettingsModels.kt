@@ -200,10 +200,14 @@ private fun ModelRow(vm: ChatViewModel, label: String, slug: String, onSelect: (
             ModelName(slug.ifEmpty { tr("선택 안 함", "Not selected") }, size = 15.sp)
             val info = vm.modelInfo(slug)
             when {
-                info?.media == true -> ErrorText(tr("그림·음성·영상을 만드는 모델은 지원하지 않습니다.", "Models that create images, audio, or video are not supported."))
+                info?.chat == false -> ErrorText(tr("채팅용이 아니어서 쓸 수 없는 모델입니다.", "This is not a chat model and cannot be used."))
                 info != null -> {
                     Meta(priceLabel(info), maxLines = 2)
                     priceRuleLabel(info)?.let { rules -> Meta(rules, maxLines = 6) }
+                    if (info.special) ErrorText(tr(
+                        "정해진 작업 전용 모델이라 대화에 답하지 못할 수 있습니다.",
+                        "This model is built for one specific task and may not answer in a chat.",
+                    ))
                     if (vm.againstPolicy(slug)) ErrorText(tr(
                         "대화를 보관하지 않는 제공사가 없습니다. 다른 모델로 변경하세요.",
                         "No provider offers this model without retaining chats. Change to another model.",
