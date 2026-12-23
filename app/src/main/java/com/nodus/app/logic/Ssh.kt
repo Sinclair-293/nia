@@ -62,8 +62,8 @@ object Ssh {
     const val NO_FOLDER = 97
     const val UNSAFE_FOLDER = 98
     const val RUN_SCRIPT =
-        """exec bash --norc -c 'd=${'$'}HOME/$FOLDER; [ -d "${'$'}d" ] || exit $NO_FOLDER; [ ! -L "${'$'}d" ] && cd -- "${'$'}d" && [ -O . ] || exit $UNSAFE_FOLDER; """ +
-            """c=${'$'}(cat); echo $READY; """ +
+        """exec bash --norc -c 'c=${'$'}(cat); d=${'$'}HOME/$FOLDER; [ -d "${'$'}d" ] || exit $NO_FOLDER; [ ! -L "${'$'}d" ] && cd -- "${'$'}d" && [ -O . ] || exit $UNSAFE_FOLDER; """ +
+            """echo $READY; """ +
             """exec timeout -k 5 $TIME_LIMIT bash --norc -c "c=\${'$'}1; shift; eval \"\${'$'}c\"; exit \${'$'}?" bash "${'$'}c" </dev/null 2>&1'"""
 
     /**
@@ -71,7 +71,7 @@ object Ssh {
      * 끝나면 계정 번호와 gdb가 있는지를 출력한다.
      */
     const val ENROLL_SCRIPT =
-        """exec bash --norc -c 'command -v timeout >/dev/null || exit $NO_TIMEOUT; umask 077; k=${'$'}(cat); s=${'$'}HOME/.ssh; f=${'$'}s/authorized_keys; d=${'$'}HOME/$FOLDER; """ +
+        """exec bash --norc -c 'k=${'$'}(cat); command -v timeout >/dev/null || exit $NO_TIMEOUT; umask 077; s=${'$'}HOME/.ssh; f=${'$'}s/authorized_keys; d=${'$'}HOME/$FOLDER; """ +
             """if [ -L "${'$'}d" ] || ! mkdir -p "${'$'}d" || [ ! -O "${'$'}d" ]; then exit $UNSAFE_FOLDER; fi; """ +
             """mkdir -p "${'$'}s" && touch "${'$'}f" || exit 1; """ +
             """if ! grep -qxF -- "${'$'}k" "${'$'}f"; then if [ -n "${'$'}(tail -c1 "${'$'}f")" ]; then echo >> "${'$'}f"; fi; printf "%s\n" "${'$'}k" >> "${'$'}f" || exit 1; fi; """ +
