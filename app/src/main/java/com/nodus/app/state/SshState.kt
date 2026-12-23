@@ -32,7 +32,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -369,18 +372,19 @@ class SshState(
         // 실패해도 개인키를 지우므로 서버에 남은 옛 줄로는 아무도 접속할 수 없다.
         runCatching { renewed.revoke(old) }
         runCatching { keyStore { delete(old.slot) } }
-        disconnect(opened)
-        return keep(renewed)
+        return keep(renewed) // 옛 연결도 여기서 끊는다. 먼저 끊느라 기다리면, 그사이 중단했을 때 새 연결이 주인 없이 남는다.
     }
 
-    /** 새 연결을 앞으로 쓸 연결로 삼는다. 접속하는 사이 잠겼으면 바로 끊는다. */
+    /** 새 연결을 앞으로 쓸 연결로 삼고 쓰던 연결은 끊는다. 접속하는 사이 잠겼거나 중단했으면 새 연결도 바로 끊는다. */
     private suspend fun keep(opened: SshLink): Line {
+        line?.let(::drop)
         // 잠그지 않기로 했으면 앱 전체 잠금은 화면만 가릴 뿐이라 연결까지 막지 않는다.
         if (lock.locked && !lock.rules.sshNever) {
             disconnect(opened)
             throw locked()
         }
-        line?.let(::drop)
+        if (!currentCoroutineContext().isActive) disconnect(opened)
+        currentCoroutineContext().ensureActive()
         return Line(opened).also { line = it }
     }
 

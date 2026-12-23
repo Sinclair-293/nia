@@ -98,6 +98,8 @@ class SshClient(private val connectTimeout: Int = 10_000) {
         io.launch {
             try {
                 work()
+                // JSch는 접속이 끝나기 전의 disconnect()를 무시한다. 그사이 취소됐으면 여기서 끊는다.
+                if (!result.isActive) session.disconnect()
                 result.resume(Unit)
             } catch (e: Exception) {
                 session.disconnect()
