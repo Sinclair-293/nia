@@ -156,7 +156,11 @@ class ParallelWork(
         try {
             val gate = Semaphore(work(sessionId, messageId)?.limit ?: 1)
             coroutineScope {
-                indexes.forEachIndexed { i, index -> launch { gate.withPermit { runPiece(sessionId, messageId, index, ready.requests[i], shell) } } }
+                // Main.immediate면 중단할 때 먼저 취소된 조각이 그 자리에서 끝나며 차례를 넘겨, 아직 취소되지 않은 다음 조각이 요청을 보낸다.
+                // Main은 이어 실행하는 일을 뒤로 미루므로 그 전에 모든 조각이 취소된다.
+                indexes.forEachIndexed { i, index ->
+                    launch(Dispatchers.Main) { gate.withPermit { runPiece(sessionId, messageId, index, ready.requests[i], shell) } }
+                }
             }
         } finally {
             composer.deleteUnused(ready.copies)
