@@ -138,6 +138,22 @@ data class AppSettings(
     val dataPolicy: String = "NO_TRAINING",
     /** AppLanguage 이름 */
     val language: String = "AUTO",
+    /** 위험과 개인정보 안내에 동의하고 켰는지 */
+    val sshEnabled: Boolean = false,
+    val ssh: SshServer? = null,
+) {
+    /** 켜져 있고 등록한 서버도 있으면 그 서버 */
+    val activeSsh: SshServer? get() = ssh?.takeIf { sshEnabled }
+}
+
+/** SSH로 접속할 본인 서버. 호스트 키는 처음에 사용자가 확인한 것이고, 달라지면 접속하지 않는다. */
+data class SshServer(
+    val host: String = "",
+    val port: Int = 22,
+    val user: String = "",
+    val hostKeyType: String = "",
+    /** Base64로 적은 호스트 키 */
+    val hostKey: String = "",
 )
 
 /** slug가 비어 있으면 OpenRouter 기본 동작(모델 자체 지원, 없으면 유료 OCR)을 따른다. */

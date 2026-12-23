@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.data.Attachment
 import com.nodus.app.data.ChatMessage
+import com.nodus.app.logic.SSH_BLOCK
 import com.nodus.app.logic.Segment
 import com.nodus.app.logic.formatSize
 import com.nodus.app.logic.formatUsd
@@ -135,7 +136,11 @@ fun AssistantMessage(vm: ChatViewModel, message: ChatMessage, streaming: Boolean
             segments.forEach { segment ->
                 when (segment) {
                     is Segment.Text -> SelectionContainer(inset) { MarkdownText(segment.text) }
-                    is Segment.Code -> CodeCard(segment, vm::openArtifact)
+                    is Segment.Code -> if (segment.language == SSH_BLOCK && vm.settings.sshEnabled) {
+                        SshRequest(vm, segment, ready = segment.closed && !streaming)
+                    } else {
+                        CodeCard(segment, vm::openArtifact)
+                    }
                 }
             }
             if (message.citations.isNotEmpty()) {
@@ -293,13 +298,13 @@ fun HiddenWarning(count: Int, modifier: Modifier = Modifier) =
         "Hidden characters found: $count. This code may not do what it appears to do, so check it before you run or copy it.",
     ), modifier)
 
-/** /nc의 결과. 열이 맞도록 줄을 바꾸지 않고 가로로 스크롤한다. */
+/** /nc나 SSH의 결과. 열이 맞도록 줄을 바꾸지 않고 가로로 스크롤한다. */
 @Composable
-fun TerminalBox(text: String) {
+fun TerminalBox(text: String, title: String = "TCP", copied: String = text, footer: @Composable () -> Unit = {}) {
     val copy = rememberCopy()
     val shown = remember(text) { markProblems(text, lastLineOnly = true) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).card()) {
-        CardHeader("TCP") { TextAction(tr("복사", "Copy")) { copy(text) } }
+        CardHeader(title) { TextAction(tr("복사", "Copy")) { copy(copied) } }
         SelectionContainer {
             Text(
                 shown,
@@ -310,12 +315,13 @@ fun TerminalBox(text: String) {
                 softWrap = false,
             )
         }
+        footer()
     }
 }
 
 /** 이름은 왼쪽에, 동작은 오른쪽에 두는 카드의 머리 */
 @Composable
-private fun CardHeader(title: String, note: String = "", actions: @Composable RowScope.() -> Unit) =
+fun CardHeader(title: String, note: String = "", actions: @Composable RowScope.() -> Unit) =
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, fontFamily = JetBrainsMono, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Palette.Muted, maxLines = 1)
         Meta(note, Modifier.weight(1f).padding(start = 8.dp))

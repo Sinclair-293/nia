@@ -31,6 +31,7 @@ fun SettingsScreen(vm: ChatViewModel) {
         DataPolicySection(vm)
         CreditsSection(vm)
         Section(tr("GitHub 연동", "GitHub")) { GitHubForm(vm) }
+        SshSection(vm)
         ModelsSection(vm)
         NotificationsSection(vm)
     }

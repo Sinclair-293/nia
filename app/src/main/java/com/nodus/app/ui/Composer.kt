@@ -165,6 +165,7 @@ private fun Estimate(vm: ChatViewModel, modifier: Modifier) {
         when {
             vm.compressing -> tr("압축 중", "Compressing")
             vm.ncSessionId != null -> tr("TCP 연결 중", "Running /nc")
+            vm.sshSessionId != null -> tr("SSH 명령 실행 중", "Running over SSH")
             vm.busy -> tr("답변 수신 중", "Receiving answer")
             else -> tr(
                 "${vm.input.length}자 · 입력 약 ${tokens}토큰$price",

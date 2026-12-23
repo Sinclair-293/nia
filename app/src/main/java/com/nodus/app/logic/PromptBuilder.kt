@@ -76,6 +76,7 @@ object PromptBuilder {
             }
         }
         WebSearch.rule(settings.searchMode)?.let { add("[Web search]\n$it") }
+        if (settings.activeSsh != null) add("[SSH]\n${Ssh.RULE}")
         if (settings.strictMode) add("[Strict fact checking]\n$STRICT_RULE")
     }.joinToString("\n\n")
 }

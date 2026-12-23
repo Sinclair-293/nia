@@ -1,7 +1,7 @@
 # Nodus
 
 서버 없이 앱에서 OpenRouter API를 직접 호출하는 개인용 Android AI 스튜디오입니다.
-Kotlin, Jetpack Compose, Material3, OkHttp(SSE), WebView를 사용합니다.
+Kotlin, Jetpack Compose, Material3, OkHttp(SSE), JSch(SSH), WebView를 사용합니다.
 
 ## 빌드
 
@@ -41,10 +41,11 @@ keyPassword=...
 | `state/Conversations.kt`, `state/ComposerState.kt` | 대화 목록과 저장, 입력창과 첨부 |
 | `state/SendCheck.kt`, `state/AnswerGenerator.kt`, `state/AnswerBuilder.kt` | 보내기 전 검사, 답변 받기와 재시도, 받은 조각을 메시지로 만들기 |
 | `state/Spending.kt`, `state/TokenMeter.kt`, `state/ModelCatalog.kt` | 사용액·잔액·한도, 토큰 추정, 모델 목록과 연결 경로 |
-| `state/` 나머지 | 설정, 키 확인, 프롬프트 압축, `/nc` 실행, 백업, GitHub, Artifacts, 위장 화면 |
+| `state/` 나머지 | 설정, 키 확인, 프롬프트 압축, `/nc` 실행, SSH 서버 등록과 명령 실행, 백업, GitHub, Artifacts, 위장 화면 |
 | `net/OpenRouterClient.kt`, `net/DirectClient.kt` | OpenRouter 연결, 승인 모델용 키로 Anthropic·OpenAI에 직접 연결 |
 | `net/ChatRequest.kt`, `net/EventStream.kt`, `net/ModelList.kt`, `net/ApiErrors.kt` | 요청 본문, SSE 해석, 모델 목록 해석, 오류 해석 |
 | `net/GitHubClient.kt`, `net/TcpClient.kt` | 저장소 읽기와 커밋, 원시 TCP 통신 |
+| `net/SshClient.kt`, `data/SshKeys.kt`, `logic/Ssh.kt` | SSH 접속과 호스트 키 확인, Keystore의 SSH 키, 서버에서 돌리는 스크립트와 결과 형식 |
 | `data/` | 저장하는 자료형, 설정·대화·목록·첨부·초안 파일, 백업, 오프라인 OCR |
 | `logic/` | 시스템 프롬프트, 거절 감지, 비용 계산, 토크나이저, 명령 해석, 코드 블록과 수식 해석 |
 | `ui/ChatScreen.kt`, `ui/Messages.kt`, `ui/Composer.kt` | 채팅 화면, 메시지, 입력창 |
@@ -62,6 +63,9 @@ keyPassword=...
 - **로컬 명령**은 API를 호출하지 않습니다. `/hex <10진수 또는 0x 16진수>`(p64·p32 바이트 포함), `/offset <주소1> <주소2>`(16진수), `/기억해 <내용>`.
 - **개인정보·오픈소스 라이선스**는 설정 맨 아래에 있습니다. 정보를 보내는 곳이 바뀌면 `ui/AboutScreen.kt`를, 라이브러리를 바꾸면 `assets/licenses/notices.txt`를 함께 고칩니다.
 - **위장 화면**은 상단 `Nodus`를 길게 누르면 켜지고, 화면을 다시 길게 누르면 꺼집니다. 검은 화면에 시계만 보여 주며, 앱을 다시 열거나 다른 앱에서 공유해도 꺼지지 않습니다. 길게 누르면 누구나 끌 수 있으므로 잠금 기능은 아닙니다.
+- **SSH 원격 디버깅**은 기본으로 꺼져 있습니다. 설정에서 켤 때 처리하는 정보와 위험을 모두 보여 주고 동의를 받습니다. 서버는 하나만 등록합니다. 처음 접속할 때 호스트 키의 지문을 사용자가 확인하고, 이후 키가 달라지면 로그인하기 전에 멈춥니다. 비밀번호는 공개키를 등록할 때 한 번만 쓰고 저장하지 않으며, 개인키(ECDSA P-256)는 Android Keystore 안에 있어 꺼낼 수 없습니다.
+- **SSH 명령**은 AI가 `nodus-ssh` 코드 블록으로 제안하고 사용자가 매번 버튼을 눌러야 실행됩니다. 자동 실행이나 '항상 허용'은 없습니다. `/ssh <명령>`으로 직접 실행할 수도 있습니다. 명령은 따옴표 처리 없이 표준 입력으로 넘겨 화면에 보인 그대로 실행하고, 보이지 않는 문자가 있으면 거부합니다. `~/nodus`에서 시작해 최대 60초, 출력은 앞뒤 8KB씩 남깁니다. **`~/nodus`는 시작 위치일 뿐 격리가 아니므로** 명령은 그 계정이 볼 수 있는 모든 파일에 닿습니다. 권한이 적은 전용 계정을 권합니다.
+- **SSH 서버의 조건**: 리눅스에 sshd, bash, coreutils가 있어야 하고, 디버깅에는 gdb가 필요합니다. 호스트 키는 ECDSA나 RSA여야 합니다(Ed25519만 있는 서버에는 접속하지 못함). 2단계 인증 서버, 점프 호스트, 파일 전송, 포트 포워딩, 터미널은 지원하지 않습니다.
 - **`/nc <IP> <PORT> [페이로드]`**는 기기에서 바로 TCP로 연결합니다. 연결과 무응답 제한은 각각 3초, 전체 30초, 수신은 64KB까지입니다. 페이로드에는 `\x90 \n \r \t \0 \\`를 쓸 수 있고 줄바꿈은 자동으로 붙지 않습니다.
 - **OCR 스캔**: ML Kit 한글·영문 모델이 앱에 들어 있어 사진은 기기 밖으로 나가지 않고 읽은 글자만 입력창에 들어갑니다. 한글이 두 글자 이상 있으면 한글 모델(영문도 함께 읽음), 없으면 영문 모델의 결과를 씁니다.
 - **대화 데이터 보호**: 제한 없음, 학습 차단(기본값), 보관 안 함 중에서 고릅니다. 요청의 `provider.data_collection`과 `provider.zdr`로 보내고, 지키는지는 OpenRouter가 확인합니다. 조건에 맞는 제공사가 없어 오류가 나도 조건을 빼고 다시 보내지 않습니다. 모델별 표시는 공개 목록(`/endpoints/zdr`)을 씁니다. 악용 방지용으로만 보관하는 제공사까지 빼려면 OpenRouter 계정에서 'ZDR only'를 골라야 합니다. OpenRouter는 모든 요청에서 아동 성착취물을 검사하며, 의심되는 내용은 이 설정과 상관없이 보관할 수 있습니다. 웹 검색, 유료 PDF OCR, 제공사에 직접 연결하는 모델에는 적용되지 않습니다.

@@ -36,6 +36,7 @@ import com.nodus.app.logic.ReasoningEffort
 import com.nodus.app.logic.RepoFile
 import com.nodus.app.logic.Segment
 import com.nodus.app.logic.SpendPlanner
+import com.nodus.app.logic.Ssh
 import com.nodus.app.logic.artifactFileName
 import com.nodus.app.logic.fencedAs
 import com.nodus.app.logic.find
@@ -62,6 +63,7 @@ import com.nodus.app.state.SandboxCleaner
 import com.nodus.app.state.SendCheck
 import com.nodus.app.state.SettingsState
 import com.nodus.app.state.Spending
+import com.nodus.app.state.SshState
 import com.nodus.app.state.StealthMode
 import com.nodus.app.state.TokenMeter
 import com.nodus.app.state.Turn
@@ -97,10 +99,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var ncSessionId by mutableStateOf<String?>(null)
         private set
 
+    /** SSH로 명령을 실행하고 있는 대화 */
+    var sshSessionId by mutableStateOf<String?>(null)
+        private set
+
     /** 보내기 전에 프롬프트를 압축하는 중인지 */
     var compressing by mutableStateOf(false)
         private set
-    val busy: Boolean get() = streamingSessionId != null || compressing || ncSessionId != null
+    val busy: Boolean get() = streamingSessionId != null || compressing || ncSessionId != null || sshSessionId != null
 
     private val startedAt = System.currentTimeMillis()
     private val show: (Alert) -> Unit = { alert = it }
@@ -126,6 +132,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val compressor = PromptCompressor(client, config, models, spending)
     private val netcat = NetcatRunner(chats)
     private val backup = BackupTool(viewModelScope, app.contentResolver, config, chats, composer, show)
+    val ssh = SshState(viewModelScope, config, chats, show)
     val github = GitHubState(viewModelScope, { settings }, ::toast)
 
     init {
@@ -324,7 +331,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun renameSession(id: String, title: String) = chats.rename(id, title)
     fun togglePin(id: String) = chats.togglePin(id)
     fun exportBackup(uri: Uri, markdown: Boolean) = backup.export(uri, markdown)
-    fun importBackup(uri: Uri) = backup.import(uri) { setOfNotNull(streamingSessionId, ncSessionId) }
+    fun importBackup(uri: Uri) = backup.import(uri) { setOfNotNull(streamingSessionId, ncSessionId, sshSessionId) }
 
     /** 임시 대화는 벗어나는 순간 쓰던 글, 첨부 파일, 고친 코드까지 함께 없앤다. */
     private fun dropTemporary() {
@@ -366,7 +373,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun stopIfIn(sessionId: String) {
-        if (streamingSessionId == sessionId || ncSessionId == sessionId) stop()
+        if (sessionId in listOf(streamingSessionId, ncSessionId, sshSessionId)) stop()
     }
 
     fun send() {
@@ -384,14 +391,22 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 connect(text, command)
                 return true
             }
-            null -> remember(parseMemoryCommand(text) ?: return false)
+            null -> {
+                val typed = Ssh.parse(text)
+                if (typed != null) {
+                    // 실행하지 못한 명령은 고쳐 쓸 수 있게 입력창에 남긴다.
+                    if (runSsh(typed, ask = false)) input = ""
+                    return true
+                }
+                remember(parseMemoryCommand(text) ?: return false)
+            }
         }
         input = ""
         addNotice(notice)
         return true
     }
 
-    private fun isCommand(text: String) = runLocalCommand(text) != null || Netcat.parse(text) != null || parseMemoryCommand(text) != null
+    private fun isCommand(text: String) = runLocalCommand(text) != null || Netcat.parse(text) != null || Ssh.parse(text) != null || parseMemoryCommand(text) != null
 
     /** 메모리에 저장하고 결과를 알리는 말을 돌려준다. */
     private fun remember(memory: String): String {
@@ -571,6 +586,60 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (submit(ErrorAnalysis.fromCode(state.language, state.code, log), emptyList())) closeArtifact()
+    }
+
+    // ---- SSH ----
+
+    /** 끄면 실행 중인 명령도 멈춘다. 등록한 서버는 남는다. */
+    fun setSshEnabled(on: Boolean) {
+        if (!on) {
+            if (sshSessionId != null) stop()
+            ssh.stop()
+        }
+        updateSettings { it.copy(sshEnabled = on) }
+    }
+
+    /**
+     * 사용자가 허락한 명령을 서버에서 실행한다. 버튼을 누르거나 /ssh를 직접 입력했을 때만 부른다.
+     * @param ask 끝나면 결과를 AI에게 보낼지
+     * @return 실행을 시작했는지
+     */
+    fun runSsh(command: String, ask: Boolean): Boolean {
+        if (busy) return false
+        val server = settings.activeSsh
+        val problem = if (server == null) tr("설정에서 SSH를 켜고 서버를 등록하세요.", "Turn on SSH and register a server in Settings.") else Ssh.problem(command)
+        if (server == null || problem != null) {
+            alert = Alert(problem.orEmpty(), if (server == null) AlertAction.SETTINGS else AlertAction.NONE)
+            return false
+        }
+        val sessionId = current.id
+        val message = ssh.placeholder(command)
+        chats.append(sessionId, message)
+        sshSessionId = sessionId
+        job = viewModelScope.launch {
+            val done = try {
+                ssh.run(sessionId, message.id, server, command)
+            } finally {
+                sshSessionId = null
+                chats.persist(sessionId)
+            }
+            // 그사이 다른 대화로 옮겼으면 보내지 않는다. 결과는 대화에 남아 있어 나중에 보낼 수 있다.
+            if (done && ask && current.id == sessionId) sendSshResult(message.id)
+        }
+        return true
+    }
+
+    /** 실행 결과를 사용자 메시지로 바꿔 AI에게 보낸다. 막히면 결과는 그대로 남는다. */
+    fun sendSshResult(messageId: String) {
+        val session = current
+        val result = session.messages.lastOrNull()?.takeIf { it.id == messageId && it.role == Role.NOTICE } ?: return
+        if (busy) return
+        val messages = session.messages.dropLast(1) + result.copy(role = Role.USER)
+        val route = routeFor(messages)
+        val plan = check.plan(messages, route) ?: return
+        chats.moveToFront(session.copy(messages = session.messages.dropLast(1)))
+        chats.append(session.id, messages.last())
+        generate(session.id, route, plan)
     }
 
     // ---- GitHub ----

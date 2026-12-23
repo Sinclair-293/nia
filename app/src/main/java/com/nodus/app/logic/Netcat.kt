@@ -14,9 +14,9 @@ object Netcat {
     const val PREFIX = "> /nc"
     val RUNNING: String get() = tr("[진행 중]", "[Running]")
 
-    /** 연결 중에 끊긴 결과면 상태를 [reason]으로 바꾸고, 아니면 null. 그사이 언어를 바꿨을 수 있어 둘 다 확인한다. */
+    /** /nc나 /ssh로 연결 중에 끊긴 결과면 상태를 [reason]으로 바꾸고, 아니면 null. 그사이 언어를 바꿨을 수 있어 둘 다 확인한다. */
     fun interrupted(content: String, reason: String): String? {
-        if (!content.startsWith(PREFIX)) return null
+        if (!content.startsWith(PREFIX) && !content.startsWith(Ssh.PREFIX)) return null
         val mark = listOf("[진행 중]", "[Running]").firstOrNull(content::endsWith) ?: return null
         return content.removeSuffix(mark) + reason
     }

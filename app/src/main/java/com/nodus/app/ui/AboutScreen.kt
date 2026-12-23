@@ -69,13 +69,21 @@ private val privacy get() = listOf(
         "연동했을 때만, 요청한 파일 읽기와 커밋을 위해 GitHub에 연결합니다.",
         "Connects to GitHub only if you set it up, to read the files you request and to commit.",
     ),
+    "SSH" to tr(
+        "설정에서 켜고 서버를 등록했을 때만 접속합니다. 허락한 명령을 본인 서버에 암호화해 보내고, 결과는 'AI에게 보내기'를 눌렀을 때 OpenRouter와 모델 제공사에 보냅니다. ",
+        "Connects only if you turn it on in Settings and register a server. Commands you approve are sent to your own server over an encrypted connection, and their output goes to OpenRouter and the model provider when you tap a button that sends it to the AI. ",
+    ) +
+        tr(
+            "서버 주소, 아이디, 호스트 키는 암호화해 저장하고 비밀번호는 저장하지 않습니다. 자세한 내용은 설정의 SSH에 있습니다.",
+            "The server address, username, and host key are stored encrypted, and the password is never stored. Details are under SSH in Settings.",
+        ),
     tr("/nc와 미리보기", "/nc and previews") to tr(
         "/nc는 입력한 주소로 암호화 없이 연결합니다. 웹 미리보기와 콘솔의 코드는 인터넷에 접속할 수 있으므로 실행하기 전에 확인하세요.",
         "/nc connects to the address you enter without encryption. Code in the web preview and console can access the internet, so check it before you run it.",
     ),
     tr("기기에 저장하는 정보", "Information stored on the device") to tr(
-        "대화, 첨부 파일, 설정은 다른 앱이 읽을 수 없는 앱 전용 공간에 저장합니다. API 키와 GitHub 토큰은 암호화합니다. ",
-        "Chats, attachments, and settings are stored in the app's private storage, which other apps cannot read. API keys and the GitHub token are encrypted. ",
+        "대화, 첨부 파일, 설정은 다른 앱이 읽을 수 없는 앱 전용 공간에 저장합니다. API 키, GitHub 토큰, SSH 서버 정보는 암호화합니다. ",
+        "Chats, attachments, and settings are stored in the app's private storage, which other apps cannot read. API keys, the GitHub token, and SSH server details are encrypted. ",
     ) +
         tr("백업 파일에는 키가 없지만 대화는 암호화되지 않습니다.", "Backup files contain no keys, but the chats in them are not encrypted."),
     tr("삭제", "Deletion") to tr(

@@ -19,8 +19,8 @@ android {
         applicationId = "com.nodus.app"
         minSdk = 34 // Galaxy S24+의 출시 버전(Android 14)부터 지원한다.
         targetSdk = 36
-        versionCode = 39
-        versionName = "1.18.6"
+        versionCode = 40
+        versionName = "1.19.0"
 
         // 두 기기 모두 64비트 ARM이다. ML Kit의 다른 CPU용 라이브러리(약 30MB)를 뺀다.
         ndk { abiFilters += "arm64-v8a" }
@@ -89,6 +89,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.github.mwiede:jsch:2.28.9")
     implementation("com.google.code.gson:gson:2.13.2")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:text-recognition-korean:16.0.1")

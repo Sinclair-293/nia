@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.data.Role
 import com.nodus.app.logic.Netcat
+import com.nodus.app.logic.Ssh
 import com.nodus.app.tr
 
 @Composable
@@ -96,9 +97,10 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
     ) {
         items(messages, key = { it.id }) { message ->
             val isLast = message.id == last.id
-            when (message.role) {
-                Role.USER -> UserBubble(vm, message, onBranch = if (vm.busy || vm.preparing) null else ({ vm.branchFrom(message) }))
-                Role.ASSISTANT -> AssistantMessage(
+            when {
+                message.role != Role.ASSISTANT && message.content.startsWith(Ssh.PREFIX) -> SshResult(vm, message, isLast)
+                message.role == Role.USER -> UserBubble(vm, message, onBranch = if (vm.busy || vm.preparing) null else ({ vm.branchFrom(message) }))
+                message.role == Role.ASSISTANT -> AssistantMessage(
                     vm = vm,
                     message = message,
                     streaming = isLast && vm.streamingSessionId == session.id,
