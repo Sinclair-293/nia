@@ -76,6 +76,8 @@ fun parseMemoryCommand(input: String): String? =
 
 fun makeTitle(firstMessage: String): String {
     if (ErrorAnalysis.matches(firstMessage)) return tr("에러 분석", "Error analysis")
+    // 제목은 잠겨도 보이므로 명령을 넣지 않는다.
+    if (firstMessage.startsWith(Ssh.PREFIX)) return tr("SSH 실행 결과", "SSH output")
     val line = firstMessage.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return tr("새 대화", "New chat")
     return if (line.length > 32) takeWhole(line, 32) + "…" else line
 }

@@ -39,8 +39,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.data.LockRules
-import com.nodus.app.logic.SSH_BLOCK
-import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.showsSsh
 import com.nodus.app.state.AppLock
 import com.nodus.app.tr
 
@@ -182,9 +181,7 @@ private fun LockFace(vm: ChatViewModel) = Box(
 fun CaptureGuard(vm: ChatViewModel) {
     val window = LocalActivity.current?.window ?: return
     val messages = vm.current.messages
-    val hasSsh = remember(messages) { messages.any { message ->
-        message.content.startsWith(Ssh.PREFIX) || SSH_BLOCK in message.content || message.parallel?.pieces.orEmpty().any { it.showsSsh }
-    } }
+    val hasSsh = remember(messages) { messages.any { it.showsSsh } }
     val hide = vm.lock.rules.blockCapture && (
         hasSsh || vm.lock.appCovered || vm.keyMissing || vm.screen == Screen.SETTINGS || vm.screen == Screen.SSH_LOG ||
             vm.approval != null || vm.github.sheetOpen

@@ -4,6 +4,8 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.makeTitle
 import com.nodus.app.net.count
 import com.nodus.app.net.dbl
 import com.nodus.app.net.int
@@ -89,7 +91,7 @@ object Backup {
         val updated = o.dbl("updatedAt")?.toLong() ?: now
         return ChatSession(
             id = o.str("id")?.takeIf { safeId.matches(it) } ?: UUID.randomUUID().toString(),
-            title = o.str("title") ?: tr("가져온 대화", "Imported chat"),
+            title = o.str("title")?.let(::withoutCommand) ?: tr("가져온 대화", "Imported chat"),
             model = o.str("model").orEmpty(),
             createdAt = o.dbl("createdAt")?.toLong() ?: updated,
             updatedAt = updated,
@@ -97,6 +99,9 @@ object Backup {
             pinned = o.str("pinned") == "true",
         )
     }
+
+    /** 1.22.0까지는 SSH 결과로 시작한 대화의 제목에 명령이 들어갔다. 제목은 잠겨도 보인다. */
+    private fun withoutCommand(title: String) = if (title.startsWith(Ssh.PREFIX)) makeTitle(title) else title
 
     /**
      * 메시지 ID는 화면 목록(LazyColumn)의 key라서 한 대화 안에서 겹치면 앱이 종료된다.

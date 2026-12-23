@@ -1,5 +1,8 @@
 package com.nodus.app.logic
 
+import com.nodus.app.data.ChatMessage
+import com.nodus.app.data.ChatSession
+import com.nodus.app.data.Piece
 import com.nodus.app.data.SshServer
 import com.nodus.app.tr
 import java.security.MessageDigest
@@ -7,6 +10,16 @@ import java.util.Base64
 
 /** AI가 실행을 요청하는 명령을 담는 코드 블록의 이름. 흔한 bash 블록에 실행 버튼이 붙지 않도록 따로 정했다. */
 const val SSH_BLOCK = "nodus-ssh"
+
+/** 명령이나 출력이 들어 있어 잠기면 가려야 하는 조각인지 */
+val Piece.showsSsh: Boolean get() = turns.isNotEmpty() || SSH_BLOCK in answer.content
+
+/** 명령이나 출력이 들어 있어 잠기면 가려야 하는 메시지인지 */
+val ChatMessage.showsSsh: Boolean
+    get() = content.startsWith(Ssh.PREFIX) || SSH_BLOCK in content || parallel?.pieces.orEmpty().any { it.showsSsh }
+
+/** 가려진 버전까지 포함해 SSH 명령이나 출력이 하나라도 들어 있는 대화인지 */
+val ChatSession.hasSsh: Boolean get() = messages.any { it.showsSsh || it.versions.any(ChatMessage::showsSsh) }
 
 /** SSH로 실행할 명령과 그 결과의 형식 */
 object Ssh {
@@ -104,8 +117,12 @@ object Ssh {
     /** 저장된 뒤에 앱의 언어를 바꿨을 수 있어 둘 다 확인한다. */
     fun isError(status: String): Boolean = status.startsWith("오류: ") || status.startsWith("Error: ")
 
+    /**
+     * 시간이 다 되면 서버의 timeout이 124나 137로 끝난다. 명령이 스스로 같은 코드로 끝날 수도 있으므로(timeout 5 ./a.out) 걸린 시간도 본다.
+     * @param seconds 명령을 보낸 때부터 잰 시간. 접속하는 시간은 넣지 않는다.
+     */
     fun exitStatus(code: Int, seconds: String): String = when {
-        code == 124 || code == 137 && seconds.toDouble() >= TIME_LIMIT -> tr("${TIME_LIMIT}초가 지나 중단됨", "Stopped: ${TIME_LIMIT}-second limit reached")
+        (code == 124 || code == 137) && seconds.toDouble() >= TIME_LIMIT -> tr("${TIME_LIMIT}초가 지나 중단됨", "Stopped: ${TIME_LIMIT}-second limit reached")
         else -> {
             val signal = SIGNALS[code - 128]?.let { " ($it)" }.orEmpty()
             tr("종료 코드 $code$signal · ${seconds}초", "Exit code $code$signal · ${seconds}s")

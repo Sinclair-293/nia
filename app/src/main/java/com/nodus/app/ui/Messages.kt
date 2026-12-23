@@ -61,6 +61,7 @@ import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.hiddenCount
 import com.nodus.app.logic.parseSegments
 import com.nodus.app.logic.revealHidden
+import com.nodus.app.logic.showsSsh
 import com.nodus.app.logic.telemetry
 import com.nodus.app.tr
 
@@ -174,7 +175,7 @@ fun AssistantMessage(vm: ChatViewModel, message: ChatMessage, streaming: Boolean
 fun AnswerText(vm: ChatViewModel, segments: List<Segment>, inset: Modifier, request: (@Composable (Segment.Code) -> Unit)?) = segments.forEach { segment ->
     when (segment) {
         is Segment.Text -> SelectionContainer(inset) { MarkdownText(segment.text) }
-        is Segment.Code -> if (request != null && segment.language == SSH_BLOCK && vm.settings.sshEnabled) request(segment) else CodeCard(segment, vm::openArtifact)
+        is Segment.Code -> if (request != null && segment.language == SSH_BLOCK && (vm.settings.sshEnabled || vm.sshCovered)) request(segment) else CodeCard(segment, vm::openArtifact)
     }
 }
 
@@ -186,8 +187,8 @@ private fun AnswerActions(vm: ChatViewModel, message: ChatMessage, editable: Boo
     val written = message.content.isNotBlank()
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (written) {
-            SmallIcon(Icons.Rounded.ContentCopy, tr("답변 복사", "Copy answer")) { copy(message.content) }
-            SmallIcon(Icons.Rounded.Share, tr("답변 공유", "Share answer")) { share(message.content) }
+            SmallIcon(Icons.Rounded.ContentCopy, tr("답변 복사", "Copy answer")) { vm.revealSsh(message.showsSsh) { copy(message.content) } }
+            SmallIcon(Icons.Rounded.Share, tr("답변 공유", "Share answer")) { vm.revealSsh(message.showsSsh) { share(message.content) } }
         }
         if (editable) {
             SmallIcon(Icons.Rounded.Refresh, tr("다시 생성", "Regenerate"), onClick = vm::regenerate)

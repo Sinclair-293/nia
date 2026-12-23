@@ -250,13 +250,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** SSH 명령과 결과를 가릴지. 서버를 등록하지 않았으면 지킬 것이 없다. 등록한 서버를 지우려면 인증이 필요하다. */
     val sshCovered: Boolean get() = lock.sshCovered && settings.ssh != null
 
-    fun unlock() {
+    fun unlock() = unlockThen {}
+
+    /** SSH 명령이나 출력을 화면 밖으로 내보낼 때, 가려져 있으면 먼저 잠금을 푼다. [hasSsh]가 아니면 바로 한다. */
+    fun revealSsh(hasSsh: Boolean, action: () -> Unit) = if (hasSsh && sshCovered) unlockThen(action) else action()
+
+    private fun unlockThen(action: () -> Unit) {
         viewModelScope.launch {
             try {
                 ssh.unlock()
             } catch (e: IOException) {
-                report(e)
+                return@launch report(e)
             }
+            action()
         }
     }
 
@@ -693,7 +699,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             when (verdict) {
                 is Splitter.Verdict.Single -> oneByOne(verdict.reason)
                 is Splitter.Verdict.Split -> parallelDraft = ParallelDraft(
-                    sessionId, verdict.reason, verdict.pieces.map { it.copy(model = settings.pieceModel) }, question = message, typed = typed, judged = record,
+                    sessionId, verdict.reason, verdict.pieces.mapIndexed { i, piece -> piece.copy(model = settings.pieceModel(i)) }, question = message, typed = typed, judged = record,
                     server = server?.takeIf { it.sameAs(workerServer) }, merger = settings.mergeModel,
                 )
             }

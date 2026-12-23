@@ -254,14 +254,21 @@ data class AppSettings(
     val parallel: Boolean = false,
     /** 동시에 실행할 조각 수 */
     val parallelLimit: Int = 3,
-    /** 조각을 맡길 모델. 비어 있으면 주력 모델이다. */
+    /** 첫 번째 조각을 맡길 모델. 비어 있으면 주력 모델이다. */
     val parallelModel: String = "",
+    /** 두 번째 조각부터 차례로 맡길 모델. 없거나 비어 있으면 첫 번째와 같다. */
+    val parallelMore: List<String> = emptyList(),
     /** 나눌 수 있는지 판단할 모델. 비어 있으면 조각과 같다. */
     val parallelJudge: String = "",
     /** 결과를 합칠 모델. 비어 있으면 판단하는 모델과 같다. */
     val parallelMerge: String = "",
 ) {
     val pieceModel: String get() = parallelModel.trim().ifEmpty { primaryModel.trim() }
+
+    /** [index]번째(0부터) 조각을 맡길 모델. 조각이 동시에 실행할 수보다 많으면 처음부터 다시 돌아가며 맡긴다. */
+    fun pieceModel(index: Int): String =
+        parallelMore.getOrNull(index % parallelLimit.coerceIn(1, Parallel.MAX) - 1).orEmpty().trim().ifEmpty { pieceModel }
+
     val judgeModel: String get() = parallelJudge.trim().ifEmpty { pieceModel }
     val mergeModel: String get() = parallelMerge.trim().ifEmpty { judgeModel }
 

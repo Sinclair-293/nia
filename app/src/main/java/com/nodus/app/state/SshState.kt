@@ -419,7 +419,6 @@ class SshState(
      */
     suspend fun run(server: SshServer, command: String, record: Boolean, auto: Boolean, onChange: (String) -> Unit): Boolean = coroutineScope {
         val output = Excerpt()
-        val start = System.nanoTime()
         var status = Netcat.RUNNING
         var shown = 0L
         fun report() {
@@ -445,6 +444,7 @@ class SshState(
                 }
             }
             val entry = if (record) log.start(Ssh.target(server), Secrets.mask(command), auto) else null
+            val start = System.nanoTime()
             val code = opened.link.run(command, output::add)
             if (entry != null) log.finish(entry, code)
             status = Ssh.exitStatus(code, String.format(Locale.US, "%.1f", (System.nanoTime() - start) / 1e9))

@@ -32,12 +32,12 @@ import com.nodus.app.data.Piece
 import com.nodus.app.data.Role
 import com.nodus.app.data.SshServer
 import com.nodus.app.logic.Netcat
-import com.nodus.app.logic.SSH_BLOCK
 import com.nodus.app.logic.Ssh
 import com.nodus.app.logic.find
 import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.isFree
 import com.nodus.app.logic.parseSegments
+import com.nodus.app.logic.showsSsh
 import com.nodus.app.logic.telemetry
 import com.nodus.app.state.ParallelDraft
 import com.nodus.app.tr
@@ -56,14 +56,22 @@ fun ParallelSection(vm: ChatViewModel) {
         Choices {
             (1..Parallel.MAX).forEach { n -> Choice(s.parallelLimit == n, { vm.updateSettings { it.copy(parallelLimit = n) } }, "$n") }
         }
-        ModelRow(vm, tr("조각을 맡을 모델", "Model for the parts"), s.pieceModel, keyOnly = true) { id -> vm.updateSettings { it.copy(parallelModel = id) } }
+        val slots = s.parallelLimit.coerceIn(1, Parallel.MAX)
+        ModelRow(vm, if (slots == 1) tr("조각을 맡을 모델", "Model for the parts") else tr("조각 1 담당 모델", "Model for part 1"), s.pieceModel, keyOnly = true) { id ->
+            vm.updateSettings { it.copy(parallelModel = id) }
+        }
         Problem(vm, s.pieceModel)
         if (s.parallelModel.isEmpty()) Hint(tr("지금 채팅에 쓰는 모델을 따라갑니다.", "Follows the model used in chat."))
         else TextAction(tr("채팅 모델과 같게", "Same as the chat model")) { vm.updateSettings { it.copy(parallelModel = "") } }
+        (1..<slots).forEach { i -> key(i) { ExtraModel(vm, i) } }
+        if (slots > 1) Hint(tr(
+            "조각이 ${slots}개보다 많으면 조각 1의 모델부터 다시 돌아가며 맡깁니다. 실행하기 전에 조각마다 바꿀 수 있습니다.",
+            "If there are more than $slots parts, the models are used again starting from part 1. You can change each part before it runs.",
+        ))
         ModelRow(vm, tr("나눌 수 있는지 판단할 모델", "Model that decides whether to split"), s.judgeModel, keyOnly = true) { id -> vm.updateSettings { it.copy(parallelJudge = id) } }
         Problem(vm, s.judgeModel)
-        if (s.parallelJudge.isEmpty()) Hint(tr("조각을 맡을 모델과 같습니다.", "Same as the model for the parts."))
-        else TextAction(tr("조각 모델과 같게", "Same as the parts")) { vm.updateSettings { it.copy(parallelJudge = "") } }
+        if (s.parallelJudge.isEmpty()) Hint(if (slots == 1) tr("조각을 맡을 모델과 같습니다.", "Same as the model for the parts.") else tr("조각 1 담당 모델과 같습니다.", "Same as the model for part 1."))
+        else TextAction(if (slots == 1) tr("조각 모델과 같게", "Same as the parts") else tr("조각 1과 같게", "Same as part 1")) { vm.updateSettings { it.copy(parallelJudge = "") } }
         ModelRow(vm, tr("결과를 모아 합칠 모델", "Model that merges the results"), s.mergeModel, keyOnly = true) { id -> vm.updateSettings { it.copy(parallelMerge = id) } }
         Problem(vm, s.mergeModel)
         if (s.parallelMerge.isEmpty()) Hint(tr("판단하는 모델과 같습니다.", "Same as the model that decides."))
@@ -72,8 +80,21 @@ fun ParallelSection(vm: ChatViewModel) {
             "합치는 AI에게는 채팅 페르소나 대신 원본과 대조하며 합치는 검수자 역할을 줍니다.",
             "The merging AI gets the role of a reviewer who checks against the originals, instead of your chat persona.",
         ))
-        OtherCompanies(vm, listOf(s.pieceModel, s.judgeModel, s.mergeModel))
+        OtherCompanies(vm, (0..<slots).map(s::pieceModel) + s.judgeModel + s.mergeModel)
     }
+}
+
+/** 두 번째 조각부터의 모델. [index]는 0부터 센 조각의 번호다. */
+@Composable
+private fun ExtraModel(vm: ChatViewModel, index: Int) {
+    fun set(id: String) = vm.updateSettings { s ->
+        s.copy(parallelMore = List(maxOf(s.parallelMore.size, index)) { if (it == index - 1) id else s.parallelMore.getOrNull(it).orEmpty() })
+    }
+    val model = vm.settings.pieceModel(index)
+    ModelRow(vm, tr("조각 ${index + 1} 담당 모델", "Model for part ${index + 1}"), model, keyOnly = true, ::set)
+    Problem(vm, model)
+    if (vm.settings.parallelMore.getOrNull(index - 1).isNullOrEmpty()) Hint(tr("조각 1 담당 모델과 같습니다.", "Same as the model for part 1."))
+    else TextAction(tr("조각 1과 같게", "Same as part 1")) { set("") }
 }
 
 @Composable
@@ -100,9 +121,6 @@ private fun minutes(seconds: Int) = tr("${seconds / 60}분", "${seconds / 60} mi
 private fun time(seconds: Double) =
     if (seconds < 60) tr(String.format(Locale.US, "%.0f초", seconds), String.format(Locale.US, "%.0f s", seconds))
     else tr("${seconds.toInt() / 60}분 ${seconds.toInt() % 60}초", "${seconds.toInt() / 60} min ${seconds.toInt() % 60} s")
-
-/** 명령이나 출력이 들어 있어 잠기면 가려야 하는 조각인지 */
-val Piece.showsSsh: Boolean get() = turns.isNotEmpty() || SSH_BLOCK in answer.content
 
 /** 스스로 실행한 명령의 수 */
 private val Piece.commands: Int get() = turns.count { it.content.startsWith(Ssh.PREFIX) }
@@ -199,7 +217,7 @@ private fun PieceModel(vm: ChatViewModel, model: String, onSelect: (String) -> U
 private fun context(vm: ChatViewModel, draft: ParallelDraft, piece: Piece): String {
     val messages = vm.current.messages + listOfNotNull(draft.question)
     val quoted = piece.messages.mapNotNull { id -> messages.firstOrNull { it.id == id } }
-        .map { "\"${it.content.trim().replace('\n', ' ').take(30)}…\"" }
+        .map { if (vm.sshCovered && it.showsSsh) tr("잠긴 SSH 내용", "locked SSH content") else "\"${it.content.trim().replace('\n', ' ').take(30)}…\"" }
     val files = messages.flatMap { it.attachments }.filter { it.id in piece.files }.map { it.name }.distinct()
     val all = quoted + files
     return if (all.isEmpty()) tr("함께 보내는 대화 없음", "No earlier messages are sent") else tr("함께 보냄: ${all.joinToString()}", "Also sent: ${all.joinToString()}")
