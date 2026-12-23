@@ -311,9 +311,9 @@ class ParallelWork(
         }
         val now = work(sessionId, messageId) ?: return
         val piece = now.pieces[index]
-        val built = Planner.message(piece, index, now, asked(sessionId, messageId))
+        val messages = asked(sessionId, messageId)
+        val message = withContext(Dispatchers.Default) { Planner.message(piece, index, now, messages)?.let { it.copy(content = Secrets.mask(it.content)) } }
             ?: return fail(tr("조각에 필요한 메시지나 파일이 대화에 없습니다.", "A message or file that a part needs is no longer in this chat."))
-        val message = built.copy(content = withContext(Dispatchers.Default) { Secrets.mask(built.content) })
         val safe = checking.withLock { secrets.checkAll(listOf(tr("조각 ${index + 1}", "Part ${index + 1}") to message)) }?.single()
             ?: return fail(tr("비밀로 보이는 값이 있어 보내지 않았습니다.", "Not sent because it seems to contain secrets."))
         try {
@@ -365,8 +365,8 @@ class ParallelWork(
     private suspend fun planNext(sessionId: String, messageId: String, running: Set<Int>, shell: Boolean): Next {
         val now = work(sessionId, messageId) ?: return Next.END
         val messages = asked(sessionId, messageId)
-        val report = Planner.report(messages, now, running)
-        val message = ChatMessage(role = Role.USER, content = withContext(Dispatchers.Default) { Secrets.mask(report) })
+        val started = running.toSet()
+        val message = ChatMessage(role = Role.USER, content = withContext(Dispatchers.Default) { Secrets.mask(Planner.report(messages, now, started)) })
         val settings = judgeSettings(careful = true)
         val model = settings.judgeModel
         val plan = check.plan(listOf(message), listOf(model), settings) ?: return Next.END
@@ -579,9 +579,15 @@ class ParallelWork(
         val work = work(sessionId, messageId) ?: return
         val question = asked(sessionId, messageId).lastOrNull() ?: return
         val message = ChatMessage(role = Role.USER, content = Pieces.mergeRequest(question.content, work.pieces, work.goals))
+        // 긴 요청은 잘라서 보내므로, 자르기 전에 가린 것으로 다시 만든다.
+        suspend fun masked() = withContext(Dispatchers.Default) {
+            message.copy(content = Secrets.mask(Pieces.mergeRequest(Secrets.mask(question.content), work.pieces, work.goals)))
+        }
         // Planner가 이끄는 작업은 조각끼리 주고받을 때처럼 묻지 않고 가린다.
-        val safe = if (work.planned) message.copy(content = withContext(Dispatchers.Default) { Secrets.mask(message.content) })
-        else secrets.checkAll(listOf(tr("합칠 결과", "Results to merge") to message))?.single() ?: return
+        val safe = if (work.planned) masked() else {
+            val checked = secrets.checkAll(listOf(tr("합칠 결과", "Results to merge") to message))?.single() ?: return
+            if (checked == message) message else masked()
+        }
         // 합친 글은 조각들을 모두 담아야 하므로 답변 길이를 결과의 합계보다 짧게 두지 않는다.
         val written = work.pieces.sumOf { it.answer.outputTokens ?: 0 }
         val settings = plain().let { if (it.maxTokens == 0 || work.planned) it else it.copy(maxTokens = maxOf(it.maxTokens, written + written / 5)) }
