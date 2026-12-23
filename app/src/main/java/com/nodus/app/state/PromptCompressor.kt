@@ -72,6 +72,7 @@ class PromptCompressor(
         val answer = StringBuilder()
         var finish: String? = null
         var cost: Double? = null
+        var ownKeyCost = 0.0
         var generationId: String? = null
         val received = try {
             withTimeoutOrNull(COMPRESS_TIMEOUT_MS) {
@@ -80,7 +81,10 @@ class PromptCompressor(
                         is StreamEvent.Meta -> generationId = event.id
                         is StreamEvent.Text -> answer.append(event.delta)
                         is StreamEvent.Finish -> finish = event.reason
-                        is StreamEvent.Usage -> cost = event.cost ?: cost
+                        is StreamEvent.Usage -> if (event.cost != null) {
+                            cost = event.cost
+                            ownKeyCost = event.ownKeyCost
+                        }
                         else -> Unit
                     }
                 }
@@ -89,7 +93,7 @@ class PromptCompressor(
         } catch (_: IOException) {
             false
         } finally {
-            spending.record(apiKey, generationId, cost)
+            spending.record(apiKey, generationId, cost, ownKeyCost)
         }
         return Reply(answer.toString().takeIf { received }, finish == "stop", cost)
     }

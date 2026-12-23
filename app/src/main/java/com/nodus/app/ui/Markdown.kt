@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.nodus.app.logic.linkText
+import com.nodus.app.logic.revealHidden
 import com.nodus.app.logic.renderMath
 
 private sealed interface Block {
@@ -65,6 +66,9 @@ internal fun headingText(text: String): String {
     return if (open.length < text.length && open.isNotBlank() && open.last().isWhitespace()) open.trimEnd() else text
 }
 
+/** Compose는 약 26만 px보다 넓은 것을 그리지 못하고 앱을 끝낸다. 칸이 이보다 많은 표는 원래 글로 보여 준다. */
+private const val MAX_COLUMNS = 100
+
 private fun parseBlocks(text: String): List<Block> {
     val lines = text.split("\n")
     val out = mutableListOf<Block>()
@@ -83,10 +87,11 @@ private fun parseBlocks(text: String): List<Block> {
             line.isBlank() -> flush()
             line.contains('|') && next != null && next.contains('|') && isTableSeparator(next) -> {
                 flush()
+                val first = i
                 val rows = mutableListOf(cells(line))
                 i += 2
                 while (i < lines.size && lines[i].contains('|')) rows += cells(lines[i++])
-                out += Block.Table(rows)
+                out += if (rows.all { it.size <= MAX_COLUMNS }) Block.Table(rows) else Block.Paragraph(lines.subList(first, i).joinToString("\n"))
                 continue
             }
             head != null -> {
@@ -131,7 +136,7 @@ private fun styledText(text: String): AnnotatedString = buildAnnotatedString {
         when {
             code.isNotEmpty() -> withStyle(
                 SpanStyle(fontFamily = JetBrainsMono, fontSize = 0.93.em, color = Palette.Variable, background = Palette.Button),
-            ) { append(code) }
+            ) { append(revealHidden(code)) }
             bold.isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(inlineText(bold)) }
             italic.isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(italic) }
             struck.isNotEmpty() -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(inlineText(struck)) }

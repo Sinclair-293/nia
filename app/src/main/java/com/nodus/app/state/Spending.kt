@@ -105,11 +105,12 @@ class Spending(
 
     /**
      * OpenRouter 요청의 요금을 기록한다.
+     * @param ownKeyCost [cost] 중 자체 키(BYOK)로 제공사가 청구하는 금액. OpenRouter 잔액에서는 빼지 않는다.
      * @param cost 응답에 요금이 없었으면 null. 그때는 [generationId]로 나중에 조회해 [onLate]로도 알린다.
      */
-    fun record(apiKey: String, generationId: String?, cost: Double?, onLate: (Double) -> Unit = {}) {
+    fun record(apiKey: String, generationId: String?, cost: Double?, ownKeyCost: Double = 0.0, onLate: (Double) -> Unit = {}) {
         if (cost != null) {
-            charge(cost)
+            charge(cost, ownKeyCost)
         } else if (generationId != null) {
             // 조회를 마치기 전에 앱이 종료되거나 연결이 끊겨도 한도에서 빠지지 않게 적어 둔다.
             val waiting = prefs.unsettled.since + (generationId to System.currentTimeMillis())
@@ -119,8 +120,8 @@ class Spending(
                     delay(wait)
                     val late = client.generationCost(apiKey, generationId) ?: continue
                     if (settled(generationId)) {
-                        charge(late)
-                        onLate(late)
+                        charge(late.total, late.ownKey)
+                        onLate(late.total)
                     }
                     break
                 }
@@ -145,7 +146,7 @@ class Spending(
                 if (age in 0 until COST_RETRY_AFTER_MS) continue
                 val cost = client.generationCost(key, id)
                 if (cost != null) {
-                    if (settled(id)) save(Budget.add(usage, today(), cost))
+                    if (settled(id)) save(Budget.add(usage, today(), cost.total))
                 } else if (age !in 0..COST_MAX_AGE_MS) {
                     settled(id)
                 }
@@ -154,10 +155,11 @@ class Spending(
     }
 
     /** 서버의 잔액 갱신이 늦을 수 있어 화면의 잔액에서도 바로 뺀다. */
-    private fun charge(cost: Double) {
-        if (cost > 0) lastChargeAt = System.currentTimeMillis()
+    private fun charge(cost: Double, ownKeyCost: Double) {
+        val credits = cost - ownKeyCost
+        if (credits > 0) lastChargeAt = System.currentTimeMillis()
         save(Budget.add(usage, today(), cost))
-        balance = balance?.let { it.copy(remaining = it.remaining - cost) }
+        balance = balance?.let { it.copy(remaining = it.remaining - credits) }
     }
 
     private fun save(value: UsageRecord) {

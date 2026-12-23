@@ -11,12 +11,14 @@ import com.nodus.app.logic.Compression
 import com.nodus.app.logic.DataPolicy
 import com.nodus.app.logic.ReasoningChoice
 import com.nodus.app.logic.SearchMode
+import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.fenced
 import com.nodus.app.logic.policy
 import com.nodus.app.logic.searchMode
 import com.nodus.app.tr
 import java.util.Base64
+import java.util.Locale
 
 object ChatRequest {
     const val STRICT_TEMPERATURE = 0.05
@@ -29,6 +31,7 @@ object ChatRequest {
      * fallbacks가 있으면 `models` 배열 라우팅을, 없으면 단일 `model`을 쓴다.
      * @param searchTool 검색할지 모델이 정하게 한다. 아니면 웹 검색이 켜져 있을 때 질문마다 검색한다.
      * @param budget 쓸 수 있는 금액. 모르면 null
+     * @param maxPrice 이보다 비싼 모델이나 제공사로는 보내지 않는다.
      * @param cacheSession 이전 대화를 캐시에 저장하려면 대화의 ID. 같은 ID의 요청은 캐시가 있는 같은 제공사로 간다.
      */
     fun build(
@@ -44,6 +47,7 @@ object ChatRequest {
         cacheSession: String? = null,
         searchTool: Boolean = false,
         budget: Double? = null,
+        maxPrice: SpendPlanner.MaxPrice? = null,
         readFile: (Attachment) -> ByteArray? = { null },
     ): JsonObject {
         val slugs = (listOf(model) + fallbacks).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -60,7 +64,7 @@ object ChatRequest {
                     .forEach { add(message(it, vision, readFile)) }
             })
             addProperty("stream", true)
-            addDataPolicy(settings.policy)
+            addProviderRules(settings.policy, maxPrice)
             if (includeSampling) {
                 addProperty("temperature", if (settings.strictMode) STRICT_TEMPERATURE else settings.temperature)
                 if (settings.strictMode) addProperty("top_p", STRICT_TOP_P)
@@ -114,11 +118,16 @@ object ChatRequest {
     }
 
     /** 조건에 맞는 제공사가 없으면 OpenRouter가 오류를 낸다. 그때 조건을 빼고 다시 보내면 안 된다. */
-    private fun JsonObject.addDataPolicy(policy: DataPolicy) {
-        if (policy == DataPolicy.ANY) return
+    private fun JsonObject.addProviderRules(policy: DataPolicy, maxPrice: SpendPlanner.MaxPrice? = null) {
+        if (policy == DataPolicy.ANY && maxPrice == null) return
         add("provider", JsonObject().apply {
-            addProperty("data_collection", "deny")
+            if (policy != DataPolicy.ANY) addProperty("data_collection", "deny")
             if (policy == DataPolicy.NO_RETENTION) addProperty("zdr", true)
+            if (maxPrice != null) add("max_price", JsonObject().apply {
+                // 100만 토큰당 달러
+                addProperty("prompt", String.format(Locale.US, "%.4f", maxPrice.prompt * 1_000_000))
+                addProperty("completion", String.format(Locale.US, "%.4f", maxPrice.completion * 1_000_000))
+            })
         })
     }
 
@@ -129,7 +138,7 @@ object ChatRequest {
             add(message("user", "<prompt>\n$text\n</prompt>"))
         })
         addProperty("stream", true)
-        addDataPolicy(policy)
+        addProviderRules(policy)
         addProperty("temperature", 0)
         addProperty("max_tokens", maxTokens)
     }

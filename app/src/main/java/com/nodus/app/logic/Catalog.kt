@@ -41,7 +41,7 @@ const val MAX_FALLBACKS = 2
 
 /**
  * 무료 모델이 혼잡할 때 대신 답할 무료 모델. 한 제공사의 모델들은 함께 막히기 쉬워 회사마다 하나만 고른다.
- * 도구 호출 전용 모델은 글로 답하지 못하므로, 추론과 temperature를 지원하는지로 거른다.
+ * 추론과 temperature를 지원하는 모델만 고른다.
  * 도구를 모르는 모델이 섞이면 웹 검색이 질문마다 검색하는 방식으로 바뀌므로 그런 모델도 뺀다.
  */
 fun freeFallbacks(models: List<ModelInfo>, primary: String, images: Boolean): List<ModelInfo> {
@@ -129,20 +129,42 @@ object SpendPlanner {
         /**
          * maxTokens가 null이면 보내지 않는다. limited는 금액 때문에 줄였다는 뜻이다.
          * alone이면 예비 모델을 쓸 돈이 없으므로 첫 모델에만 보낸다.
+         * maxPrice가 있으면 그보다 비싼 모델로 보내지 않게 서버에 요청한다.
          */
-        data class Send(val maxTokens: Int?, val limited: Boolean, val alone: Boolean = false) : Plan
+        data class Send(val maxTokens: Int?, val limited: Boolean, val alone: Boolean = false, val maxPrice: MaxPrice? = null) : Plan
         data object Insufficient : Plan
     }
+
+    /** 받아들일 토큰당 가격의 상한 */
+    data class MaxPrice(val prompt: Double, val completion: Double)
+
+    /** 가격을 모르는 모델의 답변 길이. 앞의 것은 한도가 넉넉할 때, 뒤의 것은 빠듯할 때 확보한다. */
+    private const val LONG_OUTPUT = 128_000
+    private const val SHORT_OUTPUT = 8_192
+
+    /** 주요 모델이 모두 들어오는 출력 가격. 이보다 싼 모델만 남기느니 답변을 줄인다. */
+    private const val USUAL_PRICE = 50e-6
+
+    /** 이보다 싸게 제한하면 쓸 수 있는 모델이 거의 없다. */
+    private const val LOWEST_PRICE = 0.1e-6
+
+    /** 출력 가격은 보통 입력 가격의 4배 이상이다. */
+    private const val OUTPUT_PER_INPUT = 4
 
     /**
      * 예비 모델까지 쓸 수 있는 계획을 세우되, 예비 모델의 가격 때문에 막히면 첫 모델에만 보낸다.
      * 첫 모델이 무료면 예비 모델의 가격 때문에 답변이 짧아지지도 않게 한다.
      */
-    fun planRoute(requested: Int, models: List<ModelInfo?>, inputTokens: Int, available: Double?, inputFactor: Double = 1.0): Plan {
-        val all = plan(requested, models, inputTokens, available, inputFactor)
+    fun planRoute(
+        requested: Int, models: List<ModelInfo?>, inputTokens: Int, available: Double?, inputFactor: Double = 1.0, limit: Double? = null,
+    ): Plan {
+        val all = plan(requested, models, inputTokens, available, inputFactor, limit)
         if (models.size < 2 || (all is Plan.Send && !all.limited)) return all
-        val first = plan(requested, models.take(1), inputTokens, available, inputFactor)
-        val better = first is Plan.Send && (all is Plan.Insufficient || models.first()?.isFree == true)
+        val first = plan(requested, models.take(1), inputTokens, available, inputFactor, limit)
+        // 예비 모델의 가격을 몰라 상한을 낮추면 첫 모델이 상한에 걸려 빠질 수 있다.
+        val cap = (all as? Plan.Send)?.maxPrice
+        val capped = cap != null && models.first()?.rate(inputTokens)?.let { it.first > cap.prompt || it.second > cap.completion } == true
+        val better = first is Plan.Send && (all is Plan.Insufficient || capped || models.first()?.isFree == true)
         return if (better) first.copy(alone = true) else all
     }
 
@@ -150,8 +172,31 @@ object SpendPlanner {
      * @param requested 사용자가 정한 상한(0이면 없음)
      * @param available 쓸 수 있는 금액. 모르면 null
      * @param inputFactor 캐시에 저장할 때처럼 입력이 더 비쌀 수 있으면 곱할 값
+     * @param limit 남은 사용 한도. 서버가 모르는 금액이라 가격을 모르는 모델에서도 앱이 지켜야 한다. 없으면 null
      */
-    fun plan(requested: Int, models: List<ModelInfo?>, inputTokens: Int, available: Double?, inputFactor: Double = 1.0): Plan {
+    fun plan(
+        requested: Int, models: List<ModelInfo?>, inputTokens: Int, available: Double?, inputFactor: Double = 1.0, limit: Double? = null,
+    ): Plan {
+        val known = planKnown(requested, models, inputTokens, available, inputFactor)
+        if (limit == null || known !is Plan.Send || models.all { it?.rate(inputTokens) != null }) return known
+        val capped = planUnknown(known.maxTokens, inputTokens * INPUT_MARGIN * inputFactor, limit)
+        return if (capped is Plan.Send) capped.copy(limited = known.limited || capped.limited) else capped
+    }
+
+    /** openrouter/auto처럼 가격을 미리 알 수 없는 모델. 답변 길이와 가격의 상한을 함께 정해 한도를 지킨다. */
+    private fun planUnknown(wanted: Int?, input: Double, limit: Double): Plan {
+        fun priceFor(output: Int) = limit / (input / OUTPUT_PER_INPUT + output)
+        fun send(maxTokens: Int?, output: Int, limited: Boolean) =
+            priceFor(output).let { Plan.Send(maxTokens, limited, maxPrice = MaxPrice(it / OUTPUT_PER_INPUT, it)) }
+
+        val longest = wanted ?: LONG_OUTPUT
+        if (priceFor(longest) >= USUAL_PRICE) return send(wanted, longest, limited = false)
+        val output = (limit / USUAL_PRICE - input / OUTPUT_PER_INPUT).toInt().coerceIn(minOf(SHORT_OUTPUT, longest), longest)
+        return if (priceFor(output) < LOWEST_PRICE) Plan.Insufficient else send(output, output, limited = output < longest)
+    }
+
+    /** 가격을 모르는 모델은 없는 것으로 보고 정한다. */
+    private fun planKnown(requested: Int, models: List<ModelInfo?>, inputTokens: Int, available: Double?, inputFactor: Double): Plan {
         val known = models.filterNotNull()
         // 입력과 답변의 합이 컨텍스트를 넘으면 요청이 거부된다. 입력만으로 넘칠 것 같으면 어림값이므로 서버의 판단에 맡긴다.
         val room = known.mapNotNull { it.contextLength.takeIf { size -> size > 0 } }.minOrNull()

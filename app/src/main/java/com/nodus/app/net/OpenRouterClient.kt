@@ -22,6 +22,9 @@ import okhttp3.Response
 /** isKeyLimit=true이면 계정 잔액이 아니라 이 API 키에 걸린 한도의 잔여액이다. */
 data class Balance(val remaining: Double, val isKeyLimit: Boolean)
 
+/** 생성 하나의 요금. [total] 중 [ownKey]는 자체 키(BYOK)로 제공사가 청구하는 금액이다. */
+data class GenerationCost(val total: Double, val ownKey: Double)
+
 class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
     private val base = baseUrl.toHttpUrl()
     private val http = OkHttpClient.Builder()
@@ -97,9 +100,11 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
             chunk.obj("usage")?.let {
                 val reasoning = it.obj("completion_tokens_details")?.count("reasoning_tokens") ?: 0
                 val prompt = it.obj("prompt_tokens_details")
+                // cost는 OpenRouter 크레딧에서 나간 금액이라 제공사가 자체 키에 청구한 금액이 빠져 있다.
+                val ownKey = if (it.str("is_byok") == "true") it.obj("cost_details")?.money("upstream_inference_cost") ?: 0.0 else 0.0
                 val usage = StreamEvent.Usage(
-                    it.money("cost"), it.count("completion_tokens"), it.count("prompt_tokens"), reasoning,
-                    prompt?.count("cached_tokens"), prompt?.count("cache_write_tokens"),
+                    it.money("cost")?.plus(ownKey), it.count("completion_tokens"), it.count("prompt_tokens"), reasoning,
+                    prompt?.count("cached_tokens"), prompt?.count("cache_write_tokens"), ownKey,
                 )
                 if (!emit(usage)) return
             }
@@ -156,9 +161,11 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
     }
 
     /** 중단된 요청처럼 usage 청크를 받지 못한 생성의 비용. 아직 알 수 없으면 null이다. */
-    suspend fun generationCost(apiKey: String, id: String): Double? = withContext(Dispatchers.IO) {
+    suspend fun generationCost(apiKey: String, id: String): GenerationCost? = withContext(Dispatchers.IO) {
         try {
-            getData(apiKey, "generation", id).money("total_cost")
+            val data = getData(apiKey, "generation", id)
+            val ownKey = if (data.str("is_byok") == "true") data.money("upstream_inference_cost") ?: 0.0 else 0.0
+            data.money("total_cost")?.let { GenerationCost(it + ownKey, ownKey) }
         } catch (_: IOException) {
             null
         }

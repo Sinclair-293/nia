@@ -24,6 +24,7 @@ sealed interface StreamEvent {
     data class Reasoning(val delta: String) : StreamEvent
     data class Cite(val citation: Citation) : StreamEvent
     data class Finish(val reason: String) : StreamEvent
+    /** @property cost 모두 더한 요금. 그중 [ownKeyCost]는 OpenRouter 계정에 연결한 자체 키(BYOK)로 제공사가 청구하는 금액이다. */
     data class Usage(
         val cost: Double?,
         val outputTokens: Int?,
@@ -32,6 +33,7 @@ sealed interface StreamEvent {
         /** 입력 중 캐시에서 읽은 토큰과 캐시에 저장한 토큰. 모르면 null이다. */
         val cachedTokens: Int? = null,
         val writtenTokens: Int? = null,
+        val ownKeyCost: Double = 0.0,
     ) : StreamEvent
 }
 

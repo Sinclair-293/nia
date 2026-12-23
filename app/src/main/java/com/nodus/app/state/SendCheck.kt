@@ -111,7 +111,7 @@ class SendCheck(
         val inputFactor = if (PromptCache.supports(settings, models.first())) PromptCache.WRITE_FACTOR else 1.0
         val input = tokens.estimate(models.first(), history)
         fun plan(available: Double?) =
-            SpendPlanner.planRoute(settings.maxTokens, routed.map(catalog::find), input, available, inputFactor)
+            SpendPlanner.planRoute(settings.maxTokens, routed.map(catalog::find), input, available, inputFactor, limitLeft)
 
         var plan = plan(listOfNotNull(left, limitLeft).minOrNull())
         // 조회에 실패해 옛 잔액만 안다면 그사이 충전했을 수 있으므로 막지 않고 서버의 판단에 맡긴다.

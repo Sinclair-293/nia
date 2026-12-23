@@ -33,6 +33,10 @@ internal class AnswerBuilder(model: String, private val base: ChatMessage?) {
     var finish: String? = null
         private set
     var cost: Double? = null
+
+    /** 그중 OpenRouter 잔액이 아니라 자체 키로 나간 금액 */
+    var ownKeyCost = 0.0
+        private set
     var promptTokens: Int? = null
         private set
     private var outputTokens: Int? = null
@@ -78,7 +82,10 @@ internal class AnswerBuilder(model: String, private val base: ChatMessage?) {
             is StreamEvent.Cite -> citations[event.citation.url] = event.citation
             is StreamEvent.Finish -> finish = event.reason
             is StreamEvent.Usage -> {
-                cost = event.cost ?: cost
+                if (event.cost != null) {
+                    cost = event.cost
+                    ownKeyCost = event.ownKeyCost
+                }
                 outputTokens = event.outputTokens ?: outputTokens
                 promptTokens = event.promptTokens ?: promptTokens
                 cachedTokens = event.cachedTokens ?: cachedTokens

@@ -15,6 +15,7 @@ import com.nodus.app.logic.RefusalDetector
 import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.find
+import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.reasoningFor
 import com.nodus.app.logic.sameModel
 import com.nodus.app.logic.searchMode
@@ -189,11 +190,21 @@ class AnswerGenerator(
                 answer.error = ChatMessage.STOPPED
                 throw e
             } catch (e: IOException) {
-                answer.error = describeError(e, direct)
+                answer.error = describeError(e, direct) + priceCapHint(e)
             } finally {
                 finish(messageId)
             }
             return Outcome(messageId, answer.served, answer.error == null && RefusalDetector.isRefusal(answer.text, answer.finish))
+        }
+
+        /** 가격 상한에 맞는 곳이 없어 거절됐을 수 있으면 그 상한을 알려 준다. */
+        private fun priceCapHint(e: IOException): String {
+            val cap = plan.maxPrice?.takeIf { e is ApiException && e.code in setOf(400, 404, 503) } ?: return ""
+            val price = formatUsd(cap.completion * 1_000_000)
+            return tr(
+                "\n\n남은 사용 한도를 지키려고 출력 요금이 1M 토큰당 $price 이하인 모델만 쓰도록 요청했습니다. 맞는 모델이 없으면 한도를 늘리거나 가격이 표시된 모델을 선택하세요.",
+                "\n\nTo stay within your usage limit, only models costing up to $price per 1M output tokens were allowed. If none fits, raise the limit or choose a model with a listed price.",
+            )
         }
 
         private fun addMessage() = ChatMessage(
@@ -236,6 +247,7 @@ class AnswerGenerator(
                 cacheSession = sessionId.takeIf { options.caching },
                 searchTool = options.searchTool,
                 budget = spending.available,
+                maxPrice = plan.maxPrice,
                 readFile = files::read,
             )
             return if (direct == null) request else DirectRequest.from(direct, request, options.summary)
@@ -280,7 +292,7 @@ class AnswerGenerator(
             if (direct != null) {
                 answer.cost?.let(spending::addDirect)
             } else {
-                spending.record(apiKey, answer.generationId, answer.cost) { late ->
+                spending.record(apiKey, answer.generationId, answer.cost, answer.ownKeyCost) { late ->
                     chats.replaceEverywhere(messageId) { it.plusCost(late) }
                 }
             }
