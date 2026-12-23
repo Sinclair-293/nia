@@ -143,7 +143,7 @@ object Backup {
         if (pieces.isEmpty()) return null
         return Parallel(
             pieces = pieces.mapIndexed { i, piece -> piece.copy(after = piece.after.filter { it in pieces.indices && it != i }) },
-            limit = (o.int("limit") ?: 1).coerceIn(1, Parallel.MAX),
+            limit = (o.int("limit") ?: 1).coerceIn(1, Parallel.MAX_PLANNED),
             judge = o.obj("judge")?.let(::decodeAnswer) ?: ChatMessage(role = Role.ASSISTANT),
             merger = o.str("merger").orEmpty(),
             merge = o.obj("merge")?.let(::decodeAnswer),
@@ -158,6 +158,11 @@ object Backup {
                 val g = it.asJsonObject
                 Goal(g.str("text").orEmpty(), g.str("met") == "true", g.numbers("evidence"))
             },
+            facts = o.items("facts").filter { it.isJsonObject }.take(Parallel.MAX_FACTS).map {
+                val f = it.asJsonObject
+                Fact(f.int("piece") ?: 0, f.str("text").orEmpty())
+            },
+            todo = o.strings("todo"),
             plans = o.items("plans").filter { it.isJsonObject }.map { decodeAnswer(it.asJsonObject) },
         )
     }

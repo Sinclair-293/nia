@@ -193,8 +193,8 @@ object Pieces {
     fun shellRule(folder: String, planned: Boolean = false): String =
         "[Autonomous worker]\nYour commands run at once without anyone checking them, and the output comes back as the next message. " +
             "Work step by step on your own: one command per message, read the output, then decide the next. Never ask the user anything. " +
-            "Other workers use the same server at the same time. Create ./$folder and write only there, and never touch files or processes that are not yours. " +
-            (if (planned) "You may read the files that the results you build on mention. " else "") +
+            "Other workers use the same server at the same time. Create ./$folder for your own files, change anything else only when your task needs it, and leave other workers' files and processes alone. " +
+            (if (planned) "You may read the files that the results you build on mention. " + Planner.SHARE_RULE else "") +
             "Stay on this server: checking or scanning it (127.0.0.1) is fine, but never scan, probe, or log in to any other host. " +
             "When the task is done or cannot be done, answer without a ```$SSH_BLOCK block. Only that last message is passed on, " +
             "so give every finding in it with the exact values, commands, and output lines that prove it, and say what you could not confirm."

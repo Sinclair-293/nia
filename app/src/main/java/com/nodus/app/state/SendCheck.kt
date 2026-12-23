@@ -41,6 +41,12 @@ class SendCheck(
         return affordable(history, models, settings, share)
     }
 
+    /** 돈을 [share]개로 나눠도 답변을 [output]토큰까지, 또는 원하는 만큼 받을 수 있는지. 알리지 않고 답만 준다. */
+    fun fits(history: List<ChatMessage>, model: String, settings: AppSettings, share: Int, output: Int): Boolean {
+        val plan = spend(history, listOf(model), settings, share) as? SpendPlanner.Plan.Send ?: return false
+        return !plan.limited || (plan.maxTokens ?: output) >= output
+    }
+
     private fun setupProblem(model: String, settings: AppSettings): Alert? {
         val direct = catalog.directProvider(model)
         return when {
@@ -102,11 +108,13 @@ class SendCheck(
         return null
     }
 
+    // 직접 연결한 요청의 요금은 제공사가 청구하므로 OpenRouter 잔액과 무관하다.
+    private fun balanceFor(model: String): Double? = if (catalog.directProvider(model) != null) null else spending.balance?.remaining
+
     /** 잔액과 한도에 맞춰 답변 길이를 정한다. */
-    private fun affordable(history: List<ChatMessage>, models: List<String>, settings: AppSettings, share: Int): SpendPlanner.Plan.Send? {
+    private fun spend(history: List<ChatMessage>, models: List<String>, settings: AppSettings, share: Int): SpendPlanner.Plan {
         val direct = catalog.directProvider(models.first()) != null
-        // 직접 연결한 요청의 요금은 제공사가 청구하므로 OpenRouter 잔액과 무관하다.
-        val left = if (direct) null else spending.balance?.remaining
+        val left = balanceFor(models.first())
         val limitLeft = spending.limitLeft
         val routed = if (direct) models.take(1) else models.filter { catalog.directProvider(it) == null }
         val inputFactor = if (PromptCache.supports(settings, models.first())) PromptCache.WRITE_FACTOR else 1.0
@@ -114,10 +122,17 @@ class SendCheck(
         fun plan(available: Double?) =
             SpendPlanner.planRoute(settings.maxTokens, routed.map(catalog::find), input, available?.div(share), inputFactor, limitLeft?.div(share))
 
-        var plan = plan(listOfNotNull(left, limitLeft).minOrNull())
+        val plan = plan(listOfNotNull(left, limitLeft).minOrNull())
         // 조회에 실패해 옛 잔액만 안다면 그사이 충전했을 수 있으므로 막지 않고 서버의 판단에 맡긴다.
-        if (plan is SpendPlanner.Plan.Insufficient && spending.balanceError != null) plan = plan(limitLeft)
+        return if (plan is SpendPlanner.Plan.Insufficient && spending.balanceError != null) plan(limitLeft) else plan
+    }
+
+    /** [spend]의 계획. 보낼 수 없으면 이유를 알리고 null을 돌려준다. */
+    private fun affordable(history: List<ChatMessage>, models: List<String>, settings: AppSettings, share: Int): SpendPlanner.Plan.Send? {
+        val plan = spend(history, models, settings, share)
         if (plan is SpendPlanner.Plan.Send) return plan
+        val left = balanceFor(models.first())
+        val limitLeft = spending.limitLeft
         if (share > 1) {
             alert(Alert(tr(
                 "호출 ${share}개에 나눠 쓰기에는 잔액이나 남은 사용 한도가 부족합니다. 순차로 처리하거나 더 저렴한 모델을 고르세요.",

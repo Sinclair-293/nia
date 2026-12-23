@@ -151,6 +151,9 @@ data class MergeReport(
  */
 data class Goal(val text: String = "", val met: Boolean = false, val evidence: List<Int> = emptyList())
 
+/** 조각이 일하는 도중에 확인해 다른 조각과 Planner에게 바로 알린 사실. [piece]는 알린 조각의 자리(0부터)다. */
+data class Fact(val piece: Int = 0, val text: String = "")
+
 /**
  * 병렬 작업 한 번의 기록
  * @property limit 동시에 실행한 최대 개수
@@ -165,6 +168,8 @@ data class Goal(val text: String = "", val met: Boolean = false, val evidence: L
  * @property goals Planner가 이끄는 작업이면 그 목표. 한 번만 나눈 작업이면 비어 있다.
  * @property plans 결과를 보고 다시 계획한 호출들. content에는 Planner가 밝힌 이유만 남긴다.
  * @property planning 지금 다시 계획하는 중인지
+ * @property facts 조각들이 일하는 도중에 알린 사실. 알린 순서대로 뒤에만 더한다.
+ * @property todo Planner가 다음 계획 때 볼 할 일. 계획할 때마다 새로 부르는 모델이 앞의 생각을 이어 가게 한다.
  */
 data class Parallel(
     val pieces: List<Piece> = emptyList(),
@@ -180,6 +185,8 @@ data class Parallel(
     val goals: List<Goal> = emptyList(),
     val plans: List<ChatMessage> = emptyList(),
     val planning: Boolean = false,
+    val facts: List<Fact> = emptyList(),
+    val todo: List<String> = emptyList(),
 ) {
     /** Planner가 결과를 보며 이어서 계획하는 작업인지 */
     val planned: Boolean get() = goals.isNotEmpty()
@@ -213,6 +220,9 @@ data class Parallel(
 
         /** Planner가 이끄는 작업 하나에 담을 수 있는 조각 수. 합칠 때 모두 모델 하나에 보낼 수 있어야 한다. */
         const val MAX_PLANNED = 40
+
+        /** 작업 하나에 모으는 사실의 수 */
+        const val MAX_FACTS = 200
 
         /** 조각 하나와 합치기에 주는 시간(초) */
         const val TIME_LIMIT = 600
@@ -283,6 +293,8 @@ data class AppSettings(
     val parallelPlan: Boolean = false,
     /** 동시에 실행할 조각 수 */
     val parallelLimit: Int = 3,
+    /** 이어서 계획하는 작업이면 [parallelLimit]과 상관없이 할 수 있는 조각을 모두 동시에 실행할지 */
+    val parallelAll: Boolean = true,
     /** 첫 번째 조각을 맡길 모델. 비어 있으면 주력 모델이다. */
     val parallelModel: String = "",
     /** 두 번째 조각부터 차례로 맡길 모델. 없거나 비어 있으면 첫 번째와 같다. */
@@ -292,11 +304,21 @@ data class AppSettings(
     /** 결과를 합칠 모델. 비어 있으면 판단하는 모델과 같다. */
     val parallelMerge: String = "",
 ) {
+    /** 할 수 있는 조각을 모두 동시에 실행하는지 */
+    val unlimited: Boolean get() = parallelPlan && parallelAll
+
+    /** 동시에 실행할 조각의 최대 개수 */
+    val workers: Int get() = if (unlimited) Parallel.MAX_PLANNED else parallelLimit.coerceIn(1, Parallel.MAX)
+
+    /** 돌아가며 조각을 맡을 모델의 수. 동시에 실행할 수가 정해져 있지 않으면 고른 모델까지다. */
+    val modelSlots: Int get() =
+        if (unlimited) (parallelMore.indexOfLast { it.isNotBlank() } + 2).coerceAtMost(Parallel.MAX) else parallelLimit.coerceIn(1, Parallel.MAX)
+
     val pieceModel: String get() = parallelModel.trim().ifEmpty { primaryModel.trim() }
 
-    /** [index]번째(0부터) 조각을 맡길 모델. 조각이 동시에 실행할 수보다 많으면 처음부터 다시 돌아가며 맡긴다. */
+    /** [index]번째(0부터) 조각을 맡길 모델. 조각이 모델보다 많으면 처음부터 다시 돌아가며 맡긴다. */
     fun pieceModel(index: Int): String =
-        parallelMore.getOrNull(index % parallelLimit.coerceIn(1, Parallel.MAX) - 1).orEmpty().trim().ifEmpty { pieceModel }
+        parallelMore.getOrNull(index % modelSlots - 1).orEmpty().trim().ifEmpty { pieceModel }
 
     val judgeModel: String get() = parallelJudge.trim().ifEmpty { pieceModel }
     val mergeModel: String get() = parallelMerge.trim().ifEmpty { judgeModel }
@@ -334,9 +356,10 @@ data class LockRules(
     val blockCapture: Boolean = true,
     /**
      * AI가 낸 명령을 위험해 보이는 것까지 묻지 않고 실행할지. 위험에 동의하고 인증한 경우에만 켜진다.
-     * 1.21.0에서는 autoRun이 위험한 명령을 계속 묻는다는 뜻이었다. 그때의 동의를 넓혀 쓰지 않도록 다른 이름으로 저장한다.
+     * 1.21.0에서는 위험한 명령을 계속 묻는다는 뜻이었고, 1.22까지는 채팅을 보는 동안 60초씩만 실행한다는 뜻이었다.
+     * 그때의 동의를 넓혀 쓰지 않도록 뜻이 바뀔 때마다 다른 이름으로 저장한다.
      */
-    @SerializedName("autoRunAll")
+    @SerializedName("autoRunFree")
     val autoRun: Boolean = false,
 ) {
     /** 지금 설정대로면 잠글 것이 있는지 */

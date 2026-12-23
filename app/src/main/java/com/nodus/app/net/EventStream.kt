@@ -38,8 +38,8 @@ sealed interface StreamEvent {
     ) : StreamEvent
 }
 
-/** OkHttp는 한 서버에 동시에 5개까지만 보내고 나머지는 말없이 줄을 세운다. 조각 8개와 잔액 조회가 함께 나갈 수 있게 늘린다. */
-internal fun manyStreams() = Dispatcher().apply { maxRequestsPerHost = 16 }
+/** OkHttp는 한 서버에 동시에 5개까지만 보내고 나머지는 말없이 줄을 세운다. 조각 40개와 Planner, 잔액 조회가 함께 나갈 수 있게 늘린다. */
+internal fun manyStreams() = Dispatcher().apply { maxRequestsPerHost = 48 }
 
 /** 요청을 보내고 [read]가 읽은 이벤트를 차례로 내보낸다. 수집을 취소하면 awaitClose가 HTTP 연결을 끊는다. */
 internal fun eventStream(

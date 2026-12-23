@@ -267,8 +267,13 @@ class SshLink internal constructor(private val session: Session, private val tim
      * ~/nodus에서 명령 하나를 실행하고 종료 코드를 돌려준다. 취소하면 서버의 프로그램도 멈춘다.
      * @param onOutput 받는 대로 부른다. 화면 스레드가 아니다.
      */
-    suspend fun run(command: String, onOutput: (ByteArray) -> Unit): Int {
-        val done = execute(Ssh.RUN_SCRIPT, command, onOutput)
+    suspend fun run(command: String, onOutput: (ByteArray) -> Unit): Int = run(command, Ssh.TIME_LIMIT, MAX_BYTES, onOutput)
+
+    /** [run]과 같지만 시간 제한이 없다. 출력도 끝없이 쏟아져 모바일 데이터를 다 쓰는 일만 막는다. */
+    suspend fun runFreely(command: String, onOutput: (ByteArray) -> Unit): Int = run(command, Ssh.NO_LIMIT, MAX_FREE_BYTES, onOutput)
+
+    private suspend fun run(command: String, seconds: Int, bytes: Int, onOutput: (ByteArray) -> Unit): Int {
+        val done = execute(Ssh.runScript(seconds), command, bytes, onOutput)
         return when {
             done.ready != null -> done.code
             done.code == Ssh.NO_FOLDER -> throw SshException(tr(
@@ -290,10 +295,10 @@ class SshLink internal constructor(private val session: Session, private val tim
         val reason: String get() = errors.trim().take(300).let { if (it.isEmpty()) "" else "\n$it" }
     }
 
-    private suspend fun execute(script: String, input: String, onOutput: (ByteArray) -> Unit = {}): Done {
+    private suspend fun execute(script: String, input: String, maxBytes: Int = MAX_BYTES, onOutput: (ByteArray) -> Unit = {}): Done {
         // 이미 중단했으면 서버에서 아무것도 시작하지 않는다.
         currentCoroutineContext().ensureActive()
-        return start(script, input, onOutput)
+        return start(script, input, maxBytes, onOutput)
     }
 
     /** 실행 중인 명령 하나 */
@@ -313,7 +318,7 @@ class SshLink internal constructor(private val session: Session, private val tim
         var over = false
     }
 
-    private suspend fun start(script: String, input: String, onOutput: (ByteArray) -> Unit): Done = suspendCancellableCoroutine { result ->
+    private suspend fun start(script: String, input: String, maxBytes: Int, onOutput: (ByteArray) -> Unit): Done = suspendCancellableCoroutine { result ->
         val io = CoroutineScope(Dispatchers.IO)
         val call = Call()
         synchronized(this) { running++ }
@@ -323,7 +328,7 @@ class SshLink internal constructor(private val session: Session, private val tim
                 val channel = session.openChannel("exec") as ChannelExec
                 call.channel = channel
                 val done = try {
-                    read(call, channel, script, input, onOutput)
+                    read(call, channel, script, input, maxBytes, onOutput)
                 } finally {
                     channel.disconnect()
                 }
@@ -380,7 +385,7 @@ class SshLink internal constructor(private val session: Session, private val tim
     }
 
     /** [input]은 표준 입력으로 보낸다. 준비를 알리는 줄까지는 결과에 넣지 않는다. */
-    private fun read(call: Call, channel: ChannelExec, script: String, input: String, onOutput: (ByteArray) -> Unit): Done {
+    private fun read(call: Call, channel: ChannelExec, script: String, input: String, maxBytes: Int, onOutput: (ByteArray) -> Unit): Done {
         channel.setCommand(script)
         channel.setInputStream(input.toByteArray().inputStream())
         val errors = Capped()
@@ -410,11 +415,11 @@ class SshLink internal constructor(private val session: Session, private val tim
                     if (rest.isNotEmpty()) onOutput(rest.toByteArray(Charsets.ISO_8859_1))
                 }
             }
-            if (received > MAX_BYTES) {
+            if (received > maxBytes) {
                 // 신호에 대한 서버의 응답을 받으려면 밀린 출력을 계속 읽어야 한다. 읽은 것은 버린다.
                 thread { if (!stop(call)) channel.disconnect() }
                 runCatching { while (stream.read(buffer) >= 0) continue }
-                throw SshException(tr("출력이 ${MAX_BYTES / 1024 / 1024}MB를 넘어 중단했습니다.", "Stopped: the output went over ${MAX_BYTES / 1024 / 1024} MB."))
+                throw SshException(tr("출력이 ${maxBytes / 1024 / 1024}MB를 넘어 중단했습니다.", "Stopped: the output went over ${maxBytes / 1024 / 1024} MB."))
             }
         }
         // 종료 코드는 출력이 끝난 뒤에 따로 온다.
@@ -434,6 +439,7 @@ class SshLink internal constructor(private val session: Session, private val tim
 
     private companion object {
         const val MAX_BYTES = 1024 * 1024
+        const val MAX_FREE_BYTES = 100 * 1024 * 1024
         const val STOP_WAIT = 3_000_000_000L
         val readyLine = Regex("(?:^|\n)(${Ssh.READY}[^\n]*)\n")
     }

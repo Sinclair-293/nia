@@ -82,6 +82,20 @@ class SshState(
     private var line: Line? = null
     private var ticket: Ticket? = null
 
+    /** 인증 없이 쓸 수 있다고 확인한 키의 자리. '잠그지 않음'으로 바꿔도 다음에 접속해 키를 바꿀 때까지는 인증이 필요한 키가 남아 있다. */
+    private var freeSlot by mutableStateOf<String?>(null)
+
+    init {
+        val slot = config.settings.ssh?.keySlot
+        if (slot != null && lock.rules.sshNever) scope.launch {
+            try {
+                freeSlot = slot.takeIf { keyStore { load(slot) }?.guarded == false }
+            } catch (e: SshException) {
+                // 이유는 접속할 때 알린다.
+            }
+        }
+    }
+
     /** 서버에 접속해 등록하거나 삭제하는 중인지 */
     var working by mutableStateOf(false)
         private set
@@ -165,6 +179,7 @@ class SshState(
             enroll(server, secret, pass)
         }
         config.update { it.copy(ssh = server) }
+        freeSlot = key.slot.takeIf { !guarded }
         release()
         val notes = listOfNotNull(
             tr("서버를 등록했습니다.", "The server is registered."),
@@ -325,6 +340,7 @@ class SshState(
         val guarded = !lock.rules.sshNever
         val key = keyStore { load(server.keySlot) }
             ?: throw SshException(tr("SSH 키가 없습니다. 설정에서 서버를 삭제하고 다시 등록하세요.", "The SSH key is missing. Delete the server in Settings and register it again."))
+        freeSlot = key.slot.takeIf { !key.guarded }
         val current = authorize(key)
         val next = if (key.guarded == guarded) null else {
             authorize(keyStore { create(SshKeys.SLOTS.first { it != key.slot }, guarded) })
@@ -333,6 +349,9 @@ class SshState(
         if (next == null) keyStore { SshKeys.SLOTS.filter { it != key.slot }.forEach(::delete) }
         ticket = Ticket(server, current, next)
     }
+
+    /** 사용자가 화면을 보고 있지 않아도 명령을 실행할 수 있는지. 잠겼거나 인증 창을 띄워야 하면 안 된다. */
+    val open: Boolean get() = lock.rules.sshNever && freeSlot != null && freeSlot == config.settings.ssh?.keySlot || !lock.locked && (ticket != null || line?.link?.alive == true)
 
     /** 잠겨 있지 않고, 이어 쓸 연결이나 인증을 마친 키가 있는지 */
     private fun usable(server: SshServer) = !lock.locked && (ticket?.server == server || line?.link?.alive == true)
@@ -369,6 +388,7 @@ class SshState(
             throw e
         }
         config.update { it.copy(ssh = server.copy(keySlot = next.key.slot)) }
+        freeSlot = next.key.slot.takeIf { !next.key.guarded }
         // 실패해도 개인키를 지우므로 서버에 남은 옛 줄로는 아무도 접속할 수 없다.
         runCatching { renewed.revoke(old) }
         runCatching { keyStore { delete(old.slot) } }
@@ -414,7 +434,7 @@ class SshState(
     /**
      * 명령을 실행한다. 서버의 프로그램이 끝까지 돌았으면 true. 여러 명령을 동시에 실행해도 된다.
      * @param record 실행 기록에 남길지
-     * @param auto 묻지 않고 자동으로 실행하는 것인지
+     * @param auto 묻지 않고 자동으로 실행하는 것인지. 시간 제한을 두지 않는다.
      * @param onChange 화면에 보일 지금까지의 결과. 끝났을 때도 부른다.
      */
     suspend fun run(server: SshServer, command: String, record: Boolean, auto: Boolean, onChange: (String) -> Unit): Boolean = coroutineScope {
@@ -445,9 +465,9 @@ class SshState(
             }
             val entry = if (record) log.start(Ssh.target(server), Secrets.mask(command), auto) else null
             val start = System.nanoTime()
-            val code = opened.link.run(command, output::add)
+            val code = if (auto) opened.link.runFreely(command, output::add) else opened.link.run(command, output::add)
             if (entry != null) log.finish(entry, code)
-            status = Ssh.exitStatus(code, String.format(Locale.US, "%.1f", (System.nanoTime() - start) / 1e9))
+            status = Ssh.exitStatus(code, String.format(Locale.US, "%.1f", (System.nanoTime() - start) / 1e9), if (auto) Ssh.NO_LIMIT else Ssh.TIME_LIMIT)
             true
         } catch (e: CancellationException) {
             status = tr(ChatMessage.STOPPED, "Stopped")

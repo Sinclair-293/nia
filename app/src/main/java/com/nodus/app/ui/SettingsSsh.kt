@@ -236,8 +236,8 @@ private fun RegisteredServer(vm: ChatViewModel, server: SshServer) {
     var deleting by remember { mutableStateOf(false) }
     Text(Ssh.target(server), fontFamily = JetBrainsMono, fontSize = 14.sp)
     Hint(tr(
-        "채팅에서 디버깅을 부탁하면 AI가 실행할 명령을 제안합니다. 직접 실행하려면 /ssh <명령>을 입력하세요. ~/${Ssh.FOLDER} 폴더에서 시작하고 최대 ${Ssh.TIME_LIMIT}초입니다.",
-        "Ask for debugging help in a chat and the AI proposes a command to run. To run one yourself, type /ssh <command>. Commands start in ~/${Ssh.FOLDER} and run for at most ${Ssh.TIME_LIMIT} seconds.",
+        "채팅에서 디버깅을 부탁하면 AI가 실행할 명령을 제안합니다. 직접 실행하려면 /ssh <명령>을 입력하세요. ~/${Ssh.FOLDER} 폴더에서 시작하고 최대 ${Ssh.TIME_LIMIT}초입니다. 명령 자동 실행으로 실행한 것은 시간 제한이 없습니다.",
+        "Ask for debugging help in a chat and the AI proposes a command to run. To run one yourself, type /ssh <command>. Commands start in ~/${Ssh.FOLDER} and run for at most ${Ssh.TIME_LIMIT} seconds. Commands that run automatically have no time limit.",
     ))
     SoftButton({ deleting = true }, enabled = !vm.busy && !vm.ssh.working) {
         Text(if (vm.ssh.working) tr("삭제 중", "Deleting") else tr("서버 삭제", "Delete server"))

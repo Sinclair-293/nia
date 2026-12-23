@@ -31,8 +31,8 @@ fun DangerSection(vm: ChatViewModel) {
     var warning by remember { mutableStateOf(false) }
     Section(tr("매우 위험", "Very dangerous"), Palette.Error) {
         Toggle(tr("명령 자동 실행", "Run commands automatically"), tr(
-            "고급 사용자용 · AI가 낸 명령을 위험한 것까지 묻지 않고 서버에서 실행하고 출력을 AI에게 보냅니다.",
-            "For advanced users · Runs every command from the AI on your server without asking, dangerous ones included, and sends the output to the AI.",
+            "고급 사용자용 · AI가 낸 명령을 위험한 것까지 묻지 않고, 시간 제한 없이 서버에서 실행하고 출력을 AI에게 보냅니다.",
+            "For advanced users · Runs every command from the AI on your server without asking or a time limit, dangerous ones included, and sends the output to the AI.",
         ), on, enabled = ready) { if (it) warning = true else vm.changeLock { rules -> rules.copy(autoRun = false) } }
         if (!ready) Hint(tr(
             "위의 'SSH 원격 디버깅'을 켜고 본인 서버를 등록하면 켤 수 있습니다.",
@@ -73,8 +73,8 @@ private fun AutoRunDialog(vm: ChatViewModel, onDismiss: () -> Unit) = AlertDialo
                 "Commands can reach every file this account can, and the output goes to the AI company without asking. You are asked first only when it seems to contain secrets.",
             ))
             ErrorText(tr(
-                "횟수 제한 없이 이어서 실행합니다. 명령마다 AI를 다시 불러 요금이 계속 나가므로, 멈추지 않으면 잔액이나 사용 한도까지 쓸 수 있습니다.",
-                "There is no limit on how many commands run in a row. Each one calls the AI again and costs money, so unless you stop it, it can use up your balance or usage limit.",
+                "횟수와 시간 제한 없이 이어서 실행합니다. 연결이 끊기면 실행하던 명령은 서버에 남아 계속 돌 수 있습니다. 명령마다 AI를 다시 불러 요금이 계속 나가므로, 멈추지 않으면 잔액이나 사용 한도까지 쓸 수 있습니다.",
+                "There is no limit on how many commands run in a row or how long they take. If the connection drops, a running command can stay on the server and keep going. Each one calls the AI again and costs money, so unless you stop it, it can use up your balance or usage limit.",
             ))
             ErrorText(tr(
                 "병렬 작업에서는 여러 AI가 동시에 각자 명령을 실행합니다.",
@@ -82,8 +82,8 @@ private fun AutoRunDialog(vm: ChatViewModel, onDismiss: () -> Unit) = AlertDialo
             ))
             Text(tr("지워져도 되는 가상 머신과 권한이 적은 계정에서만 쓰세요.", "Use it only with a virtual machine you can afford to lose and an account with few permissions."))
             Hint(tr(
-                "채팅 화면을 보고 있는 동안 실행하고, 그동안 화면이 저절로 꺼지지 않습니다. 중단 버튼을 누르면 바로 멈춥니다. 잠금 시간이 지나면 다시 인증해야 이어집니다. 켜려면 인증이 필요하고, SSH를 끄거나 서버를 삭제하면 함께 꺼집니다.",
-                "It runs while you are viewing the chat and keeps the screen on meanwhile. The stop button stops it at once. When the lock time passes, you must verify again to continue. Turning it on requires verification, and turning off SSH or deleting the server turns it off too.",
+                "설정이나 다른 앱을 보고 있어도 계속 실행합니다. 채팅 화면에서는 화면이 저절로 꺼지지 않습니다. 중단 버튼을 누르면 멈춥니다. SSH가 잠기면 다음 명령 앞에서 기다렸다가 인증한 뒤 이어지며, 'SSH 잠그지 않음'이면 기다리지 않습니다. 켜려면 인증이 필요하고, SSH를 끄거나 서버를 삭제하면 함께 꺼집니다.",
+                "It keeps running while you use Settings or another app. In the chat, the screen stays on. The stop button stops it. If SSH locks, it waits before the next command and continues after you verify; with 'Never lock SSH' it does not wait. Turning it on requires verification, and turning off SSH or deleting the server turns it off too.",
             ))
         }
     },

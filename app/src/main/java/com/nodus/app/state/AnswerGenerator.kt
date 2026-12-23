@@ -148,7 +148,7 @@ class AnswerGenerator(
         private val apiKey = settings.apiKey.trim()
         private val direct = catalog.directProvider(model, settings)
         private val info = catalog.find(model)
-        private val system = PromptBuilder.build(settings, config.personalization)
+        private val system = PromptBuilder.build(settings, config.personalization, config.autoRun())
         private val history = chats.messages(sessionId) + turn.extra
 
         /**

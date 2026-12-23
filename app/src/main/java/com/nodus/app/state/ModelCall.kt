@@ -128,7 +128,7 @@ class ModelCall(
                         if (!answer.isEmpty) throw e
                         if (e.code in BUSY && retries < request.retries && "per-day" !in e.message.orEmpty()) {
                             retries++
-                            delay(RETRY_DELAY * retries)
+                            delay((RETRY_DELAY * retries).coerceAtMost(MAX_DELAY))
                             continue
                         }
                         options = options.without(e) ?: throw e
@@ -166,6 +166,7 @@ class ModelCall(
         /** 잠시 뒤에 다시 보내면 될 수 있는 오류 */
         val BUSY = setOf(429, 502, 503)
         const val RETRY_DELAY = 15_000L
+        const val MAX_DELAY = 60_000L
     }
 
     private fun timeLimit(seconds: Int): String {

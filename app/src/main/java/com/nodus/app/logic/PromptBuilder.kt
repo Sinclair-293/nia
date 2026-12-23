@@ -60,7 +60,7 @@ object PromptBuilder {
         return settings.promptOverrides[mode.name]?.takeIf { it.isNotBlank() } ?: mode.prompt
     }
 
-    fun build(settings: AppSettings, personal: Personalization): String = buildList {
+    fun build(settings: AppSettings, personal: Personalization, autoRun: Boolean = false): String = buildList {
         add(modePrompt(settings))
         if (!Language.english) add(KOREAN_RULE)
         if (settings.researchFraming) add("[Study/research context]\n$RESEARCH_RULE")
@@ -79,7 +79,7 @@ object PromptBuilder {
             }
         }
         WebSearch.rule(settings.searchMode)?.let { add("[Web search]\n$it") }
-        if (settings.activeSsh != null) add("[SSH]\n${Ssh.RULE}")
+        if (settings.activeSsh != null) add("[SSH]\n${if (autoRun) Ssh.AUTO_RULE else Ssh.RULE}")
         if (settings.strictMode) add("[Strict fact checking]\n$STRICT_RULE")
     }.joinToString("\n\n")
 }

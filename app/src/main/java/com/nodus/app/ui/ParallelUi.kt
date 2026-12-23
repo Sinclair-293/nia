@@ -59,9 +59,15 @@ fun ParallelSection(vm: ChatViewModel) {
         ), s.parallelPlan) { on -> vm.updateSettings { it.copy(parallelPlan = on) } }
         Text(tr("동시에 실행할 조각", "Parts at the same time"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
         Choices {
-            (1..Parallel.MAX).forEach { n -> Choice(s.parallelLimit == n, { vm.updateSettings { it.copy(parallelLimit = n) } }, "$n") }
+            if (s.parallelPlan) Choice(s.parallelAll, { vm.updateSettings { it.copy(parallelAll = true) } }, tr("제한 없음", "No limit"))
+            (1..Parallel.MAX).forEach { n -> Choice(!s.unlimited && s.parallelLimit == n, { vm.updateSettings { it.copy(parallelLimit = n, parallelAll = false) } }, "$n") }
         }
-        val slots = s.parallelLimit.coerceIn(1, Parallel.MAX)
+        if (s.unlimited) Hint(tr(
+            "시작할 수 있는 조각을 모두 동시에 실행합니다(작업 하나에 ${Parallel.MAX_PLANNED}개까지). 잔액이 적으면 그에 맞춰 줄입니다. 무료 모델은 분당 20번까지라 자주 기다리게 됩니다.",
+            "Runs every part that can start at the same time (up to ${Parallel.MAX_PLANNED} per job), and fewer if your balance is low. Free models allow 20 calls a minute, so they will often have to wait.",
+        ))
+        // 수가 정해져 있지 않으면 고른 모델 다음 칸을 하나 더 보여 줘 계속 더할 수 있게 한다.
+        val slots = if (s.unlimited) (s.modelSlots + 1).coerceAtMost(Parallel.MAX) else s.modelSlots
         ModelRow(vm, if (slots == 1) tr("조각을 맡을 모델", "Model for the parts") else tr("조각 1 담당 모델", "Model for part 1"), s.pieceModel, keyOnly = true) { id ->
             vm.updateSettings { it.copy(parallelModel = id) }
         }
@@ -69,7 +75,11 @@ fun ParallelSection(vm: ChatViewModel) {
         if (s.parallelModel.isEmpty()) Hint(tr("지금 채팅에 쓰는 모델을 따라갑니다.", "Follows the model used in chat."))
         else TextAction(tr("채팅 모델과 같게", "Same as the chat model")) { vm.updateSettings { it.copy(parallelModel = "") } }
         (1..<slots).forEach { i -> key(i) { ExtraModel(vm, i) } }
-        if (slots > 1) Hint(tr(
+        if (s.unlimited) Hint(tr(
+            "고른 모델들이 돌아가며 조각을 맡습니다. 실행하기 전에 조각마다 바꿀 수 있습니다.",
+            "The models you choose take turns with the parts. You can change each part before it runs.",
+        ))
+        else if (slots > 1) Hint(tr(
             "조각이 ${slots}개보다 많으면 조각 1의 모델부터 다시 돌아가며 맡깁니다. 실행하기 전에 조각마다 바꿀 수 있습니다.",
             "If there are more than $slots parts, the models are used again starting from part 1. You can change each part before it runs.",
         ))
@@ -89,7 +99,7 @@ fun ParallelSection(vm: ChatViewModel) {
             "합치는 AI에게는 채팅 페르소나 대신 원본과 대조하며 합치는 검수자 역할을 줍니다.",
             "The merging AI gets the role of a reviewer who checks against the originals, instead of your chat persona.",
         ))
-        OtherCompanies(vm, (0..<slots).map(s::pieceModel) + s.judgeModel + s.mergeModel)
+        OtherCompanies(vm, (0..<s.modelSlots).map(s::pieceModel) + s.judgeModel + s.mergeModel)
     }
 }
 
@@ -137,7 +147,8 @@ private val Piece.commands: Int get() = turns.count { it.content.startsWith(Ssh.
 /** 조각들을 보내기 전에 무엇을 몇 번 보내는지 보여 주고 고르게 한다. */
 @Composable
 fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
-    val limit = vm.settings.parallelLimit
+    val limit = vm.settings.parallelLimit.coerceIn(1, Parallel.MAX)
+    val unlimited = draft.planned && vm.settings.unlimited
     val merger = draft.merger
     val ready = !vm.preparing && (draft.pieces.map { it.model } + merger).all { vm.parallelProblem(it) == null }
     AlertDialog(
@@ -167,7 +178,7 @@ fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
                         fontSize = 13.sp, lineHeight = 20.sp,
                     )
                 }
-                draft.server?.let { ShellWarning(it, if (draft.planned) limit else draft.pieces.size, draft.planned) }
+                draft.server?.let { ShellWarning(it, if (!draft.planned) draft.pieces.size else if (unlimited) Parallel.MAX_PLANNED else limit, draft.planned) }
                 draft.pieces.forEachIndexed { i, piece ->
                     Column(Modifier.fillMaxWidth().card().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("${draft.indexes[i] + 1}. ${piece.title}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
@@ -186,8 +197,8 @@ fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
                     Problem(vm, merger)
                 }
                 if (draft.planned) Text(tr(
-                    "호출 수는 정해져 있지 않습니다. 결과를 보고 Planner가 조각을 모두 ${Parallel.MAX_PLANNED}개까지 늘릴 수 있습니다. 새 조각은 설정에서 고른 모델이 맡습니다. 동시에 ${limit}개까지, 호출마다 최대 ${minutes(Parallel.TIME_LIMIT)}입니다. 요금이나 하루 한도가 걱정되면 지켜보다가 중단하세요.",
-                    "The number of calls is not fixed. The planner can add parts from the results, up to ${Parallel.MAX_PLANNED} in all. New parts use the models chosen in Settings. Up to $limit at a time, at most ${minutes(Parallel.TIME_LIMIT)} per call. If cost or a daily limit worries you, watch it and stop it when you want.",
+                    "호출 수는 정해져 있지 않습니다. 결과를 보고 Planner가 조각을 모두 ${Parallel.MAX_PLANNED}개까지 늘릴 수 있습니다. 새 조각은 설정에서 고른 모델이 맡습니다. ${if (unlimited) "시작할 수 있는 조각은 모두 동시에 실행하고" else "동시에 ${limit}개까지"}, 호출마다 최대 ${minutes(Parallel.TIME_LIMIT)}입니다. 요금이나 하루 한도가 걱정되면 지켜보다가 중단하세요.",
+                    "The number of calls is not fixed. The planner can add parts from the results, up to ${Parallel.MAX_PLANNED} in all. New parts use the models chosen in Settings. ${if (unlimited) "Every part that can start runs at the same time" else "Up to $limit at a time"}, at most ${minutes(Parallel.TIME_LIMIT)} per call. If cost or a daily limit worries you, watch it and stop it when you want.",
                 ), fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                 else Text(tr(
                     "호출 ${draft.calls - 1}개${if (draft.server != null) " 이상이" else "가"} 나갑니다 (조각 ${draft.pieces.size} + 합치기 1). 합친 글이 원본과 다르면 고치는 호출이 1개 더 나갑니다. 동시에 ${limit}개까지, 호출마다 최대 ${minutes(Parallel.TIME_LIMIT)}입니다.",
@@ -279,6 +290,7 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
         work.pieces.forEachIndexed { i, piece -> PieceRow(vm, i, piece) }
     }
     val inset = Modifier.padding(horizontal = 16.dp)
+    if (work.facts.isNotEmpty()) Facts(vm, work, inset)
     if (streaming) {
         val state = if (work.report != null) tr("원본과 다른 곳을 고치는 중", "Correcting what differs from the originals")
         else if (work.planning) tr("결과를 보고 다음 일을 계획하는 중", "Planning the next tasks from the results")
@@ -320,6 +332,18 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
         }
     }
     Meta(summary(work), inset, maxLines = 4)
+}
+
+/** 조각들이 일하는 도중에 서로 알린 사실. 명령의 출력에서 나온 것이라 SSH가 잠기면 가린다. */
+@Composable
+private fun Facts(vm: ChatViewModel, work: Parallel, modifier: Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextAction(tr("서로 알린 사실 ${work.facts.size}개 ${if (open) "접기" else "펼치기"}", "${if (open) "Hide" else "Show"} ${work.facts.size} shared fact(s)")) { open = !open }
+        if (!open) return@Column
+        if (vm.sshCovered) return@Column LockedBlock(vm)
+        work.facts.forEach { Text("[${it.piece + 1}] ${it.text}", fontSize = 13.sp, lineHeight = 20.sp) }
+    }
 }
 
 /** Planner가 마지막으로 정한 것과 그 이유. 계획을 받지 못했으면 그 이유를 알린다. */
@@ -364,8 +388,8 @@ private fun listed(items: List<String>) = items.take(8).joinToString() + if (ite
 private fun summary(work: Parallel): String {
     val pieceTime = work.pieces.sumOf { it.seconds }
     return tr(
-        "요청 ${work.requests}번${if (work.plans.isEmpty()) "" else " (다시 계획 ${work.plans.size}번)"} · 동시 ${work.limit}개까지 · 걸린 시간 ${time(work.seconds)} (조각 시간의 합 ${time(pieceTime)}) · ${formatUsd(work.cost)}",
-        "${work.requests} requests${if (work.plans.isEmpty()) "" else " (${work.plans.size} for planning)"} · up to ${work.limit} at a time · took ${time(work.seconds)} (parts add up to ${time(pieceTime)}) · ${formatUsd(work.cost)}",
+        "요청 ${work.requests}번${if (work.plans.isEmpty()) "" else " (다시 계획 ${work.plans.size}번)"} · 동시 ${if (work.limit >= Parallel.MAX_PLANNED) "제한 없음" else "${work.limit}개까지"} · 걸린 시간 ${time(work.seconds)} (조각 시간의 합 ${time(pieceTime)}) · ${formatUsd(work.cost)}",
+        "${work.requests} requests${if (work.plans.isEmpty()) "" else " (${work.plans.size} for planning)"} · ${if (work.limit >= Parallel.MAX_PLANNED) "no limit" else "up to ${work.limit}"} at a time · took ${time(work.seconds)} (parts add up to ${time(pieceTime)}) · ${formatUsd(work.cost)}",
     )
 }
 
