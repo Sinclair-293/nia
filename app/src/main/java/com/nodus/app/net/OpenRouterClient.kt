@@ -31,6 +31,7 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(180, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)
+        .dispatcher(manyStreams())
         .build()
 
     fun stream(apiKey: String, body: JsonObject): Flow<StreamEvent> = eventStream(

@@ -13,6 +13,7 @@ import com.nodus.app.logic.Secrets
 import com.nodus.app.logic.Ssh
 import com.nodus.app.tr
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -32,8 +33,14 @@ class SecretGuard(
     /**
      * 사용자가 고르기를 기다리는 질문
      * @property found 찾은 곳과 거기 있던 종류
+     * @property onlyRequest 가려도 대화에 저장된 내용은 그대로이고 이번 요청에서만 가리는지
      */
-    class Question internal constructor(val found: List<Pair<String, Set<SecretKind>>>, internal val answer: (mask: Boolean) -> Unit)
+    class Question internal constructor(
+        val found: List<Pair<String, Set<SecretKind>>>,
+        val onlyRequest: Boolean = false,
+        internal val cancel: () -> Unit = {},
+        internal val answer: (mask: Boolean) -> Unit,
+    )
 
     var question by mutableStateOf<Question?>(null)
         private set
@@ -63,9 +70,9 @@ class SecretGuard(
             val found = try {
                 // 짧은 글은 바로 끝난다. 파일이나 긴 글은 화면이 멈추지 않게 다른 스레드에서 본다.
                 if (targets.any { it.attachments.isNotEmpty() } || targets.sumOf { it.content.length } > SHORT) {
-                    withContext(Dispatchers.IO) { targets.map { it to scan(it, it.id == new?.id) } }
+                    withContext(Dispatchers.IO) { targets.map { it to scan(it, placeOf(it, it.id == new?.id)) } }
                 } else {
-                    targets.map { it to scan(it, it.id == new?.id) }
+                    targets.map { it to scan(it, placeOf(it, it.id == new?.id)) }
                 }
             } finally {
                 checking = false
@@ -89,8 +96,50 @@ class SecretGuard(
     }
 
     fun cancel() {
+        val canceled = question
         question = null
+        canceled?.cancel?.invoke()
     }
+
+    /**
+     * 대화에 적지 않고 보내는 요청들을 검사한다. 모두 검사한 뒤 한 번만 묻는다.
+     * @param requests 화면에 보여 줄 이름과 보낼 메시지
+     * @return 보내도 되는 메시지들. 사용자가 취소했거나 가리지 못했으면 null
+     */
+    suspend fun checkAll(requests: List<Pair<String, ChatMessage>>): List<ChatMessage>? {
+        if (checking || question != null) return null
+        val messages = requests.map { it.second }
+        checking = true
+        val found = try {
+            withContext(Dispatchers.IO) { requests.flatMap { (name, message) -> scan(message, name) }.distinct() }
+        } finally {
+            checking = false
+        }
+        if (found.isEmpty()) return messages
+        val choice = CompletableDeferred<Boolean?>()
+        val asked = Question(found, onlyRequest = true, cancel = { choice.complete(null) }) { mask ->
+            question = null
+            choice.complete(mask)
+        }
+        question = asked
+        val mask = try {
+            choice.await() ?: return null
+        } finally {
+            if (question === asked) question = null
+        }
+        if (!mask) return messages
+        checking = true
+        return try {
+            withContext(Dispatchers.IO) { messages.map { masked(it) } }
+        } catch (e: IOException) {
+            show(notMasked(e))
+            null
+        } finally {
+            checking = false
+        }
+    }
+
+    private fun notMasked(e: IOException) = Alert(e.message ?: tr("비밀을 가리지 못해 보내지 않았습니다.", "Nothing was sent because the secrets could not be masked."))
 
     /** 메시지를 보냈다. 가린 사본만 남기고 원본 첨부를 지운다. */
     fun onSent() {
@@ -104,7 +153,7 @@ class SecretGuard(
             val masked = try {
                 withContext(Dispatchers.IO) { bad.associate { it.id to masked(it) } }
             } catch (e: IOException) {
-                return@launch show(Alert(e.message ?: tr("비밀을 가리지 못해 보내지 않았습니다.", "Nothing was sent because the secrets could not be masked.")))
+                return@launch show(notMasked(e))
             } finally {
                 checking = false
             }
@@ -115,12 +164,13 @@ class SecretGuard(
         }
     }
 
-    private fun scan(message: ChatMessage, isNew: Boolean): List<Pair<String, Set<SecretKind>>> = buildList {
-        val place = when {
-            message.content.startsWith(Ssh.PREFIX) -> tr("명령과 출력", "Command and output")
-            isNew -> tr("보내려는 메시지", "Message to send")
-            else -> tr("이 대화의 이전 메시지", "Earlier message in this chat")
-        }
+    private fun placeOf(message: ChatMessage, isNew: Boolean) = when {
+        message.content.startsWith(Ssh.PREFIX) -> tr("명령과 출력", "Command and output")
+        isNew -> tr("보내려는 메시지", "Message to send")
+        else -> tr("이 대화의 이전 메시지", "Earlier message in this chat")
+    }
+
+    private fun scan(message: ChatMessage, place: String): List<Pair<String, Set<SecretKind>>> = buildList {
         add(place to Secrets.find(message.content))
         message.attachments.forEach { file -> add(tr("첨부 파일 ${file.name}", "Attachment ${file.name}") to text(file)?.let(Secrets::find).orEmpty()) }
     }.filter { it.second.isNotEmpty() }

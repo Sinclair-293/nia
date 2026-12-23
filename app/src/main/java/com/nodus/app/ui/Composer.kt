@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
@@ -82,6 +83,7 @@ fun Composer(vm: ChatViewModel) {
                 "The current model cannot read images. Choose another model.",
             ), Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         }
+        AutoRunBanner(vm)
         if (LocalLayout.current == Layout.PHONE) Estimate(vm, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp))
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp),
@@ -92,7 +94,7 @@ fun Composer(vm: ChatViewModel) {
                 vm.input,
                 { vm.input = it },
                 "enter",
-                readOnly = vm.compressing || vm.scanning, // 압축 중에 고친 글이 전송 후 사라지지 않게 한다.
+                readOnly = vm.compressing || vm.judging || vm.scanning, // 압축 중에 고친 글이 전송 후 사라지지 않게 한다.
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = tr("메시지", "Message") }.onPreviewKeyEvent {
                     // 태블릿 키보드: Ctrl+Enter로 보낸다.
                     val hit = it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.Enter
@@ -151,6 +153,7 @@ private fun ToolRow(vm: ChatViewModel) {
             val typed = vm.input.isNotBlank() && !vm.preparing
             TextAction(tr("에러 분석", "Analyze error"), typed, onClick = vm::analyzeInput)
             TextAction(tr("압축 전송", "Compress & send"), typed, onClick = vm::compressAndSend)
+            if (vm.settings.parallel) SmallIcon(Icons.AutoMirrored.Rounded.AltRoute, tr("병렬 작업", "Parallel"), enabled = typed, onClick = vm::splitAndSend)
         }
     }
 }
@@ -164,6 +167,7 @@ private fun Estimate(vm: ChatViewModel, modifier: Modifier) {
     Meta(
         when {
             vm.compressing -> tr("압축 중", "Compressing")
+            vm.judging -> tr("나눌 수 있는지 판단 중", "Checking if it can be split")
             vm.ncSessionId != null -> tr("TCP 연결 중", "Running /nc")
             vm.sshSessionId != null -> tr("SSH 명령 실행 중", "Running over SSH")
             vm.busy -> tr("답변 수신 중", "Receiving answer")

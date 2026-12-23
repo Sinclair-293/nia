@@ -57,6 +57,8 @@ data class ChatMessage(
     /** 같은 질문에 대한 다른 답변들. 지금 보이는 답변은 빠져 있고 [versionIndex]가 그 자리다. */
     val versions: List<ChatMessage> = emptyList(),
     val versionIndex: Int = 0,
+    /** 여러 조각으로 나눠 받은 답변이면 그 기록. [content]에는 합친 글이 들어간다. */
+    val parallel: Parallel? = null,
 ) {
     /** 보이는 답변을 포함한 모든 버전. 만든 순서다. */
     val pages: List<ChatMessage>
@@ -65,12 +67,13 @@ data class ChatMessage(
     /** [index]번째 버전을 보이게 한 메시지. 비용 조회가 늦게 끝나도 짝이 맞도록 버전마다 ID를 유지한다. */
     fun showing(index: Int): ChatMessage = of(pages, index)
 
-    fun has(id: String): Boolean = this.id == id || versions.any { it.id == id }
+    fun has(id: String): Boolean = this.id == id || parallel?.has(id) == true || versions.any { it.has(id) }
 
     /** 보이는 답변이든 가려진 버전이든 ID가 같은 것을 바꾼다. */
     fun update(id: String, change: (ChatMessage) -> ChatMessage): ChatMessage = when {
         this.id == id -> change(this)
-        versions.any { it.id == id } -> copy(versions = versions.map { if (it.id == id) change(it) else it })
+        parallel?.has(id) == true -> copy(parallel = parallel.update(id, change))
+        versions.any { it.has(id) } -> copy(versions = versions.map { it.update(id, change) })
         else -> this
     }
 
@@ -80,6 +83,99 @@ data class ChatMessage(
 
         fun of(pages: List<ChatMessage>, index: Int): ChatMessage =
             pages[index].copy(versions = pages.filterIndexed { i, _ -> i != index }, versionIndex = index)
+    }
+}
+
+/**
+ * 따로 처리하는 조각 하나
+ * @property messages 이 조각에만 함께 보낸 이전 메시지의 ID
+ * @property files 이 조각에만 함께 보낸 첨부 파일의 ID
+ * @property model 이 조각을 맡긴 모델
+ * @property answer 받은 결과. 실패했으면 error에 이유가 있다.
+ * @property started 차례가 되어 요청을 보냈는지
+ * @property done 성공이든 실패든 끝났는지
+ * @property seconds 요청을 보내고 끝날 때까지 걸린 시간. 차례를 기다린 시간은 넣지 않는다.
+ */
+data class Piece(
+    val title: String = "",
+    val task: String = "",
+    val messages: List<String> = emptyList(),
+    val files: List<String> = emptyList(),
+    val model: String = "",
+    val answer: ChatMessage = ChatMessage(role = Role.ASSISTANT),
+    val started: Boolean = false,
+    val done: Boolean = false,
+    val seconds: Double = 0.0,
+) {
+    val ok: Boolean get() = done && answer.error == null && answer.content.isNotBlank()
+}
+
+/**
+ * 합친 글을 조각의 원본과 대조한 결과
+ * @property lost 합친 글에 없어 원본에서 옮겨 붙인 값과 코드의 수
+ * @property added 어느 조각에도 없는 값
+ * @property misplaced 출처가 틀린 값
+ * @property uncited 출처 표시가 한 번도 없는 조각의 번호
+ */
+data class MergeReport(
+    val lost: Int = 0,
+    val added: List<String> = emptyList(),
+    val misplaced: List<String> = emptyList(),
+    val uncited: List<Int> = emptyList(),
+)
+
+/**
+ * 병렬 작업 한 번의 기록
+ * @property limit 동시에 실행한 최대 개수
+ * @property judge 나눌 수 있는지 판단한 호출. 비용과 모델만 남긴다.
+ * @property merger 결과를 합칠 모델
+ * @property merge 결과를 합친 호출. 합치지 않았으면 null이다.
+ * @property repair 합친 글을 고친 호출이 있었으면, 두 글 중 쓰지 않은 쪽의 기록. 비용과 모델만 남긴다.
+ * @property report 합친 글을 원본과 대조한 결과
+ * @property requests 서버에 보낸 요청 수. 옵션이 거부되어 다시 보낸 것도 센다.
+ * @property seconds 실제로 흐른 시간
+ * @property earlierCost 다시 실행해 바뀐 예전 결과에 든 비용
+ */
+data class Parallel(
+    val pieces: List<Piece> = emptyList(),
+    val limit: Int = 1,
+    val judge: ChatMessage = ChatMessage(role = Role.ASSISTANT),
+    val merger: String = "",
+    val merge: ChatMessage? = null,
+    val repair: ChatMessage? = null,
+    val report: MergeReport? = null,
+    val requests: Int = 0,
+    val seconds: Double = 0.0,
+    val earlierCost: Double = 0.0,
+) {
+    /** 합친 글을 끝까지 받았는지 */
+    val merged: Boolean get() = merge != null && merge.error == null && merge.content.isNotBlank()
+
+    val cost: Double get() = earlierCost + (pieces.map { it.answer } + judge + listOfNotNull(merge, repair)).sumOf { it.cost ?: 0.0 }
+
+    fun has(id: String): Boolean = judge.id == id || merge?.id == id || repair?.id == id || pieces.any { it.answer.id == id }
+
+    fun update(id: String, change: (ChatMessage) -> ChatMessage): Parallel = copy(
+        pieces = pieces.map { if (it.answer.id == id) it.copy(answer = change(it.answer)) else it },
+        judge = if (judge.id == id) change(judge) else judge,
+        merge = merge?.let { if (it.id == id) change(it) else it },
+        repair = repair?.let { if (it.id == id) change(it) else it },
+    )
+
+    /** 다시 합치기 전에 합친 글을 버린다. 든 비용은 남긴다. */
+    fun unmerged(): Parallel = copy(
+        merge = null,
+        repair = null,
+        report = null,
+        earlierCost = earlierCost + listOfNotNull(merge, repair).sumOf { it.cost ?: 0.0 },
+    )
+
+    companion object {
+        const val MIN = 2
+        const val MAX = 8
+
+        /** 조각 하나와 합치기에 주는 시간(초) */
+        const val TIME_LIMIT = 600
     }
 }
 
@@ -141,7 +237,21 @@ data class AppSettings(
     /** 위험과 개인정보 안내에 동의하고 켰는지 */
     val sshEnabled: Boolean = false,
     val ssh: SshServer? = null,
+    /** 병렬 작업 버튼을 쓸지 */
+    val parallel: Boolean = false,
+    /** 동시에 실행할 조각 수 */
+    val parallelLimit: Int = 3,
+    /** 조각을 맡길 모델. 비어 있으면 주력 모델이다. */
+    val parallelModel: String = "",
+    /** 나눌 수 있는지 판단할 모델. 비어 있으면 조각과 같다. */
+    val parallelJudge: String = "",
+    /** 결과를 합칠 모델. 비어 있으면 판단하는 모델과 같다. */
+    val parallelMerge: String = "",
 ) {
+    val pieceModel: String get() = parallelModel.trim().ifEmpty { primaryModel.trim() }
+    val judgeModel: String get() = parallelJudge.trim().ifEmpty { pieceModel }
+    val mergeModel: String get() = parallelMerge.trim().ifEmpty { judgeModel }
+
     /** 켜져 있고 등록한 서버도 있으면 그 서버 */
     val activeSsh: SshServer? get() = ssh?.takeIf { sshEnabled }
 }
@@ -170,18 +280,24 @@ data class LockRules(
     val wholeApp: Boolean = false,
     /** 키 입력 화면과 SSH 화면의 캡처를 막을지 */
     val blockCapture: Boolean = true,
+    /** AI가 낸 명령을 묻지 않고 실행할지. 위험에 동의하고 인증한 경우에만 켜진다. */
+    val autoRun: Boolean = false,
+    /** 위험해 보이는 명령까지 묻지 않고 실행할지 */
+    val autoDanger: Boolean = false,
 ) {
     /** 지금 설정대로면 잠글 것이 있는지 */
     val active: Boolean get() = wholeApp || !sshNever
 
     /** [new]로 바꾸면 잠금이 지금보다 느슨해지는지. 하나라도 그러면 인증을 받아야 한다. */
     fun loosenedBy(new: LockRules): Boolean =
-        new.leaveSeconds > leaveSeconds || new.idleSeconds > idleSeconds || new.sshNever && !sshNever || wholeApp && !new.wholeApp
+        new.leaveSeconds > leaveSeconds || new.idleSeconds > idleSeconds || new.sshNever && !sshNever || wholeApp && !new.wholeApp ||
+            new.autoRun && !autoRun || new.autoDanger && !autoDanger
 
     /** 고를 수 있는 값이 아니면 기본값으로 되돌린다. */
     fun valid() = copy(
         leaveSeconds = leaveSeconds.takeIf { it in LEAVE } ?: LockRules().leaveSeconds,
         idleSeconds = idleSeconds.takeIf { it in IDLE } ?: LockRules().idleSeconds,
+        autoDanger = autoDanger && autoRun,
     )
 
     companion object {

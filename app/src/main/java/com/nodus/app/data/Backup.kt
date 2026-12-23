@@ -73,6 +73,11 @@ object Backup {
                 append("\n### $who\n\n${message.content}\n")
                 message.attachments.forEach { append(tr("\n첨부: ${it.name}\n", "\nAttachment: ${it.name}\n")) }
                 message.error?.let { append("\n> $it\n") }
+                // 합치지 않은 글에는 조각의 결과가 그대로 들어 있다.
+                message.parallel?.takeIf { it.merged }?.pieces?.forEachIndexed { i, piece ->
+                    append(tr("\n#### 조각 ${i + 1}: ${piece.title}\n", "\n#### Part ${i + 1}: ${piece.title}\n"))
+                    append("\n${piece.answer.content}\n")
+                }
                 message.citations.forEach { append("\n- [${it.title}](${it.url})") }
                 if (message.citations.isNotEmpty()) append("\n")
             }
@@ -110,7 +115,43 @@ object Backup {
         return decodeVersion(o).copy(versions = versions, versionIndex = (o.int("versionIndex") ?: 0).coerceIn(0, versions.size))
     }
 
-    private fun decodeVersion(o: JsonObject) = ChatMessage(
+    private fun decodeVersion(o: JsonObject) = decodeAnswer(o).copy(parallel = o.obj("parallel")?.let(::decodeParallel))
+
+    private fun decodeParallel(o: JsonObject): Parallel? {
+        val pieces = o.items("pieces").filter { it.isJsonObject }.take(Parallel.MAX).map {
+            val p = it.asJsonObject
+            Piece(
+                title = p.str("title").orEmpty(),
+                task = p.str("task").orEmpty(),
+                messages = p.strings("messages"),
+                files = p.strings("files"),
+                model = p.str("model").orEmpty(),
+                answer = p.obj("answer")?.let(::decodeAnswer) ?: ChatMessage(role = Role.ASSISTANT),
+                started = p.str("started") == "true",
+                done = p.str("done") == "true",
+                seconds = p.money("seconds") ?: 0.0,
+            )
+        }
+        if (pieces.isEmpty()) return null
+        return Parallel(
+            pieces = pieces,
+            limit = (o.int("limit") ?: 1).coerceIn(1, Parallel.MAX),
+            judge = o.obj("judge")?.let(::decodeAnswer) ?: ChatMessage(role = Role.ASSISTANT),
+            merger = o.str("merger").orEmpty(),
+            merge = o.obj("merge")?.let(::decodeAnswer),
+            repair = o.obj("repair")?.let(::decodeAnswer),
+            report = o.obj("report")?.let {
+                MergeReport(it.count("lost") ?: 0, it.strings("added"), it.strings("misplaced"), it.strings("uncited").mapNotNull(String::toIntOrNull))
+            },
+            requests = o.count("requests") ?: 0,
+            seconds = o.money("seconds") ?: 0.0,
+            earlierCost = o.money("earlierCost") ?: 0.0,
+        )
+    }
+
+    private fun JsonObject.strings(key: String) = items(key).filter { it.isJsonPrimitive }.map { it.asString }
+
+    private fun decodeAnswer(o: JsonObject) = ChatMessage(
         id = o.str("id") ?: UUID.randomUUID().toString(),
         role = o.str("role")?.takeIf { it == Role.USER || it == Role.ASSISTANT } ?: Role.NOTICE,
         content = o.str("content").orEmpty(),
@@ -151,7 +192,7 @@ object Backup {
         memories = o.items("memories").filter { it.isJsonObject }
             .mapNotNull { it.asJsonObject.str("text") }.map { MemoryItem(text = it) },
         preferences = o.str("preferences").orEmpty(),
-        formatChips = o.items("formatChips").filter { it.isJsonPrimitive }.map { it.asString },
+        formatChips = o.strings("formatChips"),
         customFormat = o.str("customFormat").orEmpty(),
     )
 }

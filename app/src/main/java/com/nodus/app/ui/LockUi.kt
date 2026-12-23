@@ -70,8 +70,8 @@ fun LockSection(vm: ChatViewModel) {
         }
         if (vm.settings.sshEnabled) {
             Toggle(tr("SSH 잠그지 않음", "Never lock SSH"), tr(
-                "인증 없이 서버에 접속합니다. 명령마다 허락받는 것은 그대로입니다.",
-                "Connects to the server without verification. You still approve every command.",
+                "인증 없이 서버에 접속합니다. 명령을 허락받는 방식은 바뀌지 않습니다.",
+                "Connects to the server without verification. How commands are approved does not change.",
             ), rules.sshNever) { on -> if (on) warning = true else vm.changeLock { it.copy(sshNever = false) } }
             if (rules.sshNever) ErrorText(tr("잠금 꺼짐", "Lock is off"))
         }

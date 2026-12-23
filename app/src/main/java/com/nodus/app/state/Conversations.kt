@@ -9,6 +9,7 @@ import com.nodus.app.data.ChatSession
 import com.nodus.app.data.Role
 import com.nodus.app.data.SessionStore
 import com.nodus.app.logic.Netcat
+import com.nodus.app.logic.Pieces
 import com.nodus.app.logic.find
 import com.nodus.app.logic.makeTitle
 import com.nodus.app.tr
@@ -151,6 +152,7 @@ class Conversations(private val store: SessionStore, private val defaultModel: (
     /** 생성을 마친 답변에는 토큰 수나 오류가 있다. 내용 없이 거절된 답변만 비용밖에 없을 수 있다. */
     private fun markInterrupted(session: ChatSession) = session.copy(
         messages = session.messages.map {
+            if (it.parallel != null) return@map Pieces.settle(it, tr("앱이 종료되어 중단되었습니다.", "Interrupted because the app was closed."))
             if (it.role == Role.ASSISTANT && it.content.isBlank() && it.error == null && it.versions.isNotEmpty()) return@map it.withoutBlank()
             val cut = it.role == Role.ASSISTANT && it.error == null && it.outputTokens == null &&
                 (it.cost == null || it.content.isNotBlank())

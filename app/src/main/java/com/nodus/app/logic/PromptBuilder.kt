@@ -52,6 +52,9 @@ object PromptBuilder {
             "Exercises assume CTFs, wargames, or environments that the user owns or has explicit permission to test, " +
             "and explanations of attack principles also cover how to detect and defend against them."
 
+    /** 정해진 일만 하는 요청의 지시. 답변 언어만 덧붙인다. */
+    fun withLanguage(prompt: String): String = if (Language.english) prompt else "$prompt\n\nWrite the text in Korean."
+
     fun modePrompt(settings: AppSettings): String {
         val mode = PresetMode.of(settings.mode)
         return settings.promptOverrides[mode.name]?.takeIf { it.isNotBlank() } ?: mode.prompt

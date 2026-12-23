@@ -38,8 +38,8 @@ private val processing get() = listOf(
         "Server address, port, username, password, the server's host key, the SSH key made by the app, and the commands you run and their output",
     ),
     tr("쓰는 목적", "Why") to tr(
-        "본인 서버에 접속해 허락한 명령을 실행하고, 원하면 결과를 AI에게 묻는 데만 씁니다.",
-        "Only to connect to your own server, run the commands you approve, and ask the AI about the results if you want to.",
+        "본인 서버에 접속해 허락한 명령('명령 자동 실행'을 켰으면 AI가 낸 명령)을 실행하고, 원하면 결과를 AI에게 묻는 데만 씁니다.",
+        "Only to connect to your own server, run the commands you approve (or those the AI proposes, if you turn on 'Run commands automatically'), and ask the AI about the results if you want to.",
     ),
     tr("기기에 저장하는 것", "Stored on this device") to tr(
         "서버 주소, 포트, 아이디, 호스트 키는 암호화해 저장합니다. SSH 개인키는 Android Keystore 안에 만들어 앱도 꺼낼 수 없습니다. ",
@@ -60,8 +60,8 @@ private val processing get() = listOf(
         "One public key line in ~/.ssh/authorized_keys and a ~/${Ssh.FOLDER} folder. Connections are recorded in the server's logs.",
     ),
     tr("보내는 곳", "Where it is sent") to tr(
-        "명령은 본인 서버로 암호화해 보냅니다. 출력은 'AI에게 보내기'가 든 버튼을 눌렀을 때만 OpenRouter와 모델 제공사(직접 연결한 모델은 그 회사)에 보내며, 그 대화에서 이어 묻는 동안 다시 전송됩니다. ",
-        "Commands go to your own server over an encrypted connection. Output is sent to OpenRouter and the model provider (or directly to the company of a directly connected model) only when you tap a button that sends it to the AI, and is sent again while you continue that chat. ",
+        "명령은 본인 서버로 암호화해 보냅니다. 출력은 'AI에게 보내기'가 든 버튼을 눌렀을 때와 '명령 자동 실행'을 켰을 때만 OpenRouter와 모델 제공사(직접 연결한 모델은 그 회사)에 보내며, 그 대화에서 이어 묻는 동안 다시 전송됩니다. ",
+        "Commands go to your own server over an encrypted connection. Output is sent to OpenRouter and the model provider (or directly to the company of a directly connected model) only when you tap a button that sends it to the AI or when 'Run commands automatically' is on, and is sent again while you continue that chat. ",
     ) + tr(
         "서버 주소, 아이디, 비밀번호, SSH 키는 AI에게 보내지 않습니다. 다만 출력에 주소나 아이디가 들어 있으면 함께 전달됩니다. 개발자에게는 아무것도 보내지 않습니다.",
         "The server address, username, password, and SSH key are not sent to the AI, but if the output contains the address or username, it is included. Nothing is sent to the developer.",
@@ -73,7 +73,11 @@ private val processing get() = listOf(
 )
 
 /** 빨간 글씨로 보여 주는 위험 */
-private fun risks(never: Boolean) = listOf(
+private fun risks(never: Boolean, auto: Boolean) = listOfNotNull(
+    tr(
+        "지금은 '명령 자동 실행'이 켜져 있어, AI가 낸 명령이 허락 없이 실행됩니다.",
+        "'Run commands automatically' is on, so commands from the AI run without your approval.",
+    ).takeIf { auto },
     tr(
         "허락한 명령은 서버에서 실제로 실행되며 되돌릴 수 없습니다. 파일이 지워지거나 서버가 망가질 수 있습니다.",
         "Commands you approve really run on your server and cannot be undone. They can delete files or break the server.",
@@ -118,8 +122,8 @@ fun SshSection(vm: ChatViewModel) {
     DisposableEffect(vm) { onDispose(vm.ssh::clear) }
     Section(tr("SSH 원격 디버깅", "SSH remote debugging")) {
         Toggle(tr("SSH 사용", "Use SSH"), tr(
-            "본인 리눅스 서버에서 AI가 낸 명령을 허락할 때마다 하나씩 실행",
-            "Runs commands proposed by the AI on your own Linux server, one at a time, each with your approval",
+            "본인 리눅스 서버에서 AI가 낸 명령을 허락하면 하나씩 실행",
+            "Runs commands proposed by the AI on your own Linux server, one at a time, when you approve them",
         ), on) { if (it) reading = true else vm.setSshEnabled(false) }
         if (on) {
             ErrorText(tr(
@@ -163,7 +167,7 @@ private fun Agreement(vm: ChatViewModel, agreed: Boolean, onDismiss: () -> Unit,
     text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             ErrorText(tr("위험할 수 있는 점", "Risks"))
-            risks(vm.lock.rules.sshNever).forEach { ErrorText("· $it") }
+            risks(vm.lock.rules.sshNever, vm.lock.rules.autoRun).forEach { ErrorText("· $it") }
             Text(tr("개인정보 처리", "Privacy"), color = Palette.Highlight, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             processing.forEach { (title, text) ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

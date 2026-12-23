@@ -228,6 +228,7 @@ class SshState(
             close()
             keyStore { SshKeys.SLOTS.forEach(::delete) }
             config.update { it.copy(ssh = null) }
+            lock.change { it.copy(autoRun = false) } // 다음에 등록할 서버에서 묻지 않고 실행되지 않게 한다.
             if (failure != null) show(Alert(tr(
                 "기기에서는 삭제했지만 서버의 공개키는 지우지 못했습니다. 개인키가 없어져 더는 쓸 수 없는 키입니다. 지우려면 서버의 ~/.ssh/authorized_keys에서 nodus로 끝나는 줄을 삭제하세요.\n\n$failure",
                 "Deleted from this device, but the public key is still on the server. It can no longer be used because the private key is gone. To remove it, delete the line ending in nodus from ~/.ssh/authorized_keys on the server.\n\n$failure",
@@ -394,8 +395,9 @@ class SshState(
     /**
      * 명령을 실행하고 결과를 [messageId]에 적는다. 서버의 프로그램이 끝까지 돌았으면 true.
      * @param record 실행 기록에 남길지
+     * @param auto 묻지 않고 자동으로 실행하는 것인지
      */
-    suspend fun run(sessionId: String, messageId: String, server: SshServer, command: String, record: Boolean): Boolean = coroutineScope {
+    suspend fun run(sessionId: String, messageId: String, server: SshServer, command: String, record: Boolean, auto: Boolean): Boolean = coroutineScope {
         val output = Excerpt()
         val start = System.nanoTime()
         var status = Netcat.RUNNING
@@ -414,7 +416,7 @@ class SshState(
         try {
             val opened = connected(server)
             running = true
-            val entry = if (record) log.start(Ssh.target(server), Secrets.mask(command)) else null
+            val entry = if (record) log.start(Ssh.target(server), Secrets.mask(command), auto) else null
             val code = opened.run(command, output::add)
             if (entry != null) log.finish(entry, code)
             status = Ssh.exitStatus(code, String.format(Locale.US, "%.1f", (System.nanoTime() - start) / 1e9))

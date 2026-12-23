@@ -61,6 +61,10 @@ private val privacy get() = listOf(
         "웹 미리보기와 콘솔은 Android WebView의 세이프 브라우징으로 접속하는 주소가 위험한지 검사합니다. 이때 주소에서 계산한 해시값의 일부가 Google에 전송될 수 있습니다.",
         "The web preview and console use Android WebView's Safe Browsing to check whether an address is dangerous. Part of a hash of the address may be sent to Google.",
     ),
+    tr("병렬 작업", "Parallel work") to tr(
+        "켜고 병렬 버튼을 눌렀을 때만, 대화의 일부와 첨부 파일을 조각을 맡은 모델들에 나눠 보냅니다. 나눌 수 있는지 판단하는 모델에는 최근 대화의 앞부분도 보냅니다. 조각마다 다른 회사의 모델을 고르면 그 회사에도 전달됩니다.",
+        "Only when it is on and you tap the parallel button, parts of the chat and attachments are sent to the models that handle each part. The model that decides whether to split also gets excerpts of recent messages. If you choose models from different companies, each of them receives its part.",
+    ),
     tr("웹 검색", "Web search") to tr(
         "켰을 때만 검색합니다. 검색어가 OpenRouter를 거쳐 검색 회사(Exa 또는 모델 제공사의 검색)에 전달됩니다.",
         "Searches only when turned on. Search queries go through OpenRouter to a search company (Exa or the model provider's own search).",
@@ -70,8 +74,8 @@ private val privacy get() = listOf(
         "Connects to GitHub only if you set it up, to read the files you request and to commit.",
     ),
     "SSH" to tr(
-        "설정에서 켜고 서버를 등록했을 때만 접속합니다. 허락한 명령을 본인 서버에 암호화해 보내고, 결과는 'AI에게 보내기'를 눌렀을 때 OpenRouter와 모델 제공사에 보냅니다. ",
-        "Connects only if you turn it on in Settings and register a server. Commands you approve are sent to your own server over an encrypted connection, and their output goes to OpenRouter and the model provider when you tap a button that sends it to the AI. ",
+        "설정에서 켜고 서버를 등록했을 때만 접속합니다. 허락한 명령을 본인 서버에 암호화해 보내고, 결과는 'AI에게 보내기'를 눌렀을 때 OpenRouter와 모델 제공사에 보냅니다. '명령 자동 실행'을 켜면 AI가 낸 명령을 허락 없이 실행하고 결과도 바로 보냅니다. ",
+        "Connects only if you turn it on in Settings and register a server. Commands you approve are sent to your own server over an encrypted connection, and their output goes to OpenRouter and the model provider when you tap a button that sends it to the AI. If you turn on 'Run commands automatically', commands from the AI run without your approval and their output is sent right away. ",
     ) +
         tr(
             "접속할 때 지문이나 기기 잠금을 확인합니다('SSH 잠그지 않음'을 켜면 확인하지 않음). 서버 주소, 아이디, 호스트 키는 암호화해 저장하고 비밀번호는 저장하지 않습니다. ",

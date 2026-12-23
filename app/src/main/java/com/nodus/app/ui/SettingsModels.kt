@@ -193,7 +193,7 @@ fun AnswerQualitySection(vm: ChatViewModel) {
 }
 
 @Composable
-private fun ModelRow(vm: ChatViewModel, label: String, slug: String, onSelect: (String) -> Unit) {
+fun ModelRow(vm: ChatViewModel, label: String, slug: String, keyOnly: Boolean = false, onSelect: (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Hint(label)
@@ -223,7 +223,7 @@ private fun ModelRow(vm: ChatViewModel, label: String, slug: String, onSelect: (
         Box {
             var open by remember { mutableStateOf(false) }
             SoftButton({ open = true }) { Text(tr("변경", "Change")) }
-            ModelDropdown(vm, open, slug, { open = false }, onSelect)
+            ModelDropdown(vm, open, slug, { open = false }, keyOnly, onSelect)
         }
     }
 }
