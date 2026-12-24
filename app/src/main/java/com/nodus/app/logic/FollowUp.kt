@@ -45,18 +45,22 @@ fun sameModel(served: String, asked: String): Boolean {
     return extra.isEmpty() || modelDate.matches(extra.joinToString(""))
 }
 
+/** 찾아도 되는 메시지. [hideSsh]면 잠겨서 가려진 SSH 명령과 출력은 뺀다. */
+private fun ChatSession.searchable(hideSsh: Boolean) = if (hideSsh) messages.filterNot { it.showsSsh } else messages
+
 /** 대화 제목이나 내용에 모든 검색어가 들어 있는 대화 */
-fun searchSessions(sessions: List<ChatSession>, query: String): List<ChatSession> {
+fun searchSessions(sessions: List<ChatSession>, query: String, hideSsh: Boolean = false): List<ChatSession> {
     val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
     return sessions.filter { session ->
-        words.all { word -> session.title.contains(word, true) || session.messages.any { it.content.contains(word, true) } }
+        val messages = session.searchable(hideSsh)
+        words.all { word -> session.title.contains(word, true) || messages.any { it.content.contains(word, true) } }
     }
 }
 
 /** 검색어가 나온 부분의 앞뒤. 제목에만 있으면 null이다. */
-fun searchSnippet(session: ChatSession, query: String): String? {
+fun searchSnippet(session: ChatSession, query: String, hideSsh: Boolean = false): String? {
     val word = query.trim().split(Regex("\\s+")).firstOrNull { it.isNotEmpty() && !session.title.contains(it, true) } ?: return null
-    val text = session.messages.firstOrNull { it.content.contains(word, true) }?.content ?: return null
+    val text = session.searchable(hideSsh).firstOrNull { it.content.contains(word, true) }?.content ?: return null
     val at = text.indexOf(word, ignoreCase = true)
     return text.substring((at - 12).coerceAtLeast(0), (at + word.length + 40).coerceAtMost(text.length)).replace('\n', ' ').trim()
 }

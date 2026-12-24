@@ -28,7 +28,9 @@ import com.nodus.app.data.Drafts
 import com.nodus.app.data.LockRules
 import com.nodus.app.data.MemoryItem
 import com.nodus.app.data.ModelInfo
+import com.nodus.app.data.Parallel
 import com.nodus.app.data.Personalization
+import com.nodus.app.data.Piece
 import com.nodus.app.data.PrefsStore
 import com.nodus.app.data.Role
 import com.nodus.app.data.SessionStore
@@ -47,6 +49,7 @@ import com.nodus.app.logic.ReasoningEffort
 import com.nodus.app.logic.RepoFile
 import com.nodus.app.logic.Segment
 import com.nodus.app.logic.SpendPlanner
+import com.nodus.app.logic.Splitter
 import com.nodus.app.logic.Ssh
 import com.nodus.app.logic.artifactFileName
 import com.nodus.app.logic.fencedAs
@@ -68,8 +71,11 @@ import com.nodus.app.state.BackupTool
 import com.nodus.app.state.ComposerState
 import com.nodus.app.state.Conversations
 import com.nodus.app.state.GitHubState
+import com.nodus.app.state.ModelCall
 import com.nodus.app.state.ModelCatalog
 import com.nodus.app.state.NetcatRunner
+import com.nodus.app.state.ParallelDraft
+import com.nodus.app.state.ParallelWork
 import com.nodus.app.state.PromptCompressor
 import com.nodus.app.state.SandboxCleaner
 import com.nodus.app.state.SecretGuard
@@ -80,12 +86,17 @@ import com.nodus.app.state.SshState
 import com.nodus.app.state.StealthMode
 import com.nodus.app.state.TokenMeter
 import com.nodus.app.state.Turn
+import com.nodus.app.state.WorkerShell
 import com.nodus.app.tr
 import java.io.IOException
 import java.time.LocalDateTime
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private const val MAX_RECENT_MODELS = 5
@@ -95,8 +106,9 @@ private const val MAX_INLINE_CODE = 20_000
  * 허락을 기다리는 명령. 창에 보여 준 문자열이 그대로 실행되도록 만든 뒤에는 바꿀 수 없다.
  * @property dangers 위험해 보이는 이유. 비어 있어도 안전하다는 뜻은 아니다.
  * @property typed 사용자가 /ssh로 직접 입력했는지
+ * @property auto 설정에 따라 묻지 않고 실행하는 것인지
  */
-class SshApproval(val command: String, val dangers: List<String>, val server: SshServer, val ask: Boolean, val typed: Boolean)
+class SshApproval(val command: String, val dangers: List<String>, val server: SshServer, val ask: Boolean, val typed: Boolean, val auto: Boolean = false)
 
 /**
  * 화면이 쓰는 창구. 상태와 규칙은 state 패키지의 클래스가 나눠 맡고,
@@ -107,10 +119,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var screen by mutableStateOf(Screen.CHAT)
 
     /** 화면에 보이는지. 보이지 않을 때 답변이 끝나면 알린다. */
-    var visible = true
+    var visible by mutableStateOf(true)
 
     // 아래 init에서 바로 읽으므로 그보다 먼저 선언해야 한다.
     private var job: Job? = null
+
+    /** 잠겼거나 다른 대화로 옮겨서 미뤄 둔 자동 실행의 다음 단계 */
+    private class Held(val sessionId: String, val next: () -> Unit)
+
+    private var held by mutableStateOf<Held?>(null)
 
     /** 답변을 받고 있는 대화 */
     var streamingSessionId by mutableStateOf<String?>(null)
@@ -127,10 +144,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 보내기 전에 프롬프트를 압축하는 중인지 */
     var compressing by mutableStateOf(false)
         private set
+
+    /** 병렬로 나눌 수 있는지 판단하는 중인지 */
+    var judging by mutableStateOf(false)
+        private set
+
+    /** 사용자의 확인을 기다리는 병렬 작업 계획 */
+    var parallelDraft by mutableStateOf<ParallelDraft?>(null)
+        private set
+
     /** 사용자의 허락을 기다리는 명령 */
     var approval by mutableStateOf<SshApproval?>(null)
         private set
-    val busy: Boolean get() = streamingSessionId != null || compressing || ncSessionId != null || sshSessionId != null
+    val busy: Boolean get() = streamingSessionId != null || compressing || judging || ncSessionId != null || sshSessionId != null
 
     private val startedAt = System.currentTimeMillis()
     private val show: (Alert) -> Unit = { alert = it }
@@ -157,10 +183,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val netcat = NetcatRunner(chats)
     private val backup = BackupTool(viewModelScope, app.contentResolver, config, chats, composer, show)
     private val secrets = SecretGuard(viewModelScope, files, chats, composer, show)
+    private val parallel = ParallelWork(config, chats, files, composer, check, secrets, models, ModelCall(client, config, models, files, tokens, spending))
     val auth = SystemAuth(app)
     val lock = AppLock(viewModelScope, prefs, auth)
     val sshLog = SshLog(app, viewModelScope)
-    val ssh = SshState(viewModelScope, config, chats, lock, sshLog, show)
+    val ssh = SshState(viewModelScope, config, lock, sshLog, show)
     val github = GitHubState(viewModelScope, { settings }, ::toast)
 
     /** 화면이 꺼지면 항상 잠근다. 이 신호는 앱이 실행 중일 때 등록한 수신기에만 온다. */
@@ -185,7 +212,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         models.refresh()
         tokens.loadTokenizer(app)
         tokens.follow(::busy)
-        viewModelScope.launch { snapshotFlow { busy }.collect { GenerationService.setActive(app, it) } }
+        config.autoRun = { lock.rules.autoRun }
+        viewModelScope.launch { resumeHeld() }
+        viewModelScope.launch {
+            var active = false
+            snapshotFlow { busy }.collectLatest {
+                // 자동 실행은 답변과 명령 사이에 잠깐 쉰다. 그 틈에 서비스를 끄면, 앱이 화면에 없을 때는 다시 켤 수 없어 작업이 얼어붙는다.
+                if (!it && lock.rules.autoRun) delay(5000)
+                if (it != active) GenerationService.setActive(app, it)
+                active = it
+            }
+        }
         viewModelScope.launch {
             while (true) {
                 spending.rollover()
@@ -231,13 +268,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** SSH 명령과 결과를 가릴지. 서버를 등록하지 않았으면 지킬 것이 없다. 등록한 서버를 지우려면 인증이 필요하다. */
     val sshCovered: Boolean get() = lock.sshCovered && settings.ssh != null
 
-    fun unlock() {
+    fun unlock() = unlockThen {}
+
+    /** SSH 명령이나 출력을 화면 밖으로 내보낼 때, 가려져 있으면 먼저 잠금을 푼다. [hasSsh]가 아니면 바로 한다. */
+    fun revealSsh(hasSsh: Boolean, action: () -> Unit) = if (hasSsh && sshCovered) unlockThen(action) else action()
+
+    private fun unlockThen(action: () -> Unit) {
         viewModelScope.launch {
             try {
                 ssh.unlock()
             } catch (e: IOException) {
-                report(e)
+                return@launch report(e)
             }
+            action()
         }
     }
 
@@ -334,6 +377,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         return (reasoningFor(models.find(model), wanted) as? ReasoningChoice.Effort)?.effort?.label
     }
 
+    /** 이 모델에 보낼 키가 있는지 */
+    fun hasKey(model: String): Boolean = directProvider(model) != null || settings.apiKey.isNotBlank()
+
+    /** 병렬 작업에 이 모델을 쓸 수 없는 이유 */
+    fun parallelProblem(model: String): String? = when {
+        model.isBlank() -> tr("모델을 선택하세요.", "Choose a model.")
+        !hasKey(model) -> tr("이 모델을 쓸 키가 없습니다 · 설정에서 등록", "No key for this model · register one in Settings")
+        else -> escalationProblem(model)
+    }
+
     /** 이 모델에 검토를 맡길 수 없는 이유. 목록을 아직 받지 못했으면 막지 않는다. */
     fun escalationProblem(model: String): String? {
         if (catalog.isEmpty() || directProvider(model) != null) return null
@@ -354,7 +407,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val preparing: Boolean get() = composer.preparing || secrets.checking
 
     fun attach(uris: List<Uri>) = composer.attach(uris)
-    fun detach(attachment: Attachment) = composer.detach(attachment)
+
+    /** 입력한 내용을 보내려고 검사하거나 압축하는 중인지. 그동안 첨부를 지우면 내용 없는 첨부가 전송된다. */
+    val sending: Boolean get() = compressing || judging || secrets.checking
+
+    fun detach(attachment: Attachment) {
+        if (!sending) composer.detach(attachment)
+    }
+
     suspend fun thumbnail(attachment: Attachment): Bitmap? = files.thumbnail(attachment)
     fun cameraTarget(): Uri = composer.cameraTarget()
     fun cancelPhoto() = composer.cancelPhoto()
@@ -449,6 +509,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     // ---- 보내기 ----
 
     fun stop() {
+        held = null
         job?.cancel()
     }
 
@@ -593,15 +654,202 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         streamingSessionId = sessionId
         chats.update(sessionId) { it.copy(model = route.first()) }
         job = viewModelScope.launch {
-            try {
-                val received = generator.answer(sessionId, route, plan, turn)
-                if (notify && !visible && !stealth) AnswerNotice.show(getApplication(), failed = !received)
+            val received = try {
+                generator.answer(sessionId, route, plan, turn)
             } finally {
                 streamingSessionId = null
                 chats.persist(sessionId)
                 spending.refreshBalance()
             }
+            if (received) autoRun(sessionId)
+            // 이어서 명령을 실행하면 아직 끝난 것이 아니다.
+            if (notify && !visible && !stealth && sshSessionId == null) AnswerNotice.show(getApplication(), failed = !received)
         }
+    }
+
+    // ---- 병렬 작업 ----
+
+    /** 입력한 요청을 동시에 처리할 조각으로 나눌 수 있는지 판단받는다. 나눌 수 없으면 평소처럼 보낸다. */
+    fun splitAndSend() {
+        val text = input.trim()
+        if (!settings.parallel || text.isEmpty() || busy || preparing) return
+        if (isCommand(text)) return send()
+        val typed = input to pending
+        secrets.check(ChatMessage(role = Role.USER, content = text, attachments = pending)) { message ->
+            if (message != null && !busy) judge(message, typed)
+        }
+    }
+
+    private fun judge(message: ChatMessage, typed: Pair<String, List<Attachment>>) {
+        val sessionId = current.id
+        val messages = current.messages + message
+        fun oneByOne(reason: String) {
+            val notice = tr("병렬로 나누지 않고 순서대로 처리합니다 · $reason", "Handled as one request, not in parallel · $reason")
+            if (submit(message, notice)) sent(typed.first, typed.second)
+        }
+        val planned = settings.parallelPlan
+        // 순서를 말로 밝힌 요청은 모델에 물을 것도 없이 나누지 않는다. Planner는 순서가 있는 일도 맡긴다.
+        if (!planned) Splitter.sequential(message.content)?.let {
+            return oneByOne(tr("앞의 결과를 쓰는 작업으로 보입니다 (\"$it\")", "it seems to use an earlier result (\"$it\")"))
+        }
+        parallelProblem(settings.judgeModel)?.let {
+            alert = Alert(tr("판단할 모델을 쓸 수 없어 실행하지 않았습니다.\n${settings.judgeModel}: $it", "Nothing was run because the deciding model cannot be used.\n${settings.judgeModel}: $it"), AlertAction.SETTINGS)
+            return
+        }
+        // 나누지 못하면 그대로 보내야 하므로, 보낼 수 없는 요청이면 판단에 돈을 쓰지 않는다.
+        check.plan(messages, routeFor(messages)) ?: return
+        val server = workerServer
+        judging = true
+        job = viewModelScope.launch {
+            val (verdict, record) = try {
+                parallel.judge(messages, parallel.judgeRequest(messages, shell = server != null, planned) ?: return@launch discardCopies(message), planned)
+            } catch (e: CancellationException) {
+                discardCopies(message)
+                throw e
+            } finally {
+                judging = false
+                spending.refreshBalance()
+            }
+            ensureActive() // 중단했다면 여기서 끝나고 보내지 않는다.
+            if (current.id != sessionId) {
+                alert = Alert(tr("판단하는 중 다른 대화로 이동해 전송을 취소했습니다.", "Sending was canceled because you switched chats while the request was being checked."))
+                discardCopies(message)
+                return@launch
+            }
+            when (verdict) {
+                is Splitter.Verdict.Single -> oneByOne(verdict.reason)
+                is Splitter.Verdict.Split -> parallelDraft = ParallelDraft(
+                    sessionId, verdict.reason, verdict.pieces.mapIndexed { i, piece -> piece.copy(model = settings.pieceModel(i)) }, question = message, typed = typed, judged = record,
+                    server = server?.takeIf { it.sameAs(workerServer) }, goals = record.goals, merger = settings.mergeModel,
+                )
+            }
+        }
+    }
+
+    fun cancelParallel() {
+        parallelDraft?.question?.let { discardCopies(it) }
+        parallelDraft = null
+    }
+
+    /** 보내지 않게 된 메시지에 가린 사본이 있으면 지운다. 원본은 입력창에 남아 있다. */
+    private fun discardCopies(message: ChatMessage) = composer.deleteUnused(message.attachments)
+
+    /** 나누지 않고 요청 하나로 보낸다. */
+    fun runAsOne(draft: ParallelDraft) {
+        val question = draft.question ?: return
+        if (parallelDraft !== draft || busy || preparing) return
+        parallelDraft = null
+        if (current.id == draft.sessionId && submit(question)) sent(draft.typed.first, draft.typed.second)
+    }
+
+    /** 확인한 계획대로 조각들을 동시에 실행한다. 보낼 수 없는 조각이 있으면 하나도 보내지 않고 계획을 그대로 둔다. */
+    fun runParallel(draft: ParallelDraft) {
+        if (parallelDraft !== draft || busy || preparing || secretQuestion != null) return
+        if ((draft.pieces.map { it.model } + draft.merger).any { parallelProblem(it) != null }) return
+        val sessionId = draft.sessionId
+        viewModelScope.launch {
+            val messages = current.messages + listOfNotNull(draft.question)
+            // Planner가 이끄는 작업은 앞의 결과에 따라 보낼 글이 달라지므로 조각을 시작할 때 만들고 검사한다.
+            var limit = settings.parallelLimit.coerceIn(1, Parallel.MAX)
+            val ready = if (draft.planned) {
+                limit = parallel.workers(draft, messages.filter { it.role == Role.USER }) ?: return@launch
+                ParallelWork.Ready(emptyList(), draft.pieces.toList(), emptyList())
+            } else parallel.prepare(draft, messages) {
+                alert = Alert(tr("조각에 필요한 메시지나 파일이 대화에 없습니다.", "A message or file that a part needs is no longer in this chat."))
+            } ?: return@launch
+            val open = parallelDraft === draft && !busy && current.id == sessionId
+            val messageId = if (open) place(draft, ready.pieces, limit) else null
+            if (messageId == null) return@launch composer.deleteUnused(ready.copies)
+            parallelDraft = null
+            shell = draft.server?.let { server ->
+                WorkerShell(server, ssh, record = !current.temporary) {
+                    if (!server.sameAs(workerServer)) false else true.takeIf { shellOpen }
+                }
+            }
+            receiveParallel(sessionId) {
+                if (draft.planned) parallel.runPlanned(sessionId, messageId, shell) else parallel.run(sessionId, messageId, draft.indexes, ready, shell)
+            }
+        }
+    }
+
+    /** 질문과 조각들을 대화에 적는다. 다시 실행하는 것이면 그 조각만 새로 시작하게 한다. */
+    private fun place(draft: ParallelDraft, pieces: List<Piece>, limit: Int): String? {
+        val question = draft.question
+        if (question != null) {
+            chats.append(draft.sessionId, question)
+            sent(draft.typed.first, draft.typed.second)
+            val answer = ChatMessage(role = Role.ASSISTANT, parallel = draft.judged.copy(
+                pieces = pieces,
+                limit = limit,
+                merger = draft.merger,
+            ))
+            chats.append(draft.sessionId, answer)
+            return answer.id
+        }
+        val id = draft.messageId ?: return null
+        val old = current.messages.lastOrNull()?.takeIf { it.id == id }?.parallel ?: return null
+        chats.replaceMessage(draft.sessionId, id) { message ->
+            val kept = old.unmerged()
+            message.copy(parallel = kept.copy(
+                pieces = old.pieces.mapIndexed { i, piece -> pieces.getOrNull(draft.indexes.indexOf(i)) ?: piece },
+                limit = limit,
+                merger = draft.merger,
+                earlierCost = kept.earlierCost + draft.indexes.sumOf { old.pieces[it].cost } - pieces.sumOf { it.cost },
+            ))
+        }
+        return id
+    }
+
+    private fun receiveParallel(sessionId: String, work: suspend () -> Unit) {
+        val notify = settings.notifyDone
+        streamingSessionId = sessionId
+        job = viewModelScope.launch {
+            try {
+                work()
+                if (notify && !visible && !stealth) {
+                    val done = chats.messages(sessionId).lastOrNull()?.parallel?.merged == true
+                    AnswerNotice.show(getApplication(), failed = !done)
+                }
+            } finally {
+                shell = null
+                streamingSessionId = null
+                chats.persist(sessionId)
+                spending.refreshBalance()
+            }
+        }
+    }
+
+    /** 병렬 작업의 조각들이 명령을 스스로 실행할 서버. 자동 실행을 켰을 때만 있다. */
+    private val workerServer: SshServer? get() = settings.activeSsh?.takeIf { lock.rules.autoRun }
+
+    /** 지금 병렬 작업의 조각들이 명령을 실행하는 길 */
+    private var shell: WorkerShell? = null
+
+    /** 실패한 조각만 다시 실행하는 계획을 보여 준다. Planner가 이끌던 작업은 실패한 것이 없어도 다음 계획부터 이어 간다. 명령을 스스로 실행하던 조각은 실패하기 전까지의 과정에 이어서 한다. */
+    fun retryParallel(message: ChatMessage) {
+        val work = message.parallel ?: return
+        if (busy || preparing || current.messages.lastOrNull()?.id != message.id) return
+        val failed = work.pieces.indices.filter { work.pieces[it].failed }
+        if (failed.isEmpty() && !work.planned) return
+        val server = workerServer
+        val pieces = failed.map { i ->
+            work.pieces[i].let { Piece(it.title, it.task, it.messages, it.files, it.model, if (server != null) it.turns else emptyList(), after = it.after) }
+        }
+        parallelDraft = ParallelDraft(current.id, "", pieces, failed, messageId = message.id, server = server, goals = work.goals, merger = work.merger)
+    }
+
+    /** 성공한 결과만으로 [model]이 합친다. */
+    fun mergeParallel(message: ChatMessage, model: String) {
+        val sessionId = current.id
+        if (busy || preparing || current.messages.lastOrNull()?.id != message.id) return
+        parallelProblem(model)?.let {
+            alert = Alert("$model: $it", AlertAction.SETTINGS)
+            return
+        }
+        chats.replaceMessage(sessionId, message.id) { m ->
+            m.copy(parallel = m.parallel?.unmerged()?.copy(merger = model))
+        }
+        receiveParallel(sessionId) { parallel.merge(sessionId, message.id) }
     }
 
     // ---- 다시 답하기 ----
@@ -653,7 +901,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 길이 제한이나 중단, 연결 끊김으로 잘린 답변을 이어서 받는다. */
     fun continueAnswer() = afterCheck {
         val session = current
-        val cut = session.messages.lastOrNull()?.takeIf { it.role == Role.ASSISTANT && it.error != null && it.content.isNotBlank() } ?: return@afterCheck
+        val cut = session.messages.lastOrNull()?.takeIf { it.role == Role.ASSISTANT && it.error != null && it.content.isNotBlank() && it.parallel == null } ?: return@afterCheck
         val route = listOf(models.slugOf(cut.model))
         val extra = listOf(ChatMessage(role = Role.USER, content = FollowUp.CONTINUE))
         val plan = check.plan(session.messages + extra, route) ?: return@afterCheck
@@ -699,10 +947,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 끄면 실행 중인 명령도 멈춘다. 등록한 서버는 남는다. */
     fun setSshEnabled(on: Boolean) {
         if (!on) {
-            if (sshSessionId != null) stop()
+            if (sshSessionId != null || shell != null) stop()
             ssh.stop()
         }
         updateSettings { it.copy(sshEnabled = on) }
+        if (!on && lock.rules.autoRun) changeLock { it.copy(autoRun = false) }
     }
 
     /**
@@ -721,11 +970,43 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (typed || wanted.dangers.isNotEmpty()) approval = wanted else runSsh(wanted)
     }
 
+    /** 묻지 않고 명령을 실행해도 되는지. 앱을 보고 있지 않으면 SSH가 잠기지 않은 동안만 된다. */
+    private val shellOpen: Boolean get() = visible && !covered || ssh.open
+
+    private val mayAutoRun: Boolean get() = lock.rules.autoRun && shellOpen
+
+    /** 미뤄 둔 것을 할 수 있게 되면 이어서 한다. 그사이 자동 실행을 껐으면 버린다. 다시 켰을 때 예전 명령이 실행되면 안 된다. */
+    private suspend fun resumeHeld() = snapshotFlow {
+        val waiting = held
+        if (waiting != null && (!lock.rules.autoRun || mayAutoRun && !busy && alert == null && approval == null && current.id == waiting.sessionId)) waiting else null
+    }.filterNotNull().collect {
+        held = null
+        if (lock.rules.autoRun) it.next()
+    }
+
+    /**
+     * 방금 받은 답변이 명령을 요청했고 '매우 위험' 설정이 켜져 있으면, 위험해 보이는 명령이라도 묻지 않고 실행한 뒤 결과를 AI에게 보낸다.
+     * AI가 명령을 그만 내거나 사용자가 중단하거나 끌 때까지 횟수 제한 없이 되풀이한다.
+     * 잠겼거나 다른 대화로 옮겼으면 돌아왔을 때 이어서 한다. 그 밖에 어긋난 것이 있으면 실행하지 않고 답변의 버튼을 그대로 둔다.
+     */
+    private fun autoRun(sessionId: String) {
+        val server = settings.activeSsh
+        val answer = chats.messages(sessionId).lastOrNull()
+        if (!lock.rules.autoRun || server == null || answer?.role != Role.ASSISTANT || answer.error != null || answer.parallel != null) return
+        val command = Ssh.requested(answer.content, auto = true) ?: return
+        if (!mayAutoRun || current.id != sessionId) {
+            held = Held(sessionId) { if (current.messages.lastOrNull()?.id == answer.id) autoRun(sessionId) }
+            return
+        }
+        if (busy || approval != null || alert != null) return
+        runSsh(SshApproval(command, Danger.reasons(command), server, ask = true, typed = false, auto = true))
+    }
+
     /** 창에 보여 준 바로 그 명령을 한 번 실행한다. 그사이 닫혔거나 바뀐 창이면 아무것도 하지 않는다. */
     fun approve(shown: SshApproval) {
         if (approval !== shown) return
         approval = null
-        if (!busy && settings.activeSsh == shown.server) runSsh(shown)
+        if (!busy && shown.server.sameAs(settings.activeSsh)) runSsh(shown)
     }
 
     fun decline() {
@@ -738,23 +1019,44 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val temporary = current.temporary
         sshSessionId = sessionId
         job = viewModelScope.launch {
+            var started = false
             val finished = try {
                 ssh.prepare(approved.server)
-                if (current.id != sessionId) return@launch
-                if (approved.typed) input = ""
-                val message = ssh.placeholder(approved.command)
+                // 인증하고 접속하는 사이 설정을 껐거나 다시 잠겼으면 실행하지 않는다.
+                if (current.id != sessionId || approved.auto && !mayAutoRun) return@launch
+                started = true
+                // 그사이 새로 쓴 글은 지우지 않는다.
+                if (approved.typed && Ssh.parse(input) == approved.command) input = ""
+                if (approved.auto) addNotice(tr("묻지 않고 자동 실행", "Ran automatically without asking"))
+                val message = ChatMessage(role = Role.NOTICE, content = Ssh.started(approved.command))
                 chats.append(sessionId, message)
                 // 임시 대화에서 실행한 명령은 흔적을 남기지 않는다.
-                message.id.takeIf { ssh.run(sessionId, message.id, approved.server, approved.command, record = !temporary) }
+                val done = ssh.run(approved.server, approved.command, record = !temporary, auto = approved.auto) { shown ->
+                    chats.replaceMessage(sessionId, message.id) { it.copy(content = shown) }
+                }
+                message.id.takeIf { done }
+            } catch (e: AuthException) {
+                // 인증 창이 떠 있는 사이 앱을 벗어난 것은 거절한 것이 아니다. 돌아오면 다시 묻는다.
+                if (started || !approved.auto || shellOpen) {
+                    started = true
+                    report(e)
+                }
+                null
             } catch (e: IOException) {
+                started = true
                 report(e)
                 null
             } finally {
                 sshSessionId = null
                 chats.persist(sessionId)
+                if (approved.auto && !started && isActive) autoRun(sessionId)
             }
-            // 그사이 다른 대화로 옮겼으면 보내지 않는다. 결과는 대화에 남아 있어 나중에 보낼 수 있다.
-            if (finished != null && approved.ask && current.id == sessionId) sendSshResult(finished)
+            if (finished == null && approved.auto && settings.notifyDone && started && !visible && !stealth) AnswerNotice.show(getApplication(), failed = true)
+            // 그사이 다른 대화로 옮겼으면 보내지 않는다. 결과는 대화에 남아 있어 나중에 보낼 수 있고, 자동 실행이면 돌아왔을 때 이어서 보낸다.
+            // 자동 실행을 껐을 때도 묻지 않고 보내지 않는다.
+            if (finished == null || !approved.ask || approved.auto && !lock.rules.autoRun) return@launch
+            if (current.id == sessionId) sendSshResult(finished)
+            else if (approved.auto) held = Held(sessionId) { sendSshResult(finished) }
         }
     }
 

@@ -126,5 +126,5 @@ private fun FormatSettings(vm: ChatViewModel) {
         "최종 프롬프트 숨기기",
         "Hide final prompt",
     ) else tr("최종 프롬프트 보기", "Show final prompt")) }
-    if (showPrompt) Hint(PromptBuilder.build(vm.settings, p))
+    if (showPrompt) Hint(PromptBuilder.build(vm.settings, p, vm.lock.rules.autoRun))
 }

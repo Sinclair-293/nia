@@ -61,6 +61,7 @@ import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.hiddenCount
 import com.nodus.app.logic.parseSegments
 import com.nodus.app.logic.revealHidden
+import com.nodus.app.logic.showsSsh
 import com.nodus.app.logic.telemetry
 import com.nodus.app.tr
 
@@ -131,18 +132,18 @@ fun AssistantMessage(vm: ChatViewModel, message: ChatMessage, streaming: Boolean
     Surface(Modifier.fillMaxWidth(), color = Palette.Background, contentColor = Palette.Text) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val inset = Modifier.padding(horizontal = 16.dp)
-            ModelName(message.model, inset, 12.sp)
+            val work = message.parallel
+            if (work == null) ModelName(message.model, inset, 12.sp) else ParallelTitle(work, inset)
             if (message.reasoning.isNotEmpty()) Reasoning(message.reasoning)
-            segments.forEach { segment ->
-                when (segment) {
-                    is Segment.Text -> SelectionContainer(inset) { MarkdownText(segment.text) }
-                    is Segment.Code -> if (segment.language == SSH_BLOCK && vm.settings.sshEnabled) {
-                        SshRequest(vm, segment, ready = segment.closed && !streaming)
-                    } else {
-                        CodeCard(segment, vm::openArtifact)
-                    }
-                }
+            // 조각을 다시 실행하는 동안에는 지난번에 이어 붙인 글을 보이지 않는다.
+            if (work == null || !streaming || work.merge != null) {
+                // 합친 글에서는 명령을 실행할 수 없다. 여러 조각의 명령이 허락 없이 섞이지 않게 한다.
+                val request: (@Composable (Segment.Code) -> Unit)? = if (work != null) null else ({ SshRequest(vm, it, ready = it.closed && !streaming) })
+                // 실패한 조각의 글에는 실행하지 못한 명령이 그대로 들어 있을 수 있다.
+                if (work != null && vm.sshCovered && SSH_BLOCK in message.content) Box(inset) { LockedBlock(vm) }
+                else AnswerText(vm, segments, inset, request)
             }
+            if (work != null) ParallelCard(vm, message, work, streaming, isLast)
             if (message.citations.isNotEmpty()) {
                 Box(inset) {
                     MarkdownText(
@@ -159,10 +160,22 @@ fun AssistantMessage(vm: ChatViewModel, message: ChatMessage, streaming: Boolean
             if (streaming) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().height(1.dp), trackColor = Palette.Border)
             } else {
-                telemetry(message)?.let { Meta(it, inset) }
+                if (work == null) telemetry(message)?.let { Meta(it, inset) }
                 AnswerActions(vm, message, isLast && !vm.busy)
             }
         }
+    }
+}
+
+/**
+ * 글과 코드
+ * @param request SSH 실행 요청을 그리는 방법. null이면 실행 버튼 없이 다른 코드처럼 보여 준다.
+ */
+@Composable
+fun AnswerText(vm: ChatViewModel, segments: List<Segment>, inset: Modifier, request: (@Composable (Segment.Code) -> Unit)?) = segments.forEach { segment ->
+    when (segment) {
+        is Segment.Text -> SelectionContainer(inset) { MarkdownText(segment.text) }
+        is Segment.Code -> if (request != null && segment.language == SSH_BLOCK && (vm.settings.sshEnabled || vm.sshCovered)) request(segment) else CodeCard(segment, vm::openArtifact)
     }
 }
 
@@ -174,8 +187,8 @@ private fun AnswerActions(vm: ChatViewModel, message: ChatMessage, editable: Boo
     val written = message.content.isNotBlank()
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (written) {
-            SmallIcon(Icons.Rounded.ContentCopy, tr("답변 복사", "Copy answer")) { copy(message.content) }
-            SmallIcon(Icons.Rounded.Share, tr("답변 공유", "Share answer")) { share(message.content) }
+            SmallIcon(Icons.Rounded.ContentCopy, tr("답변 복사", "Copy answer")) { vm.revealSsh(message.showsSsh) { copy(message.content) } }
+            SmallIcon(Icons.Rounded.Share, tr("답변 공유", "Share answer")) { vm.revealSsh(message.showsSsh) { share(message.content) } }
         }
         if (editable) {
             SmallIcon(Icons.Rounded.Refresh, tr("다시 생성", "Regenerate"), onClick = vm::regenerate)
@@ -195,7 +208,7 @@ private fun AnswerActions(vm: ChatViewModel, message: ChatMessage, editable: Boo
             }
         }
     }
-    if (editable && written && message.error != null) {
+    if (editable && written && message.error != null && message.parallel == null) {
         Box(Modifier.padding(horizontal = 6.dp)) { TextAction(tr("이어서 생성", "Continue"), onClick = vm::continueAnswer) }
     }
 }
@@ -242,7 +255,7 @@ private fun EscalateButton(vm: ChatViewModel) {
                 Modifier.height(48.dp),
             )
         }
-        ModelDropdown(vm, choosing, "", { choosing = false }, vm::escalate)
+        ModelDropdown(vm, choosing, "", { choosing = false }, onSelect = vm::escalate)
     }
 }
 

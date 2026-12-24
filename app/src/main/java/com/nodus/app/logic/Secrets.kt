@@ -7,6 +7,7 @@ enum class SecretKind(private val ko: String, private val en: String, internal v
     PRIVATE_KEY("개인키", "Private key", "[REDACTED PRIVATE KEY]"),
     OPENROUTER("OpenRouter 키 (sk-or-)", "OpenRouter key (sk-or-)", "[REDACTED OPENROUTER KEY]"),
     ANTHROPIC("Anthropic 키 (sk-ant-)", "Anthropic key (sk-ant-)", "[REDACTED ANTHROPIC KEY]"),
+    OPENAI("OpenAI 형식의 키 (sk-, sk-proj-)", "OpenAI-style key (sk-, sk-proj-)", "[REDACTED OPENAI KEY]"),
     GITHUB("GitHub 토큰 (ghp_, github_pat_)", "GitHub token (ghp_, github_pat_)", "[REDACTED GITHUB TOKEN]"),
     AWS("AWS 액세스 키 (AKIA)", "AWS access key (AKIA)", "[REDACTED AWS KEY]"),
     ASSIGNMENT("password= 같은 대입문", "Assignment such as password=", "[REDACTED]");
@@ -20,11 +21,14 @@ object Secrets {
     private val keyBlock = Regex("""-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]*?-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|[\s\S]*)""")
     private val keyEnd = Regex("""-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----""")
 
+    /** 기기의 정규식 엔진(ICU)은 {8,}처럼 세면서 되풀이하다가 35만 자쯤에서 스택이 넘쳐 예외를 던진다. 그래서 {8}과 *로 나눈다. */
     private val tokens = listOf(
-        SecretKind.OPENROUTER to Regex("""(?<![A-Za-z0-9])sk-or-[A-Za-z0-9_-]{8,}"""),
-        SecretKind.ANTHROPIC to Regex("""(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{8,}"""),
-        SecretKind.GITHUB to Regex("""(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,})"""),
-        SecretKind.AWS to Regex("""(?<![A-Za-z0-9])AKIA[A-Z0-9]{12,}"""),
+        SecretKind.OPENROUTER to Regex("""(?<![A-Za-z0-9])sk-or-[A-Za-z0-9_-]{8}[A-Za-z0-9_-]*"""),
+        SecretKind.ANTHROPIC to Regex("""(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{8}[A-Za-z0-9_-]*"""),
+        // DeepSeek처럼 같은 형식을 쓰는 곳의 키도 찾는다. sk-로 시작하는 CSS 이름을 빼려고 20자 이상이고 숫자가 있는 것만 본다.
+        SecretKind.OPENAI to Regex("""(?<![A-Za-z0-9])sk-(?:(?:proj|svcacct|admin|None)-(?=[A-Za-z_-]{0,100}[0-9])[A-Za-z0-9_-]{20}[A-Za-z0-9_-]*|(?=[A-Za-z]{0,100}[0-9])[A-Za-z0-9]{20}[A-Za-z0-9]*)"""),
+        SecretKind.GITHUB to Regex("""(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{10}[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]{10}[A-Za-z0-9_]*)"""),
+        SecretKind.AWS to Regex("""(?<![A-Za-z0-9])AKIA[A-Z0-9]{12}[A-Z0-9]*"""),
     )
 
     /**
@@ -68,6 +72,18 @@ object Secrets {
         return if (hits(result).isEmpty()) result else SecretKind.ASSIGNMENT.mark
     }
 
+    /**
+     * 앞을 잘라 낸 글. 자른 자리에 걸린 비밀은 앞부분이 없어 알아볼 수 없으므로, 잘린 줄은 버린다.
+     * 줄이 너무 길면 띄어쓴 곳까지, 그것도 없으면 키에 쓰지 않는 문자까지만 버린다.
+     */
+    fun afterCut(text: String): String {
+        val start = text.take(MAX_CUT)
+        val end = start.indexOf('\n').takeIf { it >= 0 }
+            ?: start.indexOfFirst(Char::isWhitespace).takeIf { it >= 0 }
+            ?: start.indexOfFirst { !it.isLetterOrDigit() && it !in "_-+/=." }
+        return text.substring(end + 1)
+    }
+
     private fun hits(text: String): List<Hit> = buildList {
         keyBlock.findAll(text).forEach { add(Hit(it.range, SecretKind.PRIVATE_KEY)) }
         // 긴 출력은 가운데를 잘라 내므로 시작하는 줄 없이 키의 뒷부분만 남을 수 있다.
@@ -106,4 +122,5 @@ object Secrets {
     }
 
     private const val MAX_PASSES = 5
+    private const val MAX_CUT = 1024
 }

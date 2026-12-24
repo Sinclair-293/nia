@@ -114,10 +114,14 @@ class AppLock(
 
     /** 설정을 바꾼다. 느슨하게 바꾸는 것이면 먼저 인증을 받는다. */
     suspend fun change(edit: (LockRules) -> LockRules) {
-        val new = edit(rules).valid()
+        var new = edit(rules).valid()
         secure = auth.available
-        if (new.wholeApp && !rules.wholeApp && !secure) throw AuthException(noScreenLock())
-        if (secure && rules.loosenedBy(new)) ask(tr("잠금 설정 변경", "Change lock settings"))
+        val needsLock = new.wholeApp && !rules.wholeApp || new.autoRun && !rules.autoRun
+        if (needsLock && !secure) throw AuthException(noScreenLock())
+        if (secure && rules.loosenedBy(new)) {
+            ask(tr("잠금 설정 변경", "Change lock settings"))
+            new = edit(rules).valid() // 인증하는 사이 바뀐 다른 설정을 되돌리지 않는다.
+        }
         val wasActive = rules.active
         rules = new
         prefs.lock = new

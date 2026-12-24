@@ -33,6 +33,7 @@ fun SettingsScreen(vm: ChatViewModel) {
         Section(tr("GitHub 연동", "GitHub")) { GitHubForm(vm) }
         SshSection(vm)
         LockSection(vm)
+        DangerSection(vm)
         ModelsSection(vm)
         NotificationsSection(vm)
     }
@@ -46,6 +47,7 @@ private fun AnswerSettings(vm: ChatViewModel) {
     LimitsSection(vm)
     WebSearchSection(vm)
     AnswerQualitySection(vm)
+    ParallelSection(vm)
     PdfSection(vm)
     SoftButton({ vm.screen = Screen.MEMORY }, Modifier.fillMaxWidth()) { Text(tr("메모리·맞춤 설정", "Memory & personalization")) }
     SystemPromptSection(vm)

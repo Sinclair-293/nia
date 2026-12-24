@@ -91,6 +91,7 @@ private fun Entry(entry: SshLogEntry) = Column(Modifier.fillMaxWidth().card().pa
     val time = remember(entry.time) { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(entry.time)) }
     val code = entry.code?.let { tr("종료 코드 $it", "Exit code $it") } ?: tr("종료 코드 없음 (중단되었거나 실행 중)", "No exit code (stopped or still running)")
     Meta("$time · ${entry.server}", maxLines = 3)
+    if (entry.auto) ErrorText(tr("묻지 않고 자동 실행", "Ran automatically without asking"))
     Text(remember(entry.command) { revealCommand(entry.command) }, fontFamily = JetBrainsMono, fontSize = 13.sp, lineHeight = 19.sp, color = Palette.Text)
     Meta(code, maxLines = 2, strong = true)
 }

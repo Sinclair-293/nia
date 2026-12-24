@@ -236,8 +236,8 @@ fun ErrorText(text: String, modifier: Modifier = Modifier) =
 
 /** 설정 화면의 묶음 */
 @Composable
-fun Section(title: String, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Text(title, Modifier.padding(start = 4.dp), color = Palette.Highlight, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+fun Section(title: String, color: Color = Palette.Highlight, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Text(title, Modifier.padding(start = 4.dp), color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     Column(
         Modifier.fillMaxWidth().card().padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),

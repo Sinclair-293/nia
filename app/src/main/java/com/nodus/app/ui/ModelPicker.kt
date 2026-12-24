@@ -80,15 +80,16 @@ fun ModelDropdown(
     expanded: Boolean,
     selected: String,
     onDismiss: () -> Unit,
+    keyOnly: Boolean = false,
     onSelect: (String) -> Unit,
 ) {
     Menu(expanded, onDismiss) {
         val phone = LocalLayout.current == Layout.PHONE
         val width = if (phone) 340.dp else 440.dp
         var query by remember { mutableStateOf("") }
-        val results = remember(vm.catalog, query, vm.newestFirst) { searchModels(vm.catalog, query, vm.newestFirst) }
+        val results = remember(vm.catalog, query, vm.newestFirst) { searchModels(if (keyOnly) vm.catalog.filter { vm.usable(it) && vm.hasKey(it.id) } else vm.catalog, query, vm.newestFirst) }
         // `이름`과 `이름:online`을 둘 다 골랐으면 같은 모델이 두 번 나온다.
-        val recent = remember(vm.catalog) { vm.settings.recentModels.mapNotNull { vm.catalog.find(it) }.distinctBy { it.id } }
+        val recent = remember(vm.catalog) { vm.settings.recentModels.mapNotNull { vm.catalog.find(it) }.distinctBy { it.id }.filter { !keyOnly || vm.usable(it) && vm.hasKey(it.id) } }
         val list = rememberLazyListState()
         LaunchedEffect(query, vm.newestFirst) { list.scrollToItem(0) }
         val pick: (String) -> Unit = {
@@ -116,7 +117,7 @@ fun ModelDropdown(
             LazyColumn(state = list) {
                 val typed = query.trim()
                 val known = vm.modelInfo(typed)
-                if ('/' in typed && (known == null || known.special || known.chat && !vm.usable(known))) {
+                if ('/' in typed && (!keyOnly || vm.hasKey(typed)) && (known == null || known.special || known.chat && !vm.usable(known))) {
                     item {
                         Text(
                             tr("'$typed' 직접 사용", "Use '$typed' as is"),

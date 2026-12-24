@@ -125,6 +125,7 @@ private fun Dialogs(vm: ChatViewModel) {
     if (vm.github.sheetOpen) GitHubSheet(vm)
     vm.github.push?.let { PushDialog(vm, it) }
     vm.approval?.let { ApprovalDialog(vm, it) }
+    vm.parallelDraft?.let { ParallelDialog(vm, it) }
     vm.secretQuestion?.let { SecretDialog(vm, it) }
     vm.alert?.let { AlertBox(vm, it) }
 }

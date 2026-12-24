@@ -18,6 +18,9 @@ class SettingsState(private val prefs: PrefsStore, private val alert: (Alert) ->
     var personalization by mutableStateOf(prefs.personalization)
         private set
 
+    /** 명령 자동 실행을 켰는지. 잠금 설정이라 따로 저장되어 있다. */
+    var autoRun: () -> Boolean by mutableStateOf({ false })
+
     init {
         applyLanguage()
     }

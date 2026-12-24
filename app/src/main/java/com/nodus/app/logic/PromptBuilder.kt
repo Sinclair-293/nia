@@ -52,12 +52,15 @@ object PromptBuilder {
             "Exercises assume CTFs, wargames, or environments that the user owns or has explicit permission to test, " +
             "and explanations of attack principles also cover how to detect and defend against them."
 
+    /** 정해진 일만 하는 요청의 지시. 답변 언어만 덧붙인다. */
+    fun withLanguage(prompt: String): String = if (Language.english) prompt else "$prompt\n\nWrite the text in Korean."
+
     fun modePrompt(settings: AppSettings): String {
         val mode = PresetMode.of(settings.mode)
         return settings.promptOverrides[mode.name]?.takeIf { it.isNotBlank() } ?: mode.prompt
     }
 
-    fun build(settings: AppSettings, personal: Personalization): String = buildList {
+    fun build(settings: AppSettings, personal: Personalization, autoRun: Boolean = false): String = buildList {
         add(modePrompt(settings))
         if (!Language.english) add(KOREAN_RULE)
         if (settings.researchFraming) add("[Study/research context]\n$RESEARCH_RULE")
@@ -76,7 +79,7 @@ object PromptBuilder {
             }
         }
         WebSearch.rule(settings.searchMode)?.let { add("[Web search]\n$it") }
-        if (settings.activeSsh != null) add("[SSH]\n${Ssh.RULE}")
+        if (settings.activeSsh != null) add("[SSH]\n${if (autoRun) Ssh.AUTO_RULE else Ssh.RULE}")
         if (settings.strictMode) add("[Strict fact checking]\n$STRICT_RULE")
     }.joinToString("\n\n")
 }

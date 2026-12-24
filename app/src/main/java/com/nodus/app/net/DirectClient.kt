@@ -158,6 +158,7 @@ class DirectClient(
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(600, TimeUnit.SECONDS) // 추론이 길면 첫 글자까지 몇 분이 걸린다.
         .writeTimeout(120, TimeUnit.SECONDS)
+        .dispatcher(manyStreams())
         // OkHttp는 다른 주소로 넘어갈 때 Authorization만 지우고 x-api-key는 그대로 보낸다.
         .followRedirects(false)
         .build()

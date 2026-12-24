@@ -39,8 +39,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.data.LockRules
-import com.nodus.app.logic.SSH_BLOCK
-import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.showsSsh
 import com.nodus.app.state.AppLock
 import com.nodus.app.tr
 
@@ -70,8 +69,8 @@ fun LockSection(vm: ChatViewModel) {
         }
         if (vm.settings.sshEnabled) {
             Toggle(tr("SSH 잠그지 않음", "Never lock SSH"), tr(
-                "인증 없이 서버에 접속합니다. 명령마다 허락받는 것은 그대로입니다.",
-                "Connects to the server without verification. You still approve every command.",
+                "인증 없이 서버에 접속합니다. 명령을 허락받는 방식은 바뀌지 않습니다.",
+                "Connects to the server without verification. How commands are approved does not change.",
             ), rules.sshNever) { on -> if (on) warning = true else vm.changeLock { it.copy(sshNever = false) } }
             if (rules.sshNever) ErrorText(tr("잠금 꺼짐", "Lock is off"))
         }
@@ -182,7 +181,7 @@ private fun LockFace(vm: ChatViewModel) = Box(
 fun CaptureGuard(vm: ChatViewModel) {
     val window = LocalActivity.current?.window ?: return
     val messages = vm.current.messages
-    val hasSsh = remember(messages) { messages.any { it.content.startsWith(Ssh.PREFIX) || SSH_BLOCK in it.content } }
+    val hasSsh = remember(messages) { messages.any { it.showsSsh } }
     val hide = vm.lock.rules.blockCapture && (
         hasSsh || vm.lock.appCovered || vm.keyMissing || vm.screen == Screen.SETTINGS || vm.screen == Screen.SSH_LOG ||
             vm.approval != null || vm.github.sheetOpen

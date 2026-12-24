@@ -31,6 +31,7 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(180, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)
+        .dispatcher(manyStreams())
         .build()
 
     fun stream(apiKey: String, body: JsonObject): Flow<StreamEvent> = eventStream(
@@ -56,7 +57,11 @@ class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
         val other = StringBuilder()
         var streamed = false
         while (true) {
-            val line = source.readUtf8Line() ?: break
+            val line = try {
+                source.readUtf8Line()
+            } catch (e: IOException) {
+                if (finished) null else throw e // 답변은 다 받았다. 연결이 조용히 닫힌 것과 똑같이 본다.
+            } ?: break
             // ": OPENROUTER PROCESSING" 같은 주석(keep-alive)과 빈 줄은 건너뛴다.
             if (!line.startsWith("data:")) {
                 if (!streamed && !line.startsWith(":") && other.length < MAX_ERROR_BODY) other.append(line).append('\n')

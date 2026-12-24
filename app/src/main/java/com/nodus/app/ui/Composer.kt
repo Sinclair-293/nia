@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +28,9 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
@@ -55,13 +58,17 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
+import com.nodus.app.logic.CommandHint
 import com.nodus.app.logic.SearchMode
+import com.nodus.app.logic.commandHints
 import com.nodus.app.logic.formatSize
 import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.rate
@@ -82,7 +89,13 @@ fun Composer(vm: ChatViewModel) {
                 "The current model cannot read images. Choose another model.",
             ), Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         }
-        if (LocalLayout.current == Layout.PHONE) Estimate(vm, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp))
+        AutoRunBanner(vm)
+        val fixed = vm.compressing || vm.judging || vm.scanning // 압축 중에 고친 글이 전송 후 사라지지 않게 한다.
+        val hints = if (fixed) emptyList() else commandHints(vm.input, sshReady = vm.settings.activeSsh != null)
+        // 명령은 AI에게 보내지 않으므로, 고르는 동안에는 예상 요금 자리를 목록에 내준다.
+        if (LocalLayout.current == Layout.PHONE && hints.isEmpty()) Estimate(vm, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp))
+        // 폰을 눕히고 키보드까지 열면 남는 높이가 거의 없다. weight를 주면 입력창과 버튼이 먼저 자리를 잡는다.
+        if (hints.isNotEmpty()) CommandHints(hints, Modifier.weight(1f, fill = false)) { vm.input = it.name + " " }
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -92,7 +105,7 @@ fun Composer(vm: ChatViewModel) {
                 vm.input,
                 { vm.input = it },
                 "enter",
-                readOnly = vm.compressing || vm.scanning, // 압축 중에 고친 글이 전송 후 사라지지 않게 한다.
+                readOnly = fixed,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = tr("메시지", "Message") }.onPreviewKeyEvent {
                     // 태블릿 키보드: Ctrl+Enter로 보낸다.
                     val hit = it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.Enter
@@ -111,6 +124,30 @@ fun Composer(vm: ChatViewModel) {
     }
 }
 
+/** /로 시작하는 글을 치면 쓸 수 있는 명령과 쓰는 법을 보여 준다. 누르면 이름이 입력창에 들어가고, 실행은 사용자가 전송으로 한다. */
+@Composable
+private fun CommandHints(hints: List<CommandHint>, modifier: Modifier, onPick: (CommandHint) -> Unit) {
+    val short = LocalConfiguration.current.screenHeightDp < 480
+    Column(modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp).card().heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+        hints.forEach { hint ->
+            Column(
+                Modifier.fillMaxWidth().clickable { onPick(hint) }.padding(horizontal = 14.dp, vertical = if (short) 4.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(hint.name, fontFamily = JetBrainsMono, fontSize = 14.sp, lineHeight = 20.sp, color = Palette.Highlight)
+                    Text(hint.usage, fontSize = 13.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Palette.Text)
+                    if (short) HintText(hint)
+                }
+                if (!short) HintText(hint)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HintText(hint: CommandHint) = Text(hint.description, fontSize = 12.sp, lineHeight = 16.sp, color = Palette.Muted)
+
 /** 보내기 전의 첨부 파일과 읽는 중인 파일 */
 @Composable
 private fun PendingFiles(vm: ChatViewModel) {
@@ -125,7 +162,7 @@ private fun PendingFiles(vm: ChatViewModel) {
                     if (file.isImage) Thumbnail(vm, file, Modifier.padding(end = 8.dp).size(28.dp).clip(RoundedCornerShape(4.dp)))
                     Text(file.name, fontSize = 13.sp, maxLines = 1)
                     Meta(formatSize(file.size), Modifier.padding(start = 8.dp))
-                    SmallIcon(Icons.Rounded.Close, tr("${file.name} 첨부 삭제", "Remove ${file.name}")) { vm.detach(file) }
+                    SmallIcon(Icons.Rounded.Close, tr("${file.name} 첨부 삭제", "Remove ${file.name}"), enabled = !vm.sending) { vm.detach(file) }
                 }
             }
         }
@@ -151,6 +188,7 @@ private fun ToolRow(vm: ChatViewModel) {
             val typed = vm.input.isNotBlank() && !vm.preparing
             TextAction(tr("에러 분석", "Analyze error"), typed, onClick = vm::analyzeInput)
             TextAction(tr("압축 전송", "Compress & send"), typed, onClick = vm::compressAndSend)
+            if (vm.settings.parallel) SmallIcon(Icons.AutoMirrored.Rounded.AltRoute, tr("병렬 작업", "Parallel"), enabled = typed, onClick = vm::splitAndSend)
         }
     }
 }
@@ -164,6 +202,8 @@ private fun Estimate(vm: ChatViewModel, modifier: Modifier) {
     Meta(
         when {
             vm.compressing -> tr("압축 중", "Compressing")
+            vm.judging && vm.settings.parallelPlan -> tr("계획하는 중", "Planning")
+            vm.judging -> tr("나눌 수 있는지 판단 중", "Checking if it can be split")
             vm.ncSessionId != null -> tr("TCP 연결 중", "Running /nc")
             vm.sshSessionId != null -> tr("SSH 명령 실행 중", "Running over SSH")
             vm.busy -> tr("답변 수신 중", "Receiving answer")

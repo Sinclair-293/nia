@@ -47,7 +47,7 @@ class Turn(
 )
 
 /** 모델이 거부하면 빼고 다시 보낼 수 있는 요청 항목 */
-private data class Options(
+internal data class Options(
     val sampling: Boolean = true,
     val caching: Boolean,
     val summary: Boolean,
@@ -148,7 +148,7 @@ class AnswerGenerator(
         private val apiKey = settings.apiKey.trim()
         private val direct = catalog.directProvider(model, settings)
         private val info = catalog.find(model)
-        private val system = PromptBuilder.build(settings, config.personalization)
+        private val system = PromptBuilder.build(settings, config.personalization, config.autoRun())
         private val history = chats.messages(sessionId) + turn.extra
 
         /**
@@ -185,26 +185,16 @@ class AnswerGenerator(
                         else options = options.without(e) ?: throw e
                     }
                 }
-                answer.error = problem()
+                answer.error = answer.problem(plan)
             } catch (e: CancellationException) {
                 answer.error = ChatMessage.STOPPED
                 throw e
             } catch (e: IOException) {
-                answer.error = describeError(e, direct) + priceCapHint(e)
+                answer.error = describeError(e, direct) + plan.priceCapHint(e)
             } finally {
                 finish(messageId)
             }
             return Outcome(messageId, answer.served, answer.error == null && RefusalDetector.isRefusal(answer.text, answer.finish))
-        }
-
-        /** 가격 상한에 맞는 곳이 없어 거절됐을 수 있으면 그 상한을 알려 준다. */
-        private fun priceCapHint(e: IOException): String {
-            val cap = plan.maxPrice?.takeIf { e is ApiException && e.code in setOf(400, 404, 503) } ?: return ""
-            val price = formatUsd(cap.completion * 1_000_000)
-            return tr(
-                "\n\n남은 사용 한도를 지키려고 출력 요금이 1M 토큰당 $price 이하인 모델만 쓰도록 요청했습니다. 맞는 모델이 없으면 한도를 늘리거나 가격이 표시된 모델을 선택하세요.",
-                "\n\nTo stay within your usage limit, only models costing up to $price per 1M output tokens were allowed. If none fits, raise the limit or choose a model with a listed price.",
-            )
         }
 
         private fun addMessage() = ChatMessage(
@@ -253,34 +243,6 @@ class AnswerGenerator(
             return if (direct == null) request else DirectRequest.from(direct, request, options.summary)
         }
 
-        /** 연결은 정상적으로 끝났지만 답변이 비었거나 잘렸으면 그 이유 */
-        private fun problem(): String? {
-            val blank = answer.text.isBlank()
-            return when {
-                answer.finish == "length" && blank ->
-                    tr("추론에 응답 토큰을 모두 써서 답변이 없습니다. ", "All response tokens were used for reasoning, so there is no answer. ") +
-                        if (plan.limited) tr(
-                            "잔액이나 사용 한도가 부족하므로 설정에서 추론 강도를 낮추세요.",
-                            "Your balance or usage limit is low, so lower the reasoning effort in Settings.",
-                        )
-                        else tr("설정에서 추론 강도를 낮추거나 최대 응답 토큰을 늘리세요.", "Lower the reasoning effort or raise the maximum response tokens in Settings.")
-                answer.finish == "length" && plan.limited ->
-                    tr(
-                        "잔액 또는 사용 한도에 맞춘 ${plan.maxTokens}토큰 제한에 도달해 답변이 잘렸습니다.",
-                        "The answer was cut off at ${plan.maxTokens} tokens, the most your balance or usage limit allows.",
-                    )
-                answer.finish == "length" -> tr(
-                    "최대 응답 토큰에 도달해 답변이 잘렸습니다. 설정에서 늘리세요.",
-                    "The answer was cut off at the maximum response tokens. Raise it in Settings.",
-                )
-                blank && answer.finish != "content_filter" && answer.finish != "refusal" -> tr(
-                    "모델이 빈 응답을 보냈습니다.",
-                    "The model sent an empty response.",
-                )
-                else -> null
-            }
-        }
-
         /** 받은 만큼을 대화에 적고 요금을 기록한다. 중단하거나 실패했을 때도 부른다. */
         private fun finish(messageId: String) {
             answer.ended = true
@@ -301,5 +263,43 @@ class AnswerGenerator(
             val actual = answer.promptTokens
             if (actual != null && countable && sameModel(answer.served, model)) tokens.learn(model, system, history, actual)
         }
+    }
+}
+
+/** 가격 상한에 맞는 곳이 없어 거절됐을 수 있으면 그 상한을 알려 준다. */
+internal fun SpendPlanner.Plan.Send.priceCapHint(e: IOException): String {
+    val cap = maxPrice?.takeIf { e is ApiException && e.code in setOf(400, 404, 503) } ?: return ""
+    val price = formatUsd(cap.completion * 1_000_000)
+    return tr(
+        "\n\n남은 사용 한도를 지키려고 출력 요금이 1M 토큰당 $price 이하인 모델만 쓰도록 요청했습니다. 맞는 모델이 없으면 한도를 늘리거나 가격이 표시된 모델을 선택하세요.",
+        "\n\nTo stay within your usage limit, only models costing up to $price per 1M output tokens were allowed. If none fits, raise the limit or choose a model with a listed price.",
+    )
+}
+
+/** 연결은 정상적으로 끝났지만 답변이 비었거나 잘렸으면 그 이유 */
+internal fun AnswerBuilder.problem(plan: SpendPlanner.Plan.Send): String? {
+    val blank = text.isBlank()
+    return when {
+        finish == "length" && blank ->
+            tr("추론에 응답 토큰을 모두 써서 답변이 없습니다. ", "All response tokens were used for reasoning, so there is no answer. ") +
+                if (plan.limited) tr(
+                    "잔액이나 사용 한도가 부족하므로 설정에서 추론 강도를 낮추세요.",
+                    "Your balance or usage limit is low, so lower the reasoning effort in Settings.",
+                )
+                else tr("설정에서 추론 강도를 낮추거나 최대 응답 토큰을 늘리세요.", "Lower the reasoning effort or raise the maximum response tokens in Settings.")
+        finish == "length" && plan.limited ->
+            tr(
+                "잔액 또는 사용 한도에 맞춘 ${plan.maxTokens}토큰 제한에 도달해 답변이 잘렸습니다.",
+                "The answer was cut off at ${plan.maxTokens} tokens, the most your balance or usage limit allows.",
+            )
+        finish == "length" -> tr(
+            "최대 응답 토큰에 도달해 답변이 잘렸습니다. 설정에서 늘리세요.",
+            "The answer was cut off at the maximum response tokens. Raise it in Settings.",
+        )
+        blank && finish != "content_filter" && finish != "refusal" -> tr(
+            "모델이 빈 응답을 보냈습니다.",
+            "The model sent an empty response.",
+        )
+        else -> null
     }
 }

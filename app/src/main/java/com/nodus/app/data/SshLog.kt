@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 /**
  * 서버에서 실행한 명령 하나.
  * @property command 비밀 값을 가린 명령
+ * @property auto 묻지 않고 자동으로 실행했는지
  * @property code 종료 코드. 끝을 확인하지 못했으면 null이다.
  */
 data class SshLogEntry(
@@ -23,6 +24,7 @@ data class SshLogEntry(
     val time: Long = 0,
     val server: String = "",
     val command: String = "",
+    val auto: Boolean = false,
     val code: Int? = null,
 )
 
@@ -46,8 +48,8 @@ class SshLog(context: Context, scope: CoroutineScope) {
         }
     }
 
-    fun start(server: String, command: String): String {
-        val entry = SshLogEntry(time = System.currentTimeMillis(), server = server, command = command)
+    fun start(server: String, command: String, auto: Boolean): String {
+        val entry = SshLogEntry(time = System.currentTimeMillis(), server = server, command = command, auto = auto)
         change((listOf(entry) + entries).take(MAX))
         return entry.id
     }

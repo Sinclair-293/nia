@@ -88,7 +88,7 @@ private fun TwoColumns(sideBySide: Boolean, modifier: Modifier, content: @Compos
 fun Hint(text: String, modifier: Modifier = Modifier) = Text(text, modifier, fontSize = 12.sp, lineHeight = 18.sp, color = Palette.Faint)
 
 @Composable
-fun Toggle(title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+fun Toggle(title: String, description: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -97,6 +97,7 @@ fun Toggle(title: String, description: String, checked: Boolean, onChange: (Bool
         Switch(
             checked,
             onChange,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = Palette.Accent,
                 checkedThumbColor = Palette.OnAccent,

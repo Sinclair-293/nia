@@ -30,17 +30,24 @@ class SendCheck(
     /**
      * 보낼 수 있으면 요청 계획을, 막아야 하면 이유를 알리고 null을 돌려준다.
      * @param settings 요청에 실제로 쓸 설정
+     * @param share 같은 돈을 나눠 쓸 요청 수. 동시에 보내는 요청들의 합계가 잔액과 한도를 넘지 않게 한다.
      */
-    fun plan(history: List<ChatMessage>, models: List<String>, settings: AppSettings = config.settings): SpendPlanner.Plan.Send? {
-        val problem = setupProblem(models.first()) ?: contentProblem(history, models.first()) ?: limitProblem(models.first())
+    fun plan(history: List<ChatMessage>, models: List<String>, settings: AppSettings = config.settings, share: Int = 1): SpendPlanner.Plan.Send? {
+        val problem = setupProblem(models.first(), settings) ?: contentProblem(history, models.first()) ?: limitProblem(models.first())
         if (problem != null) {
             alert(problem)
             return null
         }
-        return affordable(history, models, settings)
+        return affordable(history, models, settings, share)
     }
 
-    private fun setupProblem(model: String): Alert? {
+    /** 돈을 [share]개로 나눠도 답변을 [output]토큰까지, 또는 원하는 만큼 받을 수 있는지. 알리지 않고 답만 준다. */
+    fun fits(history: List<ChatMessage>, model: String, settings: AppSettings, share: Int, output: Int): Boolean {
+        val plan = spend(history, listOf(model), settings, share) as? SpendPlanner.Plan.Send ?: return false
+        return !plan.limited || (plan.maxTokens ?: output) >= output
+    }
+
+    private fun setupProblem(model: String, settings: AppSettings): Alert? {
         val direct = catalog.directProvider(model)
         return when {
             direct == null && config.settings.apiKey.isBlank() -> Alert(tr(
@@ -53,7 +60,7 @@ class SendCheck(
                     "$model 모델은 채팅용이 아니어서 쓸 수 없습니다. 다른 모델을 선택하세요.",
                     "$model is not a chat model and cannot be used. Choose another model.",
                 ), AlertAction.SETTINGS)
-            direct != null && config.settings.searchMode != SearchMode.OFF ->
+            direct != null && settings.searchMode != SearchMode.OFF ->
                 Alert(tr(
                     "${direct.label}에 직접 연결하는 모델은 웹 검색을 지원하지 않습니다. 웹 검색을 끄고 다시 보내세요.",
                     "Models connected directly to ${direct.label} do not support web search. Turn off web search and send again.",
@@ -101,22 +108,38 @@ class SendCheck(
         return null
     }
 
+    // 직접 연결한 요청의 요금은 제공사가 청구하므로 OpenRouter 잔액과 무관하다.
+    private fun balanceFor(model: String): Double? = if (catalog.directProvider(model) != null) null else spending.balance?.remaining
+
     /** 잔액과 한도에 맞춰 답변 길이를 정한다. */
-    private fun affordable(history: List<ChatMessage>, models: List<String>, settings: AppSettings): SpendPlanner.Plan.Send? {
+    private fun spend(history: List<ChatMessage>, models: List<String>, settings: AppSettings, share: Int): SpendPlanner.Plan {
         val direct = catalog.directProvider(models.first()) != null
-        // 직접 연결한 요청의 요금은 제공사가 청구하므로 OpenRouter 잔액과 무관하다.
-        val left = if (direct) null else spending.balance?.remaining
+        val left = balanceFor(models.first())
         val limitLeft = spending.limitLeft
         val routed = if (direct) models.take(1) else models.filter { catalog.directProvider(it) == null }
         val inputFactor = if (PromptCache.supports(settings, models.first())) PromptCache.WRITE_FACTOR else 1.0
         val input = tokens.estimate(models.first(), history)
         fun plan(available: Double?) =
-            SpendPlanner.planRoute(settings.maxTokens, routed.map(catalog::find), input, available, inputFactor, limitLeft)
+            SpendPlanner.planRoute(settings.maxTokens, routed.map(catalog::find), input, available?.div(share), inputFactor, limitLeft?.div(share))
 
-        var plan = plan(listOfNotNull(left, limitLeft).minOrNull())
+        val plan = plan(listOfNotNull(left, limitLeft).minOrNull())
         // 조회에 실패해 옛 잔액만 안다면 그사이 충전했을 수 있으므로 막지 않고 서버의 판단에 맡긴다.
-        if (plan is SpendPlanner.Plan.Insufficient && spending.balanceError != null) plan = plan(limitLeft)
+        return if (plan is SpendPlanner.Plan.Insufficient && spending.balanceError != null) plan(limitLeft) else plan
+    }
+
+    /** [spend]의 계획. 보낼 수 없으면 이유를 알리고 null을 돌려준다. */
+    private fun affordable(history: List<ChatMessage>, models: List<String>, settings: AppSettings, share: Int): SpendPlanner.Plan.Send? {
+        val plan = spend(history, models, settings, share)
         if (plan is SpendPlanner.Plan.Send) return plan
+        val left = balanceFor(models.first())
+        val limitLeft = spending.limitLeft
+        if (share > 1) {
+            alert(Alert(tr(
+                "호출 ${share}개에 나눠 쓰기에는 잔액이나 남은 사용 한도가 부족합니다. 순차로 처리하거나 더 저렴한 모델을 고르세요.",
+                "Your balance or remaining usage limit is not enough to share among $share calls. Run it as one request or choose cheaper models.",
+            )))
+            return null
+        }
         if (limitLeft != null && (left == null || limitLeft < left || spending.balanceError != null)) {
             alert(Alert(tr(
                 "남은 사용 한도(${formatUsd(limitLeft)})로는 전송할 수 없습니다.",

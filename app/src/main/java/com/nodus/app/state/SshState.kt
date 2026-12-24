@@ -7,7 +7,6 @@ import androidx.compose.runtime.setValue
 import com.nodus.app.Alert
 import com.nodus.app.data.AuthException
 import com.nodus.app.data.ChatMessage
-import com.nodus.app.data.Role
 import com.nodus.app.data.SshKey
 import com.nodus.app.data.SshKeys
 import com.nodus.app.data.SshLog
@@ -33,8 +32,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -46,7 +50,6 @@ import kotlinx.coroutines.withContext
 class SshState(
     private val scope: CoroutineScope,
     private val config: SettingsState,
-    private val chats: Conversations,
     private val lock: AppLock,
     private val log: SshLog,
     private val show: (Alert) -> Unit,
@@ -61,16 +64,37 @@ class SshState(
      */
     private class Ticket(val server: SshServer, val current: Pass, val next: Pass?)
 
+    /** 열어 둔 연결 하나와, 지금 그것을 쓰고 있는 명령의 수 */
+    private class Line(val link: SshLink) {
+        var users = 0
+    }
+
     private val client = SshClient()
+
+    /** 접속하고 키를 바꾸는 일은 한 번에 하나만 한다. 겹치면 한쪽이 쓰는 키를 다른 쪽이 지울 수 있다. 명령을 실행하는 동안은 잡고 있지 않는다. */
+    private val gate = Mutex()
     private var job: Job? = null
-    private var link: SshLink? = null
+
+    /** [work]를 시작한 횟수. 멈춘 작업이 늦게 끝나면서 새 작업의 상태를 지우지 않게 한다. */
+    private var works = 0
+
+    /** 새 명령이 쓸 연결. 여기서 뺀 연결은 쓰고 있던 명령이 모두 끝나면 끊는다. */
+    private var line: Line? = null
     private var ticket: Ticket? = null
 
-    /** 명령이 연결을 쓰고 있는지 */
-    private var running = false
+    /** 인증 없이 쓸 수 있다고 확인한 키의 자리. '잠그지 않음'으로 바꿔도 다음에 접속해 키를 바꿀 때까지는 인증이 필요한 키가 남아 있다. */
+    private var freeSlot by mutableStateOf<String?>(null)
 
-    /** 명령이 끝나면 연결을 끊어야 하는지 */
-    private var closeAfter = false
+    init {
+        val slot = config.settings.ssh?.keySlot
+        if (slot != null && lock.rules.sshNever) scope.launch {
+            try {
+                freeSlot = slot.takeIf { keyStore { load(slot) }?.guarded == false }
+            } catch (e: SshException) {
+                // 이유는 접속할 때 알린다.
+            }
+        }
+    }
 
     /** 서버에 접속해 등록하거나 삭제하는 중인지 */
     var working by mutableStateOf(false)
@@ -145,7 +169,7 @@ class SshState(
         val pass = authorize(key)
         val result = if (secret.isEmpty()) {
             try {
-                keep(client.open(server, key, pass.signature)).enroll(key)
+                keep(client.open(server, key, pass.signature)).link.enroll(key)
             } catch (e: SshException) {
                 if (!e.loginFailed) throw e
                 manualLine = key.line
@@ -155,6 +179,7 @@ class SshState(
             enroll(server, secret, pass)
         }
         config.update { it.copy(ssh = server) }
+        freeSlot = key.slot.takeIf { !guarded }
         release()
         val notes = listOfNotNull(
             tr("서버를 등록했습니다.", "The server is registered."),
@@ -217,7 +242,7 @@ class SshState(
         work {
             val failure = try {
                 val opened = connected(server)
-                keyStore { load(config.settings.ssh?.keySlot ?: server.keySlot) }?.let { opened.revoke(it) }
+                keyStore { load(registered(server).keySlot) }?.let { opened.link.revoke(it) }
                 null
             } catch (e: AuthException) {
                 if (lock.secure) throw e // 인증하면 서버에서도 지울 수 있으므로 아직 아무것도 지우지 않는다.
@@ -228,6 +253,7 @@ class SshState(
             close()
             keyStore { SshKeys.SLOTS.forEach(::delete) }
             config.update { it.copy(ssh = null) }
+            lock.change { it.copy(autoRun = false) } // 다음에 등록할 서버에서 묻지 않고 실행되지 않게 한다.
             if (failure != null) show(Alert(tr(
                 "기기에서는 삭제했지만 서버의 공개키는 지우지 못했습니다. 개인키가 없어져 더는 쓸 수 없는 키입니다. 지우려면 서버의 ~/.ssh/authorized_keys에서 nodus로 끝나는 줄을 삭제하세요.\n\n$failure",
                 "Deleted from this device, but the public key is still on the server. It can no longer be used because the private key is gone. To remove it, delete the line ending in nodus from ~/.ssh/authorized_keys on the server.\n\n$failure",
@@ -239,6 +265,7 @@ class SshState(
     fun renewKey() {
         val server = config.settings.activeSsh ?: return
         work {
+            close() // 이미 열린 연결로는 키를 바꾸지 않는다.
             connected(server)
             release()
         }
@@ -248,13 +275,14 @@ class SshState(
         if (job?.isActive == true) return
         working = true
         error = null
+        val id = ++works
         job = scope.launch {
             try {
-                action()
+                gate.withLock { action() }
             } catch (e: IOException) {
-                error = e.message
+                if (id == works) error = e.message
             } finally {
-                working = false
+                if (id == works) working = false
             }
         }
     }
@@ -285,23 +313,34 @@ class SshState(
     /** 잠금을 푼다. 등록한 서버가 있으면 곧이어 할 접속의 인증까지 한 번에 받는다. */
     suspend fun unlock() {
         val server = config.settings.activeSsh
-        if (server != null && !lock.rules.sshNever && !usable(server)) {
+        // 다른 접속이 끝나기를 기다리느라 화면의 잠금을 늦게 풀지 않는다.
+        if (server != null && !lock.rules.sshNever && !usable(server) && gate.tryLock()) {
             try {
-                return prepare(server)
+                return ready(server)
             } catch (e: SshException) {
                 // 키를 쓸 수 없어도 화면의 잠금은 풀 수 있어야 한다. 이유는 접속할 때 알린다.
+            } finally {
+                gate.unlock()
             }
         }
         lock.ask(tr("Nodus 잠금 해제", "Unlock Nodus"))
     }
 
     /** 접속에 필요한 인증을 받아 둔다. 이미 연결돼 있으면 묻지 않는다. */
-    suspend fun prepare(server: SshServer) {
+    suspend fun prepare(server: SshServer) = gate.withLock { ready(registered(server)) }
+
+    /** 지금 등록된 [server]. 기다리는 사이 키가 바뀌었을 수 있으므로 접속하기 직전에 다시 읽는다. */
+    private fun registered(server: SshServer): SshServer = config.settings.ssh?.takeIf(server::sameAs)
+        ?: throw SshException(tr("등록한 서버가 바뀌어 접속하지 않았습니다.", "The registered server changed, so no connection was made."))
+
+    /** [gate]를 잡고 부른다. */
+    private suspend fun ready(server: SshServer) {
         lock.requireUsable()
         if (usable(server)) return
         val guarded = !lock.rules.sshNever
         val key = keyStore { load(server.keySlot) }
             ?: throw SshException(tr("SSH 키가 없습니다. 설정에서 서버를 삭제하고 다시 등록하세요.", "The SSH key is missing. Delete the server in Settings and register it again."))
+        freeSlot = key.slot.takeIf { !key.guarded }
         val current = authorize(key)
         val next = if (key.guarded == guarded) null else {
             authorize(keyStore { create(SshKeys.SLOTS.first { it != key.slot }, guarded) })
@@ -311,8 +350,11 @@ class SshState(
         ticket = Ticket(server, current, next)
     }
 
+    /** 사용자가 화면을 보고 있지 않아도 명령을 실행할 수 있는지. 잠겼거나 인증 창을 띄워야 하면 안 된다. */
+    val open: Boolean get() = lock.rules.sshNever && freeSlot != null && freeSlot == config.settings.ssh?.keySlot || !lock.locked && (ticket != null || line?.link?.alive == true)
+
     /** 잠겨 있지 않고, 이어 쓸 연결이나 인증을 마친 키가 있는지 */
-    private fun usable(server: SshServer) = !lock.locked && (ticket?.server == server || link?.alive == true && !closeAfter)
+    private fun usable(server: SshServer) = !lock.locked && (ticket?.server == server || line?.link?.alive == true)
 
     private suspend fun authorize(key: SshKey): Pass {
         val signature = keyStore { key.begin() }
@@ -320,22 +362,23 @@ class SshState(
         return Pass(key, signature)
     }
 
-    /** 열려 있는 연결. 없으면 인증을 받아 접속한다. */
-    private suspend fun connected(server: SshServer): SshLink {
-        prepare(server)
-        link?.takeIf { it.alive }?.let { return it }
+    /** 열려 있는 연결. 없으면 인증을 받아 접속한다. [gate]를 잡고 부른다. */
+    private suspend fun connected(wanted: SshServer): Line {
+        val server = registered(wanted)
+        ready(server)
+        line?.takeIf { it.link.alive }?.let { return it }
         val (current, next) = ticket?.let { it.current to it.next } ?: throw locked()
         ticket = null // 서명 하나로는 한 번만 접속할 수 있다.
         val opened = keep(client.open(server, current.key, current.signature))
         if (next == null) return opened
-        return replaceKey(server, opened, current.key, next)
+        return replaceKey(server, opened.link, current.key, next)
     }
 
     /**
      * 서버의 공개키를 보호 방식이 다른 새 키로 바꾼다. 새 키로 로그인되는 것을 확인하고 저장한 뒤에야 옛 키를 지우므로,
      * 도중에 끊겨도 둘 중 하나로는 접속할 수 있다.
      */
-    private suspend fun replaceKey(server: SshServer, opened: SshLink, old: SshKey, next: Pass): SshLink {
+    private suspend fun replaceKey(server: SshServer, opened: SshLink, old: SshKey, next: Pass): Line {
         val renewed = try {
             opened.enroll(next.key)
             client.open(server, next.key, next.signature)
@@ -345,65 +388,62 @@ class SshState(
             throw e
         }
         config.update { it.copy(ssh = server.copy(keySlot = next.key.slot)) }
+        freeSlot = next.key.slot.takeIf { !next.key.guarded }
         // 실패해도 개인키를 지우므로 서버에 남은 옛 줄로는 아무도 접속할 수 없다.
         runCatching { renewed.revoke(old) }
         runCatching { keyStore { delete(old.slot) } }
-        disconnect(opened)
-        return keep(renewed)
+        return keep(renewed) // 옛 연결도 여기서 끊는다. 먼저 끊느라 기다리면, 그사이 중단했을 때 새 연결이 주인 없이 남는다.
     }
 
-    /** 새 연결을 앞으로 쓸 연결로 삼는다. 접속하는 사이 잠겼으면 바로 끊는다. */
-    private suspend fun keep(opened: SshLink): SshLink {
+    /** 새 연결을 앞으로 쓸 연결로 삼고 쓰던 연결은 끊는다. 접속하는 사이 잠겼거나 중단했으면 새 연결도 바로 끊는다. */
+    private suspend fun keep(opened: SshLink): Line {
+        line?.let(::drop)
         // 잠그지 않기로 했으면 앱 전체 잠금은 화면만 가릴 뿐이라 연결까지 막지 않는다.
         if (lock.locked && !lock.rules.sshNever) {
             disconnect(opened)
             throw locked()
         }
-        link = opened
-        return opened
+        if (!currentCoroutineContext().isActive) disconnect(opened)
+        currentCoroutineContext().ensureActive()
+        return Line(opened).also { line = it }
     }
 
     private fun locked() = AuthException(tr("잠겨서 접속하지 않았습니다. 다시 시도하세요.", "Locked, so no connection was made. Try again."), canceled = true)
 
     private suspend fun disconnect(old: SshLink) = withContext(NonCancellable + Dispatchers.IO) { old.close() }
 
-    /** 연결을 끊고 인증받아 둔 키도 버린다. 실행 중인 명령이 있으면 끝난 뒤에 끊는다. */
+    /** 연결을 끊고 인증받아 둔 키도 버린다. 실행 중인 명령이 있으면 모두 끝난 뒤에 끊는다. */
     fun close() {
         ticket = null
-        if (running) closeAfter = true else closeLink()
+        line?.let(::drop)
     }
 
-    private fun closeLink() {
-        val old = link ?: return
-        link = null
-        CoroutineScope(Dispatchers.IO).launch { old.close() }
+    /** 새 명령이 쓰지 않게 하고, 쓰는 명령이 없으면 끊는다. */
+    private fun drop(old: Line) {
+        if (line === old) line = null
+        if (old.users == 0) CoroutineScope(Dispatchers.IO).launch { old.link.close() }
     }
 
-    /** 명령이 끝났을 때 부른다. '잠그지 않음'이면 다시 접속할 때 인증이 필요 없으므로 연결을 열어 두지 않는다. */
-    private fun release() {
-        running = false
-        if (closeAfter || lock.locked || lock.rules.sshNever) closeLink()
-        closeAfter = false
+    /** 다 쓴 연결을 놓는다. '잠그지 않음'이면 다시 접속할 때 인증이 필요 없으므로 연결을 열어 두지 않는다. */
+    private fun release(used: Line? = line) {
+        if (used != null && (line !== used || used.users == 0 && (lock.locked || lock.rules.sshNever))) drop(used)
     }
 
     // ---- 명령 실행 ----
 
-    /** 실행하는 동안의 상태를 담을 메시지 */
-    fun placeholder(command: String) = ChatMessage(role = Role.NOTICE, content = Ssh.report(command, "", Netcat.RUNNING))
-
     /**
-     * 명령을 실행하고 결과를 [messageId]에 적는다. 서버의 프로그램이 끝까지 돌았으면 true.
+     * 명령을 실행한다. 서버의 프로그램이 끝까지 돌았으면 true. 여러 명령을 동시에 실행해도 된다.
      * @param record 실행 기록에 남길지
+     * @param auto 묻지 않고 자동으로 실행하는 것인지. 시간 제한을 두지 않는다.
+     * @param onChange 화면에 보일 지금까지의 결과. 끝났을 때도 부른다.
      */
-    suspend fun run(sessionId: String, messageId: String, server: SshServer, command: String, record: Boolean): Boolean = coroutineScope {
+    suspend fun run(server: SshServer, command: String, record: Boolean, auto: Boolean, onChange: (String) -> Unit): Boolean = coroutineScope {
         val output = Excerpt()
-        val start = System.nanoTime()
         var status = Netcat.RUNNING
         var shown = 0L
         fun report() {
             shown = output.total
-            val content = Ssh.report(command, output.text(), status)
-            chats.replaceMessage(sessionId, messageId) { it.copy(content = content) }
+            onChange(Ssh.report(command, output.text(), status))
         }
         val painter = launch {
             while (true) {
@@ -411,13 +451,23 @@ class SshState(
                 if (output.total != shown) report()
             }
         }
+        var used: Line? = null
         try {
-            val opened = connected(server)
-            running = true
-            val entry = if (record) log.start(Ssh.target(server), Secrets.mask(command)) else null
-            val code = opened.run(command, output::add)
+            val opened = gate.withLock {
+                try {
+                    connected(server).also {
+                        it.users++
+                        used = it
+                    }
+                } finally {
+                    if (used == null) release()
+                }
+            }
+            val entry = if (record) log.start(Ssh.target(server), Secrets.mask(command), auto) else null
+            val start = System.nanoTime()
+            val code = if (auto) opened.link.runFreely(command, output::add) else opened.link.run(command, output::add)
             if (entry != null) log.finish(entry, code)
-            status = Ssh.exitStatus(code, String.format(Locale.US, "%.1f", (System.nanoTime() - start) / 1e9))
+            status = Ssh.exitStatus(code, String.format(Locale.US, "%.1f", (System.nanoTime() - start) / 1e9), if (auto) Ssh.NO_LIMIT else Ssh.TIME_LIMIT)
             true
         } catch (e: CancellationException) {
             status = tr(ChatMessage.STOPPED, "Stopped")
@@ -426,7 +476,10 @@ class SshState(
             status = Ssh.errorStatus(e.message.orEmpty())
             false
         } finally {
-            release()
+            used?.let {
+                it.users--
+                release(it)
+            }
             painter.cancel()
             report()
         }

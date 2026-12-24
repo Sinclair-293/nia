@@ -109,7 +109,7 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
                 else -> if (message.content.startsWith(Netcat.PREFIX)) TerminalBox(message.content) else Notice(message)
             }
         }
-        // 자동 스크롤이 마지막 메시지의 끝에 닿게 하는 표식
-        item(key = "end") { Box(Modifier.size(1.dp)) }
+        // 자동 스크롤이 마지막 메시지의 끝에 닿게 하는 표식. 불러온 메시지의 ID는 어떤 글이든 될 수 있어 key를 글자로 두지 않는다.
+        item(key = 0) { Box(Modifier.size(1.dp)) }
     }
 }

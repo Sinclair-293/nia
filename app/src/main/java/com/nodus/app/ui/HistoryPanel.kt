@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.data.Backup
 import com.nodus.app.data.ChatSession
+import com.nodus.app.logic.hasSsh
 import com.nodus.app.logic.searchSessions
 import com.nodus.app.logic.searchSnippet
 import com.nodus.app.tr
@@ -58,9 +59,10 @@ fun HistoryPanel(vm: ChatViewModel, close: () -> Unit) {
     var renaming by remember { mutableStateOf<ChatSession?>(null) }
     var query by remember { mutableStateOf("") }
     // 답변을 받는 동안 목록이 계속 바뀌므로 본문 검색은 다른 스레드에서 한다.
-    val found by produceState(vm.sessions, vm.sessions, query) {
+    val found by produceState(vm.sessions, vm.sessions, query, vm.sshCovered) {
         val all = vm.sessions
-        val matched = if (query.isBlank()) all else withContext(Dispatchers.Default) { searchSessions(all, query) }
+        val hideSsh = vm.sshCovered
+        val matched = if (query.isBlank()) all else withContext(Dispatchers.Default) { searchSessions(all, query, hideSsh) }
         value = matched.sortedByDescending { it.pinned }
     }
 
@@ -93,6 +95,7 @@ fun HistoryPanel(vm: ChatViewModel, close: () -> Unit) {
                 SessionRow(
                     session,
                     query,
+                    hideSsh = vm.sshCovered,
                     selected = session.id == vm.current.id,
                     onOpen = {
                         vm.openSession(session.id)
@@ -113,14 +116,17 @@ fun HistoryPanel(vm: ChatViewModel, close: () -> Unit) {
     deleting?.let { session -> DeleteDialog(session.title, { deleting = null }) { vm.deleteSession(session.id) } }
 }
 
-/** @param query 검색 중이면 제목 아래에 찾은 부분을 보여 준다. */
+/**
+ * @param query 검색 중이면 제목 아래에 찾은 부분을 보여 준다.
+ * @param hideSsh 잠겨 있어 찾은 부분에 SSH 명령과 출력을 보이면 안 되는지
+ */
 @Composable
-private fun SessionRow(session: ChatSession, query: String, selected: Boolean, onOpen: () -> Unit, menu: @Composable () -> Unit) {
+private fun SessionRow(session: ChatSession, query: String, hideSsh: Boolean, selected: Boolean, onOpen: () -> Unit, menu: @Composable () -> Unit) {
     val time = remember { SimpleDateFormat("M/d HH:mm", Locale.KOREA) }
     Surface(color = if (selected) Palette.Selected else Color.Transparent, shape = ControlShape) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                val snippet = remember(session.id, query) { if (query.isBlank()) null else searchSnippet(session, query) }
+                val snippet = remember(session.id, query, hideSsh) { if (query.isBlank()) null else searchSnippet(session, query, hideSsh) }
                 Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 snippet?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, color = Palette.Muted) }
                 Meta(
@@ -153,7 +159,7 @@ private fun SessionMenu(vm: ChatViewModel, session: ChatSession, onRename: () ->
             }
             if (!session.temporary) entry(if (session.pinned) tr("고정 해제", "Unpin") else tr("고정", "Pin")) { vm.togglePin(session.id) }
             entry(tr("이름 변경", "Rename"), action = onRename)
-            entry(tr("공유", "Share")) { share(Backup.exportMarkdown(listOf(session))) }
+            entry(tr("공유", "Share")) { vm.revealSsh(session.hasSsh) { share(Backup.exportMarkdown(listOf(session))) } }
             entry(tr("삭제", "Delete"), Palette.Error, onDelete)
         }
     }
@@ -170,10 +176,11 @@ private fun BackupButtons(vm: ChatViewModel) {
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) vm.importBackup(it)
     }
+    fun export(launch: () -> Unit) = vm.revealSsh(vm.sessions.any { it.hasSsh }, launch)
     Text(tr("전체 백업", "Back up all"), Modifier.padding(top = 14.dp, start = 12.dp), fontSize = 12.sp, color = Palette.Faint)
     Row {
-        TextButton({ exportJson.launch("nodus-backup.json") }) { Text(tr("JSON 저장", "Save JSON")) }
-        TextButton({ exportMarkdown.launch("nodus-backup.md") }) { Text(tr("Markdown 저장", "Save Markdown")) }
+        TextButton({ export { exportJson.launch("nodus-backup.json") } }) { Text(tr("JSON 저장", "Save JSON")) }
+        TextButton({ export { exportMarkdown.launch("nodus-backup.md") } }) { Text(tr("Markdown 저장", "Save Markdown")) }
     }
     // 파일 관리자마다 JSON의 MIME 타입을 다르게 보고하므로 모든 파일을 허용하고 내용으로 검증한다.
     TextButton({ import.launch(arrayOf("*/*")) }) { Text(tr("JSON 백업 불러오기", "Import JSON backup")) }

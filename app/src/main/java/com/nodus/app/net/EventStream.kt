@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -36,6 +37,9 @@ sealed interface StreamEvent {
         val ownKeyCost: Double = 0.0,
     ) : StreamEvent
 }
+
+/** OkHttp는 한 서버에 동시에 5개까지만 보내고 나머지는 말없이 줄을 세운다. 조각 40개와 Planner, 잔액 조회가 함께 나갈 수 있게 늘린다. */
+internal fun manyStreams() = Dispatcher().apply { maxRequestsPerHost = 48 }
 
 /** 요청을 보내고 [read]가 읽은 이벤트를 차례로 내보낸다. 수집을 취소하면 awaitClose가 HTTP 연결을 끊는다. */
 internal fun eventStream(

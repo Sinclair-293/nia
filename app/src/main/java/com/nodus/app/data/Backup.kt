@@ -4,6 +4,8 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.makeTitle
 import com.nodus.app.net.count
 import com.nodus.app.net.dbl
 import com.nodus.app.net.int
@@ -73,6 +75,11 @@ object Backup {
                 append("\n### $who\n\n${message.content}\n")
                 message.attachments.forEach { append(tr("\n첨부: ${it.name}\n", "\nAttachment: ${it.name}\n")) }
                 message.error?.let { append("\n> $it\n") }
+                // 합치지 않은 글에는 조각의 결과가 그대로 들어 있다.
+                message.parallel?.takeIf { it.merged }?.pieces?.forEachIndexed { i, piece ->
+                    append(tr("\n#### 조각 ${i + 1}: ${piece.title}\n", "\n#### Part ${i + 1}: ${piece.title}\n"))
+                    append("\n${piece.answer.content}\n")
+                }
                 message.citations.forEach { append("\n- [${it.title}](${it.url})") }
                 if (message.citations.isNotEmpty()) append("\n")
             }
@@ -84,7 +91,7 @@ object Backup {
         val updated = o.dbl("updatedAt")?.toLong() ?: now
         return ChatSession(
             id = o.str("id")?.takeIf { safeId.matches(it) } ?: UUID.randomUUID().toString(),
-            title = o.str("title") ?: tr("가져온 대화", "Imported chat"),
+            title = o.str("title")?.let(::withoutCommand) ?: tr("가져온 대화", "Imported chat"),
             model = o.str("model").orEmpty(),
             createdAt = o.dbl("createdAt")?.toLong() ?: updated,
             updatedAt = updated,
@@ -92,6 +99,9 @@ object Backup {
             pinned = o.str("pinned") == "true",
         )
     }
+
+    /** 1.22.0까지는 SSH 결과로 시작한 대화의 제목에 명령이 들어갔다. 제목은 잠겨도 보인다. */
+    private fun withoutCommand(title: String) = if (title.startsWith(Ssh.PREFIX)) makeTitle(title) else title
 
     /**
      * 메시지 ID는 화면 목록(LazyColumn)의 key라서 한 대화 안에서 겹치면 앱이 종료된다.
@@ -110,7 +120,58 @@ object Backup {
         return decodeVersion(o).copy(versions = versions, versionIndex = (o.int("versionIndex") ?: 0).coerceIn(0, versions.size))
     }
 
-    private fun decodeVersion(o: JsonObject) = ChatMessage(
+    private fun decodeVersion(o: JsonObject) = decodeAnswer(o).copy(parallel = o.obj("parallel")?.let(::decodeParallel))
+
+    private fun decodeParallel(o: JsonObject): Parallel? {
+        val pieces = o.items("pieces").filter { it.isJsonObject }.take(Parallel.MAX_PLANNED).map {
+            val p = it.asJsonObject
+            Piece(
+                title = p.str("title").orEmpty(),
+                task = p.str("task").orEmpty(),
+                messages = p.strings("messages"),
+                files = p.strings("files"),
+                model = p.str("model").orEmpty(),
+                turns = p.items("turns").filter { turn -> turn.isJsonObject }.map { turn -> decodeAnswer(turn.asJsonObject) },
+                answer = p.obj("answer")?.let(::decodeAnswer) ?: ChatMessage(role = Role.ASSISTANT),
+                started = p.str("started") == "true",
+                done = p.str("done") == "true",
+                seconds = p.money("seconds") ?: 0.0,
+                after = p.numbers("after"),
+                skipped = p.str("skipped") == "true",
+            )
+        }
+        if (pieces.isEmpty()) return null
+        return Parallel(
+            pieces = pieces.mapIndexed { i, piece -> piece.copy(after = piece.after.filter { it in pieces.indices && it != i }) },
+            limit = (o.int("limit") ?: 1).coerceIn(1, Parallel.MAX_PLANNED),
+            judge = o.obj("judge")?.let(::decodeAnswer) ?: ChatMessage(role = Role.ASSISTANT),
+            merger = o.str("merger").orEmpty(),
+            merge = o.obj("merge")?.let(::decodeAnswer),
+            repair = o.obj("repair")?.let(::decodeAnswer),
+            report = o.obj("report")?.let {
+                MergeReport(it.count("lost") ?: 0, it.strings("added"), it.strings("misplaced"), it.numbers("uncited"))
+            },
+            requests = o.count("requests") ?: 0,
+            seconds = o.money("seconds") ?: 0.0,
+            earlierCost = o.money("earlierCost") ?: 0.0,
+            goals = o.items("goals").filter { it.isJsonObject }.map {
+                val g = it.asJsonObject
+                Goal(g.str("text").orEmpty(), g.str("met") == "true", g.numbers("evidence"))
+            },
+            facts = o.items("facts").filter { it.isJsonObject }.take(Parallel.MAX_FACTS).map {
+                val f = it.asJsonObject
+                Fact(f.int("piece") ?: 0, f.str("text").orEmpty())
+            },
+            todo = o.strings("todo"),
+            plans = o.items("plans").filter { it.isJsonObject }.map { decodeAnswer(it.asJsonObject) },
+        )
+    }
+
+    private fun JsonObject.numbers(key: String) = strings(key).mapNotNull(String::toIntOrNull)
+
+    private fun JsonObject.strings(key: String) = items(key).filter { it.isJsonPrimitive }.map { it.asString }
+
+    private fun decodeAnswer(o: JsonObject) = ChatMessage(
         id = o.str("id") ?: UUID.randomUUID().toString(),
         role = o.str("role")?.takeIf { it == Role.USER || it == Role.ASSISTANT } ?: Role.NOTICE,
         content = o.str("content").orEmpty(),
@@ -151,7 +212,7 @@ object Backup {
         memories = o.items("memories").filter { it.isJsonObject }
             .mapNotNull { it.asJsonObject.str("text") }.map { MemoryItem(text = it) },
         preferences = o.str("preferences").orEmpty(),
-        formatChips = o.items("formatChips").filter { it.isJsonPrimitive }.map { it.asString },
+        formatChips = o.strings("formatChips"),
         customFormat = o.str("customFormat").orEmpty(),
     )
 }
