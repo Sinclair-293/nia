@@ -167,6 +167,7 @@ enum class Verdict { NONE, CONFIRMED, REFUTED }
  * @property quote 근거로 옮겨 적은 출력
  * @property proven [quote]가 그 조각이 실행한 명령의 출력에 그대로 있는지. 모델의 말이 아니라 앱이 대조한 것이다.
  * @property verdict 재검증한 결과. 이것도 근거가 재검증한 조각의 출력에 있을 때만 적는다.
+ * @property asset 어느 자산의 것인지 Worker가 밝힌 이름. 지도에서 그 아래에 둔다.
  */
 data class Finding(
     val piece: Int = 0,
@@ -174,6 +175,7 @@ data class Finding(
     val quote: String = "",
     val proven: Boolean = false,
     val verdict: Verdict = Verdict.NONE,
+    val asset: String = "",
 )
 
 /**

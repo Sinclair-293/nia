@@ -418,9 +418,17 @@ class ParallelWork(
                 if (piece.retest.isEmpty()) work.copy(facts = work.facts + facts, findings = Evidence.join(work.findings, read))
                 else Evidence.recheckGoals(work.copy(facts = work.facts + facts, findings = Evidence.judge(work.findings, read, piece.retest)))
             }
-            val assets = withContext(Dispatchers.Default) { Evidence.assets(answer, System.currentTimeMillis()) }
-            if (assets.isNotEmpty() && shell != null) {
-                if (shell.record && config.settings.parallelMap) maps.add(shell.server, assets) else scratch = Evidence.merge(scratch, assets, ServerMap.MAX)
+            val now2 = work(sessionId, messageId)
+            if (shell != null && now2 != null) {
+                val assets = withContext(Dispatchers.Default) { Evidence.assets(answer, System.currentTimeMillis()) }
+                if (shell.record && config.settings.parallelMap) {
+                    if (assets.isNotEmpty()) maps.add(shell.server, assets)
+                    // 발견과 판정을 알아낸 즉시 지도에 반영한다. 끝나기 전에 멈춰도 남는다.
+                    if (read.isNotEmpty()) withContext(Dispatchers.Default) {
+                        maps.correct(shell.server, Evidence.disproved(now2))
+                        maps.add(shell.server, Evidence.anchored(now2, maps.of(shell.server), System.currentTimeMillis()))
+                    }
+                } else if (assets.isNotEmpty()) scratch = Evidence.merge(scratch, assets, ServerMap.MAX)
             }
             if (facts.isNotEmpty() || read.isNotEmpty() && piece.retest.isEmpty()) onFact()
         }

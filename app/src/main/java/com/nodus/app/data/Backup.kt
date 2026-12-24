@@ -169,7 +169,7 @@ object Backup {
                 val f = it.asJsonObject
                 Finding(
                     f.int("piece") ?: 0, f.str("text").orEmpty(), f.str("quote").orEmpty(),
-                    proven = f.str("proven") == "true", verdict = Verdict.entries.firstOrNull { v -> v.name == f.str("verdict") } ?: Verdict.NONE,
+                    proven = f.str("proven") == "true", verdict = Verdict.entries.firstOrNull { v -> v.name == f.str("verdict") } ?: Verdict.NONE, asset = f.str("asset").orEmpty(),
                 )
             },
             fixes = o.items("fixes").filter { it.isJsonObject }.take(Parallel.MAX_FIXES).mapNotNull {

@@ -17,9 +17,9 @@ object Evidence {
     /** Worker에게 주는 규칙 */
     const val RULE =
         "Report each thing you found that matters for the goals on its own line, once you have seen the output that proves it: " +
-            "FINDING: one sentence with the exact value and place | EVIDENCE: one line copied exactly from a command's output. " +
-            "The app compares the evidence with your real output, so never retype it from memory or print it yourself. " +
-            "Report the parts of the server you come to know, one line each: ASSET: kind | name | what it belongs to | short note. For example: ASSET: port | 22/tcp | sshd | open to all addresses. "
+            "FINDING: one sentence with the exact value and place | EVIDENCE: one line copied exactly from a command's output | ASSET: the name of the server part it is about. " +
+            "The app compares the evidence with your real output, so never retype it from memory or print it yourself. The ASSET part is optional but helps; use the same name you report below. " +
+            "Report the parts of the server you come to know, one line each, from the widest to the narrowest so they link up: ASSET: kind | name | what it belongs to | short note. For example: ASSET: service | nginx | | web server, then ASSET: port | 80/tcp | nginx | open to all addresses. "
 
     /** 재검증하는 Worker에게 맡기는 일의 앞부분 */
     private const val RETEST =
@@ -43,6 +43,16 @@ object Evidence {
     private val assetLine = Regex("(?m)^[ \\t>*-]*ASSET:[ \\t*]*(\\S.*)$")
     private val verdictLine = Regex("(?m)^[ \\t>*-]*VERDICT:[ \\t*]*F(\\d{1,4})[ \\t*:]*(CONFIRMED|REFUTED)\\b(.*)$")
     private val evidence = Regex("\\|[ \\t*]*EVIDENCE:[ \\t*]*")
+    private val anchorMark = Regex("\\|[ \\t*]*ASSET:[ \\t*]*")
+
+    /** 발견 줄을 본문, 근거, 자산 앵커로 나눈다. EVIDENCE와 ASSET은 어느 순서로 와도 된다. */
+    private fun split(line: String): Triple<String, String, String> {
+        val anchorAt = anchorMark.find(line)
+        val anchor = anchorAt?.let { clean(line.substring(it.range.last + 1).substringBefore('|'), MAX_NAME) }.orEmpty()
+        val rest = if (anchorAt == null) line else line.removeRange(anchorAt.range.first, line.indexOf('|', anchorAt.range.last).let { if (it < 0) line.length else it })
+        val parts = rest.split(evidence, limit = 2)
+        return Triple(clean(parts[0], MAX_TEXT).trimEnd('|', ' '), quoted(parts.getOrNull(1)), anchor)
+    }
 
     // ---- 근거 대조 ----
 
@@ -71,10 +81,8 @@ object Evidence {
      * @param turns 그 조각이 지금까지 실행한 과정
      */
     fun findings(answer: String, piece: Int, turns: List<ChatMessage>): List<Finding> = lines(findingLine, answer).mapNotNull { match ->
-        val parts = match.groupValues[1].split(evidence, limit = 2)
-        val text = clean(parts[0], MAX_TEXT).trimEnd('|', ' ')
-        val quote = quoted(parts.getOrNull(1))
-        if (text.isEmpty()) null else Finding(piece, text, quote, supports(quote, turns))
+        val (text, quote, anchor) = split(match.groupValues[1])
+        if (text.isEmpty()) null else Finding(piece, text, quote, supports(quote, turns), asset = anchor)
     }.toList()
 
     /** [known]에 [new]를 더한다. 이미 있는 것은, 근거가 이번에 처음 맞았을 때만 바꾼다. */
@@ -193,8 +201,7 @@ object Evidence {
      */
     fun anchored(work: Parallel, assets: List<Asset>, now: Long): List<Asset> = work.findings.indices.filter { holds(work, it) }.map { i ->
         val finding = work.findings[i]
-        val place = assets.filter { it.kind != FINDING && it.name.length >= MIN_NAME && (finding.text.contains(it.name, ignoreCase = true) || finding.quote.contains(it.name, ignoreCase = true)) }.maxByOrNull { it.name.length }
-        Asset(FINDING, findingName(finding), place?.name.orEmpty(), if (finding.verdict == Verdict.CONFIRMED) "confirmed by a separate re-check" else "seen in real output, not re-checked", now)
+        Asset(FINDING, findingName(finding), parentOf(finding, assets), if (finding.verdict == Verdict.CONFIRMED) "confirmed by a separate re-check" else "seen in real output, not re-checked", now)
     }
 
     /** 이번 작업에서 틀린 것으로 드러나 지도에서 뺄 발견 */
@@ -202,6 +209,14 @@ object Evidence {
         .map { Correction(Correction.Kind.ASSET, wrong = "$FINDING ${findingName(work.findings[it])}") }
 
     private fun findingName(finding: Finding) = clean(Secrets.mask(finding.text), MAX_NAME)
+
+    /** 발견이 속한 자산의 이름. Worker가 밝힌 앵커를 먼저 보고, 없으면 본문·근거에 나오는 자산 이름 가운데 가장 긴 것을 쓴다. */
+    private fun parentOf(finding: Finding, assets: List<Asset>): String {
+        val named = assets.filter { it.kind != FINDING }
+        if (finding.asset.isNotEmpty()) named.firstOrNull { it.name.equals(finding.asset, ignoreCase = true) }?.let { return it.name }
+        return named.filter { it.name.length >= MIN_NAME && (finding.text.contains(it.name, ignoreCase = true) || finding.quote.contains(it.name, ignoreCase = true)) }
+            .maxByOrNull { it.name.length }?.name.orEmpty()
+    }
 
     private fun wrong(work: Parallel, i: Int) = work.findings[i].verdict == Verdict.REFUTED || Fixes.of(work.fixes, Correction.Kind.FINDING, i) != null
 
