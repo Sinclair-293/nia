@@ -52,6 +52,7 @@ fun NodusApp(vm: ChatViewModel) {
             Screen.MEMORY -> MemoryScreen(vm)
             Screen.ABOUT -> AboutScreen(vm)
             Screen.SSH_LOG -> SshLogScreen(vm)
+            Screen.CVE -> CveScreen(vm)
         }
         // 창과 경고가 잠금 화면 위에 뜨지 않게 한다. 잠금을 풀면 표시된다.
         if (vm.covered) LockScreen(vm) else Dialogs(vm)

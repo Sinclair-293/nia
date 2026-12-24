@@ -72,6 +72,7 @@ import com.nodus.app.state.ArtifactState
 import com.nodus.app.state.BackupTool
 import com.nodus.app.state.ComposerState
 import com.nodus.app.state.Conversations
+import com.nodus.app.state.CveState
 import com.nodus.app.state.GitHubState
 import com.nodus.app.state.ModelCall
 import com.nodus.app.state.ModelCatalog
@@ -194,6 +195,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val sshLog = SshLog(app, viewModelScope)
     val ssh = SshState(viewModelScope, config, lock, sshLog, show)
     val github = GitHubState(viewModelScope, { settings }, ::toast)
+
+    /** OSV로 폰에서 직접 CVE를 조회하는 상태 */
+    val cve = CveState(viewModelScope)
 
     /** 화면이 꺼지면 항상 잠근다. 이 신호는 앱이 실행 중일 때 등록한 수신기에만 온다. */
     private val screenOff = object : BroadcastReceiver() {

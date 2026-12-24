@@ -32,6 +32,13 @@ fun SettingsScreen(vm: ChatViewModel) {
         CreditsSection(vm)
         Section(tr("GitHub 연동", "GitHub")) { GitHubForm(vm) }
         SshSection(vm)
+        Section(tr("CVE 조회 (OSV)", "CVE lookup (OSV)")) {
+            Hint(tr(
+                "pip·npm 등 패키지의 알려진 취약점을 폰이 osv.dev에 직접 조회합니다. 패키지 목록은 AI 제공사로 가지 않습니다.",
+                "Your phone queries osv.dev directly for known vulnerabilities in pip/npm and other packages. The package list does not go to the AI provider.",
+            ))
+            SoftButton({ vm.screen = Screen.CVE }, Modifier.fillMaxWidth()) { Text(tr("CVE 조회 열기", "Open CVE lookup")) }
+        }
         LockSection(vm)
         DangerSection(vm)
         ModelsSection(vm)
