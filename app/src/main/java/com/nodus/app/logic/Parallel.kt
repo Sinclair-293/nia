@@ -335,7 +335,7 @@ The tasks ran in stages, and later tasks may correct earlier ones.
                 answer = piece.answer.copy(error = piece.answer.error ?: reason),
             )
         }
-        val settled = work.copy(pieces = pieces, planning = false)
+        val settled = work.copy(pieces = pieces, planning = false, refining = false)
         return message.copy(parallel = settled, content = if (settled.merged) settled.merge!!.content else join(pieces))
     }
 }

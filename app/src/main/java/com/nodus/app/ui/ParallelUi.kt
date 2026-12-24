@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.Correction
+import com.nodus.app.data.Criteria
 import com.nodus.app.data.Goal
 import com.nodus.app.data.MergeReport
 import com.nodus.app.data.Parallel
@@ -116,6 +117,18 @@ fun ParallelSection(vm: ChatViewModel) {
             "답을 끝까지 받아야 시작할 수 있어, 추론 강도를 조절할 수 있는 모델이면 채팅 설정보다 약하게 부릅니다.",
             "Nothing starts until this answer is complete, so models with adjustable reasoning are called with less of it than in chat.",
         ))
+        if (s.parallelPlan) {
+            Toggle(tr("일을 다듬어서 맡기기 (Refiner)", "Refine tasks first (refiner)"), tr(
+                "Planner가 정한 새 일을 다른 AI가 구체적인 순서와 성공·실패 기준으로 다듬어 Worker에게 줍니다. 근거가 틀렸거나 겹치는 일은 이유와 함께 Planner에게 돌려보냅니다. 새 일이 생길 때마다 요청이 1번 더 나갑니다.",
+                "Another AI turns the planner's new tasks into concrete steps with success and failure criteria before workers get them, and sends back tasks that rest on wrong information or repeat others. Adds 1 request each time new tasks appear.",
+            ), s.parallelRefine) { on -> vm.updateSettings { it.copy(parallelRefine = on) } }
+            if (s.parallelRefine) {
+                ModelRow(vm, tr("다듬을 모델 (Refiner)", "Model that refines (refiner)"), s.refineModel, keyOnly = true) { id -> vm.updateSettings { it.copy(parallelRefiner = id) } }
+                Problem(vm, s.refineModel)
+                if (s.parallelRefiner.isEmpty()) Hint(tr("계획할 모델과 같습니다. Planner보다 성능이 좋은 모델을 고르면 효과가 큽니다.", "Same as the model that plans. It helps most when it is stronger than the planner."))
+                else TextAction(tr("Refiner를 계획할 모델과 같게", "Use the planning model as refiner")) { vm.updateSettings { it.copy(parallelRefiner = "") } }
+            }
+        }
         ModelRow(vm, tr("결과를 모아 합칠 모델", "Model that merges the results"), s.mergeModel, keyOnly = true) { id -> vm.updateSettings { it.copy(parallelMerge = id) } }
         Problem(vm, s.mergeModel)
         if (s.parallelMerge.isEmpty()) Hint(if (s.parallelPlan) tr("계획할 모델과 같습니다.", "Same as the model that plans.") else tr("판단하는 모델과 같습니다.", "Same as the model that decides."))
@@ -155,7 +168,7 @@ fun ParallelSection(vm: ChatViewModel) {
             "Parts that run commands resend their earlier steps with every request. Above this many tokens, the oldest output is shortened first. Smaller is cheaper but forgets more.",
         ))
         BackgroundStatus()
-        OtherCompanies(vm, (0..<s.modelSlots).map(s::pieceModel) + s.judgeModel + s.mergeModel)
+        OtherCompanies(vm, (0..<s.modelSlots).map(s::pieceModel) + s.judgeModel + s.mergeModel + listOfNotNull(s.refineModel.takeIf { s.parallelPlan && s.parallelRefine }))
     }
 }
 
@@ -228,6 +241,7 @@ fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
                 }
                 if (draft.planned) {
                     Goals(draft.goals, judged = false)
+                    if (draft.question != null) RefinerNote(draft.judged, draft.pieces)
                     if (draft.question == null) Text(
                         if (draft.pieces.isEmpty()) tr("지금까지의 결과를 Planner에게 보내 다음 일을 정합니다.", "The results so far are sent to the planner, which decides what to do next.")
                         else tr("끝내지 못한 조각을 다시 실행하고, 그 결과를 보고 이어서 계획합니다.", "Unfinished parts run again, and planning continues from their results."),
@@ -240,6 +254,7 @@ fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
                         Text("${draft.indexes[i] + 1}. ${piece.title}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
                         if (piece.after.isNotEmpty()) Meta(afterText(piece))
                         Hint(piece.task)
+                        CriteriaText(piece.criteria)
                         Meta(context(vm, draft, piece), maxLines = 6)
                         val ran = piece.commands
                         if (ran > 0) Meta(tr("명령 ${ran}개를 실행한 데서 이어서 합니다", "Continues after the $ran command(s) already run"), maxLines = 2)
@@ -350,7 +365,8 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
     if (work.findings.isNotEmpty()) Findings(vm, work, inset)
     if (work.fixes.isNotEmpty()) Corrections(vm, work, inset)
     if (streaming) {
-        val state = if (work.report != null) tr("원본과 다른 곳을 고치는 중", "Correcting what differs from the originals")
+        val state = if (work.refining) tr("새 일을 다듬는 중", "Refining the new tasks")
+        else if (work.report != null) tr("원본과 다른 곳을 고치는 중", "Correcting what differs from the originals")
         else if (work.planning) tr("결과를 보고 다음 일을 계획하는 중", "Planning the next tasks from the results")
         else if (work.pieces.all { it.done }) tr("합치는 중", "Merging") else tr(
             "조각 ${work.pieces.count { it.done }}/${work.pieces.size} 끝남",
@@ -358,12 +374,16 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
         )
         return Column(inset, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             PlannerNote(work)
+            RefinerNote(work, work.pieces)
             if (vm.canHint(message)) HintField(vm, message, work)
             Meta(state, strong = true)
             tokens(work)?.let { Meta(tr("지금까지 토큰 $it", "$it tokens so far")) }
         }
     }
-    Column(inset) { PlannerNote(work) }
+    Column(inset, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        PlannerNote(work)
+        RefinerNote(work, work.pieces)
+    }
     if (work.capped) Hint(tr(
         "토큰 한도에 닿아 하던 일을 정리했습니다. 이어서 하면 한도만큼 더 씁니다. 한도는 설정의 병렬 작업에서 바꿉니다.",
         "The token limit was reached, so the work was wrapped up. Continuing uses up to that many more. Change the limit under Parallel work in Settings.",
@@ -473,6 +493,27 @@ private fun PlannerNote(work: Parallel) {
     else if (error != ChatMessage.STOPPED) ErrorText(tr("다시 계획하지 못해 새 일을 더하지 않았습니다. $error", "Could not plan again, so no new tasks were added. $error"))
 }
 
+/** Refiner가 다듬은 일의 수와, 시작하지 않고 돌려보낸 일. 다듬지 못했으면 그 이유를 알린다. */
+@Composable
+private fun RefinerNote(work: Parallel, pieces: List<Piece>) {
+    if (work.refines.isEmpty()) return
+    val refined = pieces.count { it.asked.isNotEmpty() }
+    if (refined > 0) Hint(tr("Refiner: 일 ${refined}개를 다듬음", "Refiner: refined $refined task(s)"))
+    work.refines.flatMap { it.content.lines() }.filter { it.isNotBlank() }.forEach { Hint(tr("Planner에게 돌려보냄 · $it", "Sent back to the planner · $it")) }
+    val error = work.refines.last().error ?: return
+    if (error != ChatMessage.STOPPED) ErrorText(tr("다듬지 못해 Planner가 적은 그대로 맡겼습니다. $error", "Could not refine, so the planner's tasks were used as they are. $error"))
+}
+
+/** Refiner가 정한 판정 기준 */
+@Composable
+private fun CriteriaText(criteria: Criteria, modifier: Modifier = Modifier) {
+    if (criteria.isEmpty) return
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        listOf(tr("성공", "Success") to criteria.success, tr("실패", "Failure") to criteria.failure, tr("멈출 때", "Stop when") to criteria.stop)
+            .filter { it.second.isNotEmpty() }.forEach { (name, text) -> Hint("$name: $text") }
+    }
+}
+
 /** 합친 글을 원본과 대조한 결과. 이상이 없어도 무엇까지 확인했는지 적는다. */
 @Composable
 private fun MergeReportText(report: MergeReport, planned: Boolean, modifier: Modifier) {
@@ -510,8 +551,8 @@ private fun summary(work: Parallel): String {
     val pieceTime = work.pieces.sumOf { it.seconds }
     val tokens = tokens(work)
     return tr(
-        "요청 ${work.requests}번${if (work.plans.isEmpty()) "" else " (다시 계획 ${work.plans.size}번)"} · 동시 ${if (work.limit >= Parallel.MAX_PLANNED) "제한 없음" else "${work.limit}개까지"} · 걸린 시간 ${time(work.seconds)} (조각 시간의 합 ${time(pieceTime)})${if (tokens == null) "" else " · 토큰 $tokens"} · ${formatUsd(work.cost)}",
-        "${work.requests} requests${if (work.plans.isEmpty()) "" else " (${work.plans.size} for planning)"} · ${if (work.limit >= Parallel.MAX_PLANNED) "no limit" else "up to ${work.limit}"} at a time · took ${time(work.seconds)} (parts add up to ${time(pieceTime)})${if (tokens == null) "" else " · $tokens tokens"} · ${formatUsd(work.cost)}",
+        "요청 ${work.requests}번${if (work.plans.isEmpty()) "" else " (다시 계획 ${work.plans.size}번)"}${if (work.refines.isEmpty()) "" else " (다듬기 ${work.refines.size}번)"} · 동시 ${if (work.limit >= Parallel.MAX_PLANNED) "제한 없음" else "${work.limit}개까지"} · 걸린 시간 ${time(work.seconds)} (조각 시간의 합 ${time(pieceTime)})${if (tokens == null) "" else " · 토큰 $tokens"} · ${formatUsd(work.cost)}",
+        "${work.requests} requests${if (work.plans.isEmpty()) "" else " (${work.plans.size} for planning)"}${if (work.refines.isEmpty()) "" else " (${work.refines.size} for refining)"} · ${if (work.limit >= Parallel.MAX_PLANNED) "no limit" else "up to ${work.limit}"} at a time · took ${time(work.seconds)} (parts add up to ${time(pieceTime)})${if (tokens == null) "" else " · $tokens tokens"} · ${formatUsd(work.cost)}",
     )
 }
 
@@ -546,6 +587,7 @@ private fun PieceRow(vm: ChatViewModel, index: Int, piece: Piece) {
         if (open) {
             val inset = Modifier.padding(horizontal = 14.dp)
             if (piece.retest.isEmpty() || !vm.sshCovered) Hint(piece.task, inset)
+            CriteriaText(piece.criteria, inset)
             if (piece.from.isNotEmpty()) Meta(tr("알려진 사실에서 시작한 일", "Started from a reported fact"), inset)
             if (vm.sshCovered && piece.showsSsh) return@Column Box(inset.padding(bottom = 10.dp)) { LockedBlock(vm) }
             Turns(vm, piece.turns)

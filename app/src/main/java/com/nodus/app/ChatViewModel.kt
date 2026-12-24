@@ -735,7 +735,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         judging = true
         begin {
             val (verdict, record) = try {
-                parallel.judge(messages, parallel.judgeRequest(messages, server, planned) ?: return@begin discardCopies(message), planned)
+                parallel.judge(messages, parallel.judgeRequest(messages, server, planned) ?: return@begin discardCopies(message), planned, server)
             } catch (e: CancellationException) {
                 discardCopies(message)
                 throw e
@@ -868,7 +868,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (failed.isEmpty() && !work.planned) return
         val server = workerServer
         val pieces = failed.map { i ->
-            work.pieces[i].let { Piece(it.title, it.task, it.messages, it.files, it.model, if (server != null) it.turns else emptyList(), after = it.after, from = it.from, retest = it.retest) }
+            work.pieces[i].let { Piece(it.title, it.task, it.messages, it.files, it.model, if (server != null) it.turns else emptyList(), after = it.after, from = it.from, retest = it.retest, asked = it.asked, criteria = it.criteria) }
         }
         parallelDraft = ParallelDraft(current.id, "", pieces, failed, messageId = message.id, server = server, goals = work.goals, merger = work.merger)
     }

@@ -141,6 +141,8 @@ object Backup {
                 skipped = p.str("skipped") == "true",
                 from = p.numbers("from"),
                 retest = p.numbers("retest"),
+                asked = p.str("asked").orEmpty(),
+                criteria = p.obj("criteria")?.let { c -> Criteria(c.str("success").orEmpty(), c.str("failure").orEmpty(), c.str("stop").orEmpty()) } ?: Criteria(),
             )
         }
         if (pieces.isEmpty()) return null
@@ -184,6 +186,8 @@ object Backup {
             earlierTokens = o.long("earlierTokens"),
             capped = o.str("capped") == "true",
             plans = o.items("plans").filter { it.isJsonObject }.map { decodeAnswer(it.asJsonObject) },
+            refines = o.items("refines").filter { it.isJsonObject }.map { decodeAnswer(it.asJsonObject) },
+            returned = o.strings("returned"),
         )
     }
 

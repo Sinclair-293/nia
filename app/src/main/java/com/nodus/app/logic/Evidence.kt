@@ -241,6 +241,36 @@ object Evidence {
             work.facts.indices.filter { Fixes.of(work.fixes, Correction.Kind.FACT, it) != null }.map { "$FACT ${noteName(work.facts[it].text)}" })
             .map { Correction(Correction.Kind.ASSET, wrong = it) }
 
+    /** 자산 하나를 두고 어느 조각이 무엇이라고 적었는지. 나중에 적은 것이 뒤다. */
+    data class Report(val piece: Int, val name: String, val note: String)
+
+    /** [piece]가 알린 것을 더한다. 같은 조각이 고쳐 적은 것이면 나중 말만 남긴다. */
+    fun report(reports: Map<String, List<Report>>, piece: Int, assets: List<Asset>): Map<String, List<Report>> = assets.filter { it.note.isNotEmpty() }.fold(reports) { all, asset ->
+        val name = label(asset)
+        val key = name.lowercase()
+        all + (key to all[key].orEmpty().filter { it.piece != piece } + Report(piece, name, asset.note))
+    }
+
+    /** Planner가 바로잡은 자산은 더 묻지 않는다. */
+    fun settled(reports: Map<String, List<Report>>, fixes: List<Correction>): Map<String, List<Report>> =
+        reports - fixes.filter { it.kind == Correction.Kind.ASSET }.map { it.wrong.lowercase() }.toSet()
+
+    /** 마지막에 적은 말이 다른 조각의 말과 다르고, 편드는 조각도 없는 자산들. Planner에게 보낼 줄이다. */
+    fun clashes(reports: Map<String, List<Report>>): List<String> = reports.values.mapNotNull { said ->
+        val last = said.lastOrNull() ?: return@mapNotNull null
+        val others = said.filter { it.piece != last.piece }
+        val other = others.lastOrNull() ?: return@mapNotNull null
+        if (others.any { agree(it.note, last.note) }) null
+        else "- ${last.name}: task ${other.piece + 1} said \"${other.note}\"; task ${last.piece + 1} later said \"${last.note}\"\n"
+    }.takeLast(MAX_CLASHES)
+
+    /** 한쪽이 다른 쪽을 더 자세히 적은 것이면 같은 말로 본다. */
+    private fun agree(a: String, b: String): Boolean {
+        fun words(text: String) = text.lowercase().split(Regex("[^\\p{L}\\p{N}._/-]+")).filter { it.isNotEmpty() }.toSet()
+        val (x, y) = words(a) to words(b)
+        return x.containsAll(y) || y.containsAll(x)
+    }
+
     /** 전에 한 작업이 남긴 것. 이번 작업의 발견과 사실은 Planner에게 따로 보내므로 뺀다. */
     fun earlier(assets: List<Asset>, work: Parallel): List<Asset> {
         val own = work.findings.mapTo(mutableSetOf()) { FINDING to noteName(it.text) }
@@ -274,6 +304,7 @@ object Evidence {
 
     /** 이보다 짧은 이름은 다른 말의 일부일 수 있어 잇지 않는다. */
     private const val MIN_NAME = 3
+    private const val MAX_CLASHES = 10
 
     /** Planner가 지도의 것을 가리킬 때 쓰는 이름 */
     fun label(asset: Asset) = "${asset.kind} ${asset.name}"

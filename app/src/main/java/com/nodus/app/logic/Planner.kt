@@ -148,7 +148,7 @@ New tasks are numbered on from the last task shown. messages and files: only num
     // ---- 다시 계획 ----
 
     /** 더 맡길 수 있는 일의 수. 앱이 만든 재검증은 세지 않는다. */
-    private fun room(pieces: List<Piece>) =
+    internal fun room(pieces: List<Piece>) =
         minOf(Parallel.MAX_PLANNED - pieces.count { it.retest.isEmpty() }, Parallel.MAX_PIECES - pieces.size).coerceAtLeast(0)
 
     /** 전에 한 작업들이 남긴 서버의 구성 */
@@ -159,8 +159,9 @@ New tasks are numbered on from the last task shown. messages and files: only num
      * Planner에게 보내는 지금까지의 상황
      * @param messages 처음에 계획할 때 쓴 대화. 마지막이 사용자의 요청이다.
      * @param assets 서버에 대해 알고 있는 것. 최근 것이 앞이다.
+     * @param clashes 같은 자산을 두고 Worker들이 다르게 적은 것
      */
-    fun report(messages: List<ChatMessage>, work: Parallel, running: Set<Int>, assets: List<Asset> = emptyList()): String = buildString {
+    fun report(messages: List<ChatMessage>, work: Parallel, running: Set<Int>, assets: List<Asset> = emptyList(), clashes: List<String> = emptyList()): String = buildString {
         append("[User's request, ${Splitter.names(messages)}]\n${masked(messages.last().content, REQUEST_CHARS)}\n\n[Goals]\n")
         work.goals.forEachIndexed { i, goal -> append("${i + 1}. ${goal.text}\n") }
         if (work.hints.isNotEmpty()) append("\n[Instructions the user added later]\n").append(hintLines(work.hints))
@@ -168,6 +169,8 @@ New tasks are numbered on from the last task shown. messages and files: only num
         if (work.facts.isNotEmpty()) append("\n[Facts reported so far]\n").append(factLines(work, work.facts.indices, numbered = true))
         if (work.findings.isNotEmpty()) append("\n[Findings, with what the app verified]\n").append(Evidence.list(work.findings, FACTS_CHARS, work.fixes))
         mapNote(Evidence.earlier(assets, work), MAP_CHARS).takeIf { it.isNotEmpty() }?.let { append("\n").append(it) }
+        if (clashes.isNotEmpty()) append("\n[Workers reported these parts of the server differently. The later report is on the map. It may be only wording, a change, or a mistake: if it matters, have it checked or correct it]\n").append(clashes.joinToString(""))
+        if (work.returned.isNotEmpty()) append("\n[Sent back by the refiner, not started]\n").append(work.returned.joinToString("") { "- $it\n" })
         val room = (RESULTS_CHARS / work.pieces.count { it.done }.coerceAtLeast(1)).coerceIn(MIN_RESULT, MAX_RESULT)
         work.pieces.forEachIndexed { i, piece ->
             val state = when {
@@ -178,7 +181,9 @@ New tasks are numbered on from the last task shown. messages and files: only num
                 piece.after.isNotEmpty() -> "waiting for ${piece.after.joinToString { "${it + 1}" }}"
                 else -> "waiting"
             }
-            append("\n[Task ${i + 1}: ${piece.title}] $state\n${masked(piece.task, TASK_CHARS)}\n")
+            // Refiner가 여럿으로 나눈 일은 원래 글이 같으므로, 나눈 뒤의 글로 구별하게 한다.
+            val split = piece.asked.isEmpty() || work.pieces.count { it.asked == piece.asked } > 1
+            append("\n[Task ${i + 1}: ${piece.title}] $state\n${masked(if (split) piece.task else piece.asked, TASK_CHARS)}\n${Refiner.lines(piece.criteria)}")
             if (piece.done && piece.answer.content.isNotBlank()) append("Result:\n${masked(piece.answer.content, room)}\n")
             Fixes.of(work.fixes, Correction.Kind.TASK, i)?.let { append("Your correction:\n").append(Fixes.lines(listOf(it))) }
         }
@@ -199,7 +204,7 @@ New tasks are numbered on from the last task shown. messages and files: only num
         val tasks = root.arr("add")?.toList().orEmpty()
         val room = room(known)
         // 실패했거나 뺀 일은 같은 글로 다시 맡길 수 있다.
-        val seen = known.indices.filterNot { known[it].done && !known[it].ok }.associateByTo(mutableMapOf()) { same(known[it].task) }
+        val seen = known.indices.filterNot { known[it].done && !known[it].ok }.associateByTo(mutableMapOf()) { same(known[it].asked.ifEmpty { known[it].task }) }
         val added = mutableListOf<Piece>()
         // 모델이 센 번호. 어긋난 일을 빼면 뒤의 자리가 당겨지므로 따로 적어 둔다.
         val placed = mutableMapOf<Int, Int>()
@@ -251,7 +256,7 @@ New tasks are numbered on from the last task shown. messages and files: only num
     private fun hintLines(hints: List<String>) = hints.joinToString("") { "- $it\n" }
 
     /** 새 사실부터 [FACTS_CHARS]까지 담는다. 순서는 알린 대로 둔다. [numbered]면 몇 번째 사실인지 붙인다. */
-    private fun factLines(work: Parallel, places: Iterable<Int>, numbered: Boolean = false): String {
+    internal fun factLines(work: Parallel, places: Iterable<Int>, numbered: Boolean = false): String {
         var left = FACTS_CHARS
         return places.map { i ->
             val fact = work.facts[i]
@@ -330,13 +335,14 @@ New tasks are numbered on from the last task shown. messages and files: only num
             if (work.findings.isNotEmpty() && piece.retest.isEmpty()) append("\n[Findings so far]\n").append(Evidence.list(work.findings, FACTS_CHARS, work.fixes))
             append("\n")
             append(if (base.content.startsWith("[Context")) base.content else "[Your task]\n${base.content}")
+            append(Refiner.workerNote(piece.criteria))
         }
         return base.copy(content = text)
     }
 
     // ---- 읽기 ----
 
-    private fun json(reply: String): JsonObject? {
+    internal fun json(reply: String): JsonObject? {
         val from = reply.indexOf('{')
         if (from < 0) return null
         return runCatching { JsonParser.parseString(reply.substring(from, maxOf(from, reply.lastIndexOf('}') + 1))).asJsonObject }.getOrNull()
@@ -350,7 +356,7 @@ New tasks are numbered on from the last task shown. messages and files: only num
     }?.take(MAX_TODO)
 
     /** 다른 AI에게 넘길 글. 자른 뒤에 가리면 잘린 자리에 걸린 비밀의 뒷부분을 알아보지 못하므로, 먼저 가린다. */
-    private fun masked(text: String, max: Int) = excerpt(Secrets.mask(text), max)
+    internal fun masked(text: String, max: Int) = excerpt(Secrets.mask(text), max)
 
     private fun note(piece: Piece, max: Int) = excerpt(oneLine(Secrets.mask(piece.answer.content)), max)
 

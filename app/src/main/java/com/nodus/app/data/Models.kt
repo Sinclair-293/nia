@@ -87,6 +87,11 @@ data class ChatMessage(
     }
 }
 
+/** Refiner가 정한 판정 기준. 정하지 않은 것은 비어 있다. */
+data class Criteria(val success: String = "", val failure: String = "", val stop: String = "") {
+    val isEmpty: Boolean get() = success.isEmpty() && failure.isEmpty() && stop.isEmpty()
+}
+
 /**
  * 따로 처리하는 조각 하나
  * @property messages 이 조각에만 함께 보낸 이전 메시지의 ID
@@ -101,6 +106,7 @@ data class ChatMessage(
  * @property skipped 할 필요가 없어져 시작하지 않고 뺐는지
  * @property from 이 일을 하게 만든 사실이 몇 번째인지(0부터). Planner가 밝힌 것이다.
  * @property retest 다른 조각의 발견을 재검증하는 조각이면 그 발견들이 몇 번째인지(0부터). 앱이 만든다.
+ * @property asked Refiner가 다듬기 전에 Planner가 적은 일. 다듬지 않았으면 비어 있다.
  */
 data class Piece(
     val title: String = "",
@@ -117,6 +123,8 @@ data class Piece(
     val skipped: Boolean = false,
     val from: List<Int> = emptyList(),
     val retest: List<Int> = emptyList(),
+    val asked: String = "",
+    val criteria: Criteria = Criteria(),
 ) {
     val ok: Boolean get() = done && !skipped && answer.error == null && answer.content.isNotBlank()
 
@@ -222,6 +230,9 @@ data class Asset(val kind: String = "", val name: String = "", val parent: Strin
  * @property hints 도는 동안 사용자가 더한 지시
  * @property tokens 지금까지 보내고 받은 토큰. 캐시에서 읽은 것도 센다.
  * @property earlierTokens 마지막으로 시작하거나 이어서 하기 전까지 쓴 토큰. 한도는 그 뒤에 쓴 것만 센다.
+ * @property refining 새 일을 다듬는 중인지. [planning]인 동안에만 켜진다.
+ * @property refines 새 일을 다듬은 호출들. content에는 돌려보낸 일과 그 이유만 남긴다.
+ * @property returned Refiner가 돌려보내 시작하지 않은 일과 그 이유. Planner가 다시 계획할 때 본다.
  * @property capped 토큰 한도에 닿아 새 일을 시작하지 않고 마무리했는지
  */
 data class Parallel(
@@ -246,6 +257,9 @@ data class Parallel(
     val tokens: Long = 0,
     val earlierTokens: Long = 0,
     val capped: Boolean = false,
+    val refining: Boolean = false,
+    val refines: List<ChatMessage> = emptyList(),
+    val returned: List<String> = emptyList(),
 ) {
     /** Planner가 결과를 보며 이어서 계획하는 작업인지 */
     val planned: Boolean get() = goals.isNotEmpty()
@@ -253,9 +267,9 @@ data class Parallel(
     /** 합친 글을 끝까지 받았는지 */
     val merged: Boolean get() = merge != null && merge.error == null && merge.content.isNotBlank()
 
-    val cost: Double get() = earlierCost + pieces.sumOf { it.cost } + (listOf(judge) + plans + listOfNotNull(merge, repair)).sumOf { it.cost ?: 0.0 }
+    val cost: Double get() = earlierCost + pieces.sumOf { it.cost } + (listOf(judge) + plans + refines + listOfNotNull(merge, repair)).sumOf { it.cost ?: 0.0 }
 
-    fun has(id: String): Boolean = judge.id == id || merge?.id == id || repair?.id == id || plans.any { it.id == id } || pieces.any { it.has(id) }
+    fun has(id: String): Boolean = judge.id == id || merge?.id == id || repair?.id == id || (plans + refines).any { it.id == id } || pieces.any { it.has(id) }
 
     fun update(id: String, change: (ChatMessage) -> ChatMessage): Parallel = copy(
         pieces = pieces.map { it.update(id, change) },
@@ -263,6 +277,7 @@ data class Parallel(
         merge = merge?.let { if (it.id == id) change(it) else it },
         repair = repair?.let { if (it.id == id) change(it) else it },
         plans = plans.map { if (it.id == id) change(it) else it },
+        refines = refines.map { if (it.id == id) change(it) else it },
     )
 
     /** 다시 합치기 전에 합친 글을 버린다. 든 비용은 남긴다. */
@@ -382,6 +397,9 @@ data class AppSettings(
     val parallelMore: List<String> = emptyList(),
     /** 나눌 수 있는지 판단할 모델. 비어 있으면 조각과 같다. */
     val parallelJudge: String = "",
+    /** Planner가 맡길 일을 Worker에게 주기 전에 다듬을지와, 다듬을 모델. 모델이 비어 있으면 계획하는 모델과 같다. */
+    val parallelRefine: Boolean = false,
+    val parallelRefiner: String = "",
     /** 결과를 합칠 모델. 비어 있으면 판단하는 모델과 같다. */
     val parallelMerge: String = "",
     /** 병렬 작업 하나에 쓸 토큰. 넘기 전에 새 일을 멈추고 마무리한다. 0이면 제한이 없다. */
@@ -412,6 +430,7 @@ data class AppSettings(
         parallelMore.getOrNull(index % modelSlots - 1).orEmpty().trim().ifEmpty { pieceModel }
 
     val judgeModel: String get() = parallelJudge.trim().ifEmpty { pieceModel }
+    val refineModel: String get() = parallelRefiner.trim().ifEmpty { judgeModel }
     val mergeModel: String get() = parallelMerge.trim().ifEmpty { judgeModel }
 
     /** 켜져 있고 등록한 서버도 있으면 그 서버 */
