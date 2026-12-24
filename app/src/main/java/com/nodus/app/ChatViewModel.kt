@@ -367,6 +367,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val fallbacks: List<String> get() = models.route().drop(1)
 
     /** 웹 검색이 자동일 때 정말 모델이 검색할지를 정하는지. 아니면 질문마다 검색한다. */
+    fun reachesWeb(model: String): Boolean = models.reachesWeb(model)
+
     val searchesByTool: Boolean get() = models.canSearchByTool(models.route())
     val primaryInfo by derivedStateOf { models.find(settings.primaryModel) }
     val keyMissing: Boolean get() = models.keyMissing

@@ -38,12 +38,15 @@ import com.nodus.app.data.Verdict
 import com.nodus.app.data.SshServer
 import com.nodus.app.logic.Fixes
 import com.nodus.app.logic.Netcat
+import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.contextLabel
 import com.nodus.app.logic.find
 import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.isFree
 import com.nodus.app.logic.parseSegments
+import com.nodus.app.logic.searchMode
 import com.nodus.app.logic.showsSsh
 import com.nodus.app.logic.telemetry
 import com.nodus.app.state.ParallelDraft
@@ -68,9 +71,15 @@ fun ParallelSection(vm: ChatViewModel) {
                 "명령을 실행하는 조각이 찾은 것을, 끝난 뒤 다른 조각이 직접 명령을 실행해 다시 확인합니다. 모델을 여럿 고르면 찾은 것과 다른 모델에 맡깁니다. 요청이 더 듭니다.",
                 "After a part that runs commands finishes, another part checks what it found by running its own commands. If you chose several models, a different one is used. Takes more requests.",
             ), s.parallelRetest) { on -> vm.updateSettings { it.copy(parallelRetest = on) } }
+            Toggle(tr("웹 검색과 문서 읽기", "Search the web and read documents"), tr(
+                "Worker가 필요할 때 웹을 검색하고, 공식 문서와 PDF 논문을 열어 읽습니다. 요청 하나에 검색 ${WebSearch.MAX_SEARCHES}번, 문서 ${WebSearch.MAX_PAGES}개까지이고 검색 요금과 읽은 만큼의 토큰이 더 듭니다. 채팅의 웹 검색도 함께 켜지고 꺼집니다.",
+                "Workers search the web when needed and open official docs and PDF papers to read them. Up to ${WebSearch.MAX_SEARCHES} searches and ${WebSearch.MAX_PAGES} documents per request; searches and the tokens read are billed. This also turns web search in chat on and off.",
+            ), s.searchMode != SearchMode.OFF) { on -> vm.updateSettings { it.copy(webSearch = (if (on) SearchMode.AUTO else SearchMode.OFF).name) } }
+            val blind = if (s.searchMode == SearchMode.OFF) emptyList() else (0 until s.modelSlots).map(s::pieceModel).distinct().filter { it.isNotEmpty() && !vm.reachesWeb(it) }
+            if (blind.isNotEmpty()) Hint(tr("웹을 쓸 수 없는 조각 모델: ${blind.joinToString()}", "Part models that cannot use the web: ${blind.joinToString()}"))
             Toggle(tr("서버 지도 기억", "Remember the server map"), tr(
-                "조각들이 알아낸 서비스, 포트, 파일과 발견을 이 기기에 남겨 다음 작업의 Planner에게 보냅니다. 임시 대화의 것은 남기지 않습니다. 등록한 서버 아래에서 보고 지울 수 있습니다.",
-                "Keeps the services, ports, files, and findings from parts on this device and sends them to the planner of the next job. Nothing is kept from temporary chats. View or erase it under your server.",
+                "조각들이 알아낸 서비스, 포트, 파일, 발견, 사실을 이 기기에 남겨 다음 작업의 Planner에게 보냅니다. 임시 대화의 것은 남기지 않습니다. 등록한 서버 아래에서 보고 지울 수 있습니다.",
+                "Keeps the services, ports, files, findings, and facts from parts on this device and sends them to the planner of the next job. Nothing is kept from temporary chats. View or erase it under your server.",
             ), s.parallelMap) { on -> vm.updateSettings { it.copy(parallelMap = on) } }
         }
         Text(tr("동시에 실행할 조각", "Parts at the same time"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -251,6 +260,7 @@ fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
                     "호출 ${draft.calls - 1}개${if (draft.server != null) " 이상이" else "가"} 나갑니다 (조각 ${draft.pieces.size} + 합치기 1). 합친 글이 원본과 다르면 고치는 호출이 1개 더 나갑니다. 동시에 ${limit}개까지, 호출마다 최대 ${minutes(Parallel.TIME_LIMIT)}입니다.",
                     "This makes ${if (draft.server != null) "at least " else ""}${draft.calls - 1} calls (${draft.pieces.size} for parts + 1 to merge), and 1 more to correct the merged answer if it differs from the originals. Up to $limit at a time, at most ${minutes(Parallel.TIME_LIMIT)} each.",
                 ), fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                if (draft.planned && vm.settings.searchMode != SearchMode.OFF) Meta(tr("필요하면 웹을 검색하고 문서를 읽음", "Searches the web and reads documents when needed"), maxLines = 2)
                 val tokens = vm.settings.parallelTokens
                 if (tokens > 0) Meta(tr("토큰 한도 ${contextLabel(tokens)} · 가까워지면 새 일을 멈추고 마무리", "Token limit ${contextLabel(tokens)} · wraps up when close"), maxLines = 2)
                 if (draft.pieces.any { vm.catalog.find(it.model)?.isFree == true }) Hint(tr(

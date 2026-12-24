@@ -10,6 +10,7 @@ import com.nodus.app.logic.PromptCache
 import com.nodus.app.logic.ReasoningEffort
 import com.nodus.app.logic.RefusalDetector
 import com.nodus.app.logic.SearchMode
+import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.reasoningFor
 import com.nodus.app.logic.sameModel
@@ -49,6 +50,7 @@ class ModelCall(
      * @property share 남은 돈을 나눠 쓰는 요청 수
      * @property retries 요청이 몰려 거절당했을 때 기다렸다가 다시 보낼 횟수
      * @property others 요청이 몰려 거절당했을 때 기다리지 않고 대신 맡길 모델이 있는지
+     * @property web 필요하면 웹을 검색하고 문서를 읽게 할지. 쓸 수 없는 모델이면 웹 없이 보낸다. [settings]의 웹 검색은 꺼 둔다.
      * @property cacheSession 이어서 여러 번 보낼 대화면 그 ID. 앞부분을 제공사의 캐시에 저장한다.
      */
     data class Request(
@@ -62,10 +64,17 @@ class ModelCall(
         val cacheSession: String? = null,
         val retries: Int = 0,
         val others: () -> Boolean = { false },
+        val web: Boolean = false,
     )
 
     /** 요청이 몰려 거절한 모델과, 다시 맡겨 볼 시각 */
     private val resting = mutableMapOf<String, Long>()
+
+    /** 웹 도구를 거부한 모델과, 다시 줘 볼 시각. 명령마다 거부당하면 요청이 두 배로 나간다. */
+    private val offline = mutableMapOf<String, Long>()
+
+    /** 지금 이 모델에 웹 도구를 줄 수 있는지 */
+    fun reachesWeb(model: String): Boolean = catalog.reachesWeb(model) && (offline[model] ?: 0) <= SystemClock.elapsedRealtime()
 
     /** 방금 요청이 몰려 거절한 모델이라 쉬게 두는지 */
     fun isResting(model: String): Boolean = (resting[model] ?: 0) > SystemClock.elapsedRealtime()
@@ -85,19 +94,22 @@ class ModelCall(
         val answer = AnswerBuilder(model, null)
         val blank = ChatMessage(id = id, role = Role.ASSISTANT, model = model)
         var lastChange = 0L
+        val web = request.web && reachesWeb(model)
         var options = Options(
-            searchTool = settings.searchMode == SearchMode.AUTO && direct == null && catalog.canSearchByTool(listOf(model)),
+            pages = web,
+            searchTool = web || settings.searchMode == SearchMode.AUTO && direct == null && catalog.canSearchByTool(listOf(model)),
             caching = request.cacheSession != null && PromptCache.supports(settings, model),
             summary = direct != null,
             reasoning = reasoningFor(info, ReasoningEffort.of(settings.reasoningEffort)),
         )
 
         fun body(): JsonObject {
+            val budget = spending.available?.div(request.share)
             val built = ChatRequest.build(
                 settings = settings,
                 model = model,
                 fallbacks = emptyList(),
-                systemPrompt = request.system,
+                systemPrompt = if (options.pages) request.system + "\n\n" + WebSearch.workerRule(search = budget == null || budget > 0) else request.system,
                 history = request.history,
                 maxTokens = request.plan.maxTokens ?: info?.maxOutput.takeIf { direct != null },
                 includeSampling = options.sampling,
@@ -105,7 +117,8 @@ class ModelCall(
                 vision = catalog.readsImages(model),
                 cacheSession = request.cacheSession.takeIf { options.caching },
                 searchTool = options.searchTool,
-                budget = spending.available?.div(request.share),
+                pageTokens = if (options.pages) WebSearch.pageTokens(info?.contextLength) else null,
+                budget = budget,
                 maxPrice = request.plan.maxPrice,
                 readFile = files::read,
             )
@@ -142,7 +155,9 @@ class ModelCall(
                             delay((RETRY_DELAY * retries).coerceAtMost(MAX_DELAY))
                             continue
                         }
-                        options = options.without(e) ?: throw e
+                        val next = options.without(e) ?: throw e
+                        if (options.pages && !next.pages) offline[model] = SystemClock.elapsedRealtime() + OFFLINE
+                        options = next
                     }
                 }
             }
@@ -166,7 +181,7 @@ class ModelCall(
             onChange(answer.applyTo(blank))
             if (direct != null) answer.cost?.let(spending::addDirect)
             else spending.record(settings.apiKey.trim(), answer.generationId, answer.cost, answer.ownKeyCost, onLate)
-            val countable = settings.searchMode == SearchMode.OFF && request.history.none { m -> m.attachments.any { it.isPdf || it.isImage } }
+            val countable = settings.searchMode == SearchMode.OFF && !options.pages && request.history.none { m -> m.attachments.any { it.isPdf || it.isImage } }
             val actual = answer.promptTokens
             if (actual != null && countable && sameModel(answer.served, model)) tokens.learn(model, request.system, request.history, actual)
         }
@@ -182,6 +197,7 @@ class ModelCall(
         /** 거절한 모델을 쉬게 두는 시간. 하루 한도에 걸렸으면 길게 둔다. */
         const val REST = 60_000L
         const val DAILY_REST = 3_600_000L
+        const val OFFLINE = 600_000L
     }
 
     private fun timeLimit(seconds: Int): String {

@@ -116,6 +116,9 @@ class ModelCatalog(
     /** 검색할지를 모델에게 맡길 수 있는 요청인지. 도구를 모르는 모델이 하나라도 섞이면 질문마다 검색하는 방식을 쓴다. */
     fun canSearchByTool(models: List<String>): Boolean = models.all { !it.trim().endsWith(":online") && find(it)?.tools == true }
 
+    /** 병렬 작업의 조각을 맡았을 때 스스로 웹을 검색하고 문서를 읽을 수 있는 모델인지 */
+    fun reachesWeb(model: String): Boolean = directProvider(model) == null && canSearchByTool(listOf(model))
+
     /** 제공사의 키가 등록돼 있어 OpenRouter를 거치지 않고 직접 연결할 제공사. 아니면 null이다. */
     fun directProvider(model: String, settings: AppSettings = config.settings): Provider? =
         Provider.of(model, find(model)?.restricted == true)?.takeIf { it.key(settings).isNotEmpty() }

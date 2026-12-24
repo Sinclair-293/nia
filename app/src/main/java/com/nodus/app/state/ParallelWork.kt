@@ -22,13 +22,16 @@ import com.nodus.app.logic.Pieces
 import com.nodus.app.logic.Planner
 import com.nodus.app.logic.PromptBuilder
 import com.nodus.app.logic.ReasoningEffort
+import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.Secrets
 import com.nodus.app.logic.Splitter
 import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.Ssh
 import com.nodus.app.logic.TokenBudget
+import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.isFree
 import com.nodus.app.logic.quickEffort
+import com.nodus.app.logic.searchMode
 import com.nodus.app.tr
 import java.io.IOException
 import java.util.UUID
@@ -141,6 +144,21 @@ class ParallelWork(
     private fun plain() = config.settings.copy(webSearch = "OFF", sshEnabled = false)
 
     /**
+     * 조각에 쓸 설정
+     * @param tools 웹 검색을 켜면 조각이 스스로 검색하고 문서를 읽는지. 그러면 질문마다 검색하는 방식은 쓰지 않는다.
+     *   명령을 실행하는 조각에서는 출력을 보낼 때마다 그 출력으로 검색하게 된다.
+     */
+    private fun workerSettings(shell: Boolean, tools: Boolean) = config.settings.copy(sshEnabled = shell).let { if (tools) it.copy(webSearch = SearchMode.OFF.name) else it }
+
+    private val webOn: Boolean get() = config.settings.searchMode != SearchMode.OFF
+
+    /** Planner의 지침에 덧붙일, 조각이 웹을 쓸 수 있다는 말. 쓸 수 없으면 비어 있다. */
+    private fun webNote(): String {
+        val s = config.settings
+        return if (webOn && (0 until s.modelSlots).any { call.reachesWeb(s.pieceModel(it)) }) "\n\n" + WebSearch.PLAN_NOTE else ""
+    }
+
+    /**
      * 판단할 요청. 보낼 수 없으면 이유를 알리고 null을 돌려준다.
      * @param server 조각이 명령을 스스로 실행할 서버. 실행하지 않으면 null이다.
      * @param planned 한 번 나누고 끝내지 않고 Planner가 이끌게 할지
@@ -152,7 +170,7 @@ class ParallelWork(
         val message = ChatMessage(role = Role.USER, content = known.ifEmpty { null }?.plus("\n").orEmpty() + withContext(Dispatchers.IO) { Splitter.transcript(messages, files::read) })
         val plan = check.plan(listOf(message), listOf(settings.judgeModel), settings) ?: return null
         val prompt = when {
-            planned -> Planner.START_PROMPT + "\n\n" + Planner.room(settings.workers) + if (shell) "\n\n" + Planner.SHELL_NOTE else ""
+            planned -> Planner.START_PROMPT + "\n\n" + Planner.room(settings.workers) + (if (shell) "\n\n" + Planner.SHELL_NOTE else "") + webNote()
             else -> if (shell) Splitter.PROMPT + "\n\n" + Splitter.SHELL_NOTE else Splitter.PROMPT
         }
         return ModelCall.Request(settings.judgeModel, PromptBuilder.withLanguage(prompt), listOf(message), settings, plan, JUDGE_SECONDS)
@@ -194,15 +212,16 @@ class ParallelWork(
             if (safe[i] == built[i]) piece else piece.copy(title = Secrets.mask(piece.title), task = Secrets.mask(piece.task))
         }
         val copies = safe.flatMap { it.attachments } - built.flatMap { it.attachments }.toSet()
-        val settings = config.settings.copy(sshEnabled = draft.server != null)
-        val system = PromptBuilder.build(settings, config.personalization, autoRun = draft.server != null) + "\n\n" + Pieces.RULE
+        val shell = draft.server != null
+        val settings = workerSettings(shell, tools = shell)
+        val system = PromptBuilder.build(settings, config.personalization, autoRun = shell) + "\n\n" + Pieces.RULE
         val requests = pieces.mapIndexed { i, piece ->
             val plan = check.plan(listOf(safe[i]), listOf(piece.model), settings, share = draft.calls)
             if (plan == null) {
                 composer.deleteUnused(copies)
                 return null
             }
-            ModelCall.Request(piece.model, system, listOf(safe[i]), settings, plan, Parallel.TIME_LIMIT, draft.calls)
+            ModelCall.Request(piece.model, system, listOf(safe[i]), settings, plan, Parallel.TIME_LIMIT, draft.calls, web = shell && webOn)
         }
         return Ready(requests, pieces, copies)
     }
@@ -242,7 +261,7 @@ class ParallelWork(
      * @return 보낼 수 없으면 이유를 알리고 null을 돌려준다.
      */
     fun workers(draft: ParallelDraft, messages: List<ChatMessage>): Int? {
-        val settings = config.settings.copy(sshEnabled = draft.server != null)
+        val settings = workerSettings(draft.server != null, tools = true)
         val request = messages.takeLast(1).map { it.copy(attachments = emptyList()) } // 첨부는 받는 조각이 시작할 때 본다.
         val models = draft.pieces.map { it.model }.ifEmpty { listOf(settings.pieceModel) }.distinct()
         val output = if (settings.maxTokens > 0) minOf(settings.maxTokens, ROOMY_OUTPUT) else ROOMY_OUTPUT
@@ -375,11 +394,13 @@ class ParallelWork(
         val safe = checking.withLock { secrets.checkAll(listOf(tr("조각 ${index + 1}", "Part ${index + 1}") to message)) }?.single()
             ?: return fail(tr("비밀로 보이는 값이 있어 보내지 않았습니다.", "Not sent because it seems to contain secrets."))
         try {
-            val settings = config.settings.copy(sshEnabled = shell != null)
+            val settings = workerSettings(shell != null, tools = true)
             val plan = check.plan(listOf(safe), listOf(piece.model), settings, share)
                 ?: return fail(tr("잔액이나 사용 한도 또는 모델의 문제로 보내지 못했습니다.", "Could not be sent because of your balance, usage limit, or the model."))
             val system = PromptBuilder.build(settings, config.personalization, autoRun = shell != null) + "\n\n" + Planner.RULE
-            runPiece(sessionId, messageId, index, ModelCall.Request(piece.model, system, listOf(safe), settings, plan, Parallel.TIME_LIMIT, share, retries = RETRIES), shell, Board(sessionId, messageId, index, now, shell, onFact))
+            // 재검증은 명령의 출력만 보고 판단한다.
+            val web = webOn && piece.retest.isEmpty()
+            runPiece(sessionId, messageId, index, ModelCall.Request(piece.model, system, listOf(safe), settings, plan, Parallel.TIME_LIMIT, share, retries = RETRIES, web = web), shell, Board(sessionId, messageId, index, now, shell, onFact))
         } finally {
             composer.deleteUnused(safe.attachments - message.attachments.toSet())
         }
@@ -503,7 +524,7 @@ class ParallelWork(
         val settings = judgeSettings(careful = true)
         val model = settings.judgeModel
         val plan = check.plan(listOf(message), listOf(model), settings) ?: return Next.STOPPED
-        val prompt = if (shell != null) Planner.STEP_PROMPT + "\n\n" + Planner.SHELL_NOTE else Planner.STEP_PROMPT
+        val prompt = (if (shell != null) Planner.STEP_PROMPT + "\n\n" + Planner.SHELL_NOTE else Planner.STEP_PROMPT) + webNote()
         val request = ModelCall.Request(model, PromptBuilder.withLanguage(prompt), listOf(message), settings, plan, JUDGE_SECONDS, retries = RETRIES)
         val id = UUID.randomUUID().toString()
         fun note(call: ChatMessage, reason: String = "") = changeWork(sessionId, messageId) { work ->

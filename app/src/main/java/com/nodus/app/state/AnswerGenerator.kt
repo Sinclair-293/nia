@@ -54,14 +54,18 @@ internal data class Options(
     val reasoning: ReasoningChoice,
     /** 검색할지를 모델에게 맡긴다. 빼면 질문마다 한 번 검색한다. */
     val searchTool: Boolean,
+    /** 웹 문서도 읽게 한다. 거부당하면 검색까지 빼고, 질문마다 검색하는 방식으로 바꾸지 않는다. */
+    val pages: Boolean = false,
 ) {
     /** 거부당한 항목만 뺀다. 그런 항목 때문에 난 오류가 아니면 null이다. */
     fun without(e: ApiException): Options? {
         fun rejected(names: String, vararg codes: Int = intArrayOf(400)) =
             e.code in codes && Regex(names, RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())
         return when {
+            // 크레딧이 없으면 402, 작업 공간에서 도구를 막았으면 403이 난다. 웹 없이도 일은 할 수 있다.
+            pages && (e.code == 402 || e.code == 403 || rejected(TOOLS, 400, 404)) -> copy(searchTool = false, pages = false)
             // 도구를 지원하는 제공사가 지금 없으면 404가 난다.
-            searchTool && rejected("\\btools?\\b|tool_|server_tools|web_search", 400, 404) -> copy(searchTool = false, caching = false)
+            searchTool && rejected(TOOLS, 400, 404) -> copy(searchTool = false, caching = false)
             // 일부 모델은 temperature/top_p나 둘의 동시 지정을 거부한다.
             sampling && rejected("temperature|top_p|sampling") -> copy(sampling = false)
             caching && rejected("cache_control|session_id") -> copy(caching = false)
@@ -70,6 +74,10 @@ internal data class Options(
             reasoning != ReasoningChoice.Default && rejected("reasoning|effort|thinking") -> copy(reasoning = ReasoningChoice.Default)
             else -> null
         }
+    }
+
+    private companion object {
+        const val TOOLS = "\\btools?\\b|tool_|server_tools|web_search|web_fetch"
     }
 }
 

@@ -30,6 +30,7 @@ object ChatRequest {
     /**
      * fallbacks가 있으면 `models` 배열 라우팅을, 없으면 단일 `model`을 쓴다.
      * @param searchTool 검색할지 모델이 정하게 한다. 아니면 웹 검색이 켜져 있을 때 질문마다 검색한다.
+     * @param pageTokens 웹 문서와 PDF도 주소로 읽게 하려면 문서 하나에서 받을 토큰 수. [searchTool]일 때만 쓴다.
      * @param budget 쓸 수 있는 금액. 모르면 null
      * @param maxPrice 이보다 비싼 모델이나 제공사로는 보내지 않는다.
      * @param cacheSession 이전 대화를 캐시에 저장하려면 대화의 ID. 같은 ID의 요청은 캐시가 있는 같은 제공사로 간다.
@@ -46,6 +47,7 @@ object ChatRequest {
         vision: Boolean = true,
         cacheSession: String? = null,
         searchTool: Boolean = false,
+        pageTokens: Int? = null,
         budget: Double? = null,
         maxPrice: SpendPlanner.MaxPrice? = null,
         readFile: (Attachment) -> ByteArray? = { null },
@@ -80,7 +82,7 @@ object ChatRequest {
                 add("cache_control", JsonObject().apply { addProperty("type", "ephemeral") })
                 addProperty("session_id", cacheSession)
             }
-            if (searchTool) addSearchTool(budget)
+            if (searchTool) addWebTools(budget, pageTokens)
             val engine = PdfEngine.of(settings.pdfEngine).slug
             if (engine.isNotEmpty() && history.any { m -> m.attachments.any { it.isPdf } }) {
                 add("plugins", JsonArray().apply {
@@ -93,9 +95,11 @@ object ChatRequest {
         }
     }
 
-    private fun JsonObject.addSearchTool(budget: Double?) {
+    private fun JsonObject.addWebTools(budget: Double?, pageTokens: Int?) {
+        val broke = budget != null && budget <= 0.0
         add("tools", JsonArray().apply {
-            add(JsonObject().apply {
+            // 검색은 무료 모델에서도 크레딧이 든다. 잔액이 없으면 무료인 문서 읽기만 준다.
+            if (pageTokens == null || !broke) add(JsonObject().apply {
                 addProperty("type", "openrouter:web_search")
                 add("parameters", JsonObject().apply {
                     // 정하지 않으면 모델 제공사의 검색을 쓰기도 하는데, 그중에는 아래 한도를 무시하는 곳이 있다.
@@ -104,13 +108,22 @@ object ChatRequest {
                     addProperty("max_total_results", WebSearch.MAX_RESULTS)
                 })
             })
+            if (pageTokens != null) add(JsonObject().apply {
+                addProperty("type", "openrouter:web_fetch")
+                add("parameters", JsonObject().apply {
+                    // 제공사가 직접 읽는 방식(native)은 길이 한도를 지키지 않는다.
+                    addProperty("engine", if (broke) "openrouter" else "exa")
+                    addProperty("max_uses", WebSearch.MAX_PAGES)
+                    addProperty("max_content_tokens", pageTokens)
+                })
+            })
         })
         add("stop_server_tools_when", JsonArray().apply {
             add(JsonObject().apply {
                 addProperty("type", "step_count_is")
-                addProperty("step_count", WebSearch.MAX_STEPS)
+                addProperty("step_count", if (pageTokens != null) WebSearch.PAGE_STEPS else WebSearch.MAX_STEPS)
             })
-            if (budget != null) add(JsonObject().apply {
+            if (budget != null && (pageTokens == null || !broke)) add(JsonObject().apply {
                 addProperty("type", "max_cost")
                 addProperty("max_cost_in_dollars", budget * WebSearch.BUDGET_SHARE)
             })
