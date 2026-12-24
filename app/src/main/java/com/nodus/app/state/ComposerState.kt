@@ -17,6 +17,8 @@ import com.nodus.app.tr
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /** 입력창에 쓰던 글과 아직 보내지 않은 첨부 파일. */
@@ -37,6 +39,7 @@ class ComposerState(
     /** 사진에서 글자를 읽는 중인지. 끝나면 입력창이 바뀌므로 그동안 보내지 않는다. */
     var scanning by mutableStateOf(false)
         private set
+    private var reading: Job? = null
     val preparing: Boolean get() = attaching || scanning
 
     /** 마지막으로 되돌아간 메시지의 글과 첨부 */
@@ -86,11 +89,18 @@ class ComposerState(
         if (uris.isEmpty() || attaching) return
         attaching = true
         val from = chats.current
-        scope.launch {
+        reading = scope.launch {
             try {
-                uris.forEach {
+                uris.forEach { uri ->
+                    // 파일을 맡은 앱이 답하지 않으면 읽기를 멈출 방법이 없다. 따로 읽게 두어 취소하면 기다리지 않게 한다.
+                    val file = scope.async { files.import(uri) }
+                    val added = try {
+                        file.await()
+                    } catch (e: CancellationException) {
+                        scope.launch { runCatching { files.delete(listOf(file.await())) } }
+                        throw e
+                    }
                     // 읽는 사이 목록이 바뀔 수 있어 다 읽은 뒤의 목록에 더한다.
-                    val added = files.import(it)
                     if (leftTemporary(from)) return@launch files.delete(listOf(added))
                     pending = pending + added
                 }
@@ -102,6 +112,11 @@ class ComposerState(
                 attaching = false
             }
         }
+    }
+
+    /** 오래 걸리는 파일을 기다리지 않는다. 이미 읽은 파일은 남긴다. */
+    fun cancelAttach() {
+        reading?.cancel()
     }
 
     /** 앱 안의 글을 파일로 첨부한다. 같은 저장소 파일을 다시 고르면 최신 내용으로 바꾼다. */

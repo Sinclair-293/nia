@@ -72,7 +72,6 @@ fun LockSection(vm: ChatViewModel) {
                 "인증 없이 서버에 접속합니다. 명령을 허락받는 방식은 바뀌지 않습니다.",
                 "Connects to the server without verification. How commands are approved does not change.",
             ), rules.sshNever) { on -> if (on) warning = true else vm.changeLock { it.copy(sshNever = false) } }
-            if (rules.sshNever) ErrorText(tr("잠금 꺼짐", "Lock is off"))
         }
         Toggle(tr("앱 전체 잠금", "Lock the whole app"), tr(
             "앱을 열 때 인증을 요구하고 대화까지 가립니다. 화면만 가리며, 저장된 대화를 암호화하지는 않습니다.",

@@ -68,3 +68,17 @@ fun sandboxOrigin(seed: String): String {
     val hash = MessageDigest.getInstance("SHA-256").digest(seed.toByteArray())
     return "https://a" + hash.take(16).joinToString("") { "%02x".format(it) } + ".artifact.invalid/"
 }
+
+private const val MAX_NAME = 300
+private const val NAME_END = 80
+
+/**
+ * 다른 앱이 알려 준 파일 이름. AI에게도 그대로 보내므로, 줄바꿈이나 보이지 않는 문자로 파일 이름이 아닌 글을 끼워 넣지 못하게 한다.
+ * 너무 길면 가운데를 줄이고 확장자는 남긴다.
+ */
+fun cleanName(name: String): String {
+    val line = String(CharArray(name.length) { i -> name[i].let { if (it.isISOControl() || it == '\u2028' || it == '\u2029') ' ' else it } })
+    val shown = revealHidden(line).trim()
+    if (shown.length <= MAX_NAME) return shown
+    return takeWhole(shown, MAX_NAME - NAME_END - 1) + "…" + shown.takeLast(NAME_END).trimStart { it.isLowSurrogate() }
+}

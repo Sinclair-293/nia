@@ -82,6 +82,7 @@ fun createSandbox(
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame) return false
             // 사용자가 직접 누른 웹 링크만 외부 브라우저로 넘기고 나머지 이동은 막는다.
+            // POST로 보내는 양식에서는 불리지 않아 다른 페이지가 열릴 수 있지만, 그 페이지에도 위의 제한이 똑같이 적용된다.
             if (request.hasGesture() && request.url.scheme in setOf("http", "https")) {
                 runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
             }

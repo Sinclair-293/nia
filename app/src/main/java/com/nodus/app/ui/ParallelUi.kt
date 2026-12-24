@@ -227,17 +227,13 @@ fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
 @Composable
 private fun ShellWarning(server: SshServer, count: Int, planned: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     if (planned) ErrorText(tr(
-        "매우 위험 · AI가 스스로 할 일을 늘려 가며, 한 번에 ${count}개까지 묻지 않고 서버에서 명령을 실행합니다. 위험한 명령도 마찬가지입니다. 이 서버만 다루라고 지시하지만, 앱이 명령을 막지는 않습니다.",
-        "Very dangerous · AIs keep adding work for themselves, and up to $count at a time run commands on your server without asking, dangerous ones included. They are told to stay on this server, but the app does not block commands.",
+        "매우 위험 · AI가 스스로 일을 늘려 가며, 한 번에 ${count}개까지 묻지 않고 서버에서 명령을 실행합니다. 이 서버만 다루라고 지시하지만 앱이 막지는 않습니다. 횟수 제한이 없고 명령마다 요금이 듭니다.",
+        "Very dangerous · AIs keep adding work for themselves, and up to $count at a time run commands on your server without asking. They are told to stay on this server, but the app does not block commands. There is no limit, and each command costs money.",
     )) else ErrorText(tr(
-        "매우 위험 · AI ${count}개가 각자 명령을 정해 묻지 않고 서버에서 실행합니다. 위험한 명령도 마찬가지이고, 서로 하는 일을 모릅니다.",
-        "Very dangerous · $count AIs each decide on commands and run them on your server without asking, dangerous ones included, and none of them knows what the others do.",
+        "매우 위험 · AI ${count}개가 서로 모른 채 각자 묻지 않고 서버에서 명령을 실행합니다. 횟수 제한이 없고 명령마다 요금이 듭니다.",
+        "Very dangerous · $count AIs run commands on your server without asking, and none of them knows what the others do. There is no limit, and each command costs money.",
     ))
     Meta("${Ssh.target(server)} ~/${Ssh.FOLDER}", maxLines = 3)
-    ErrorText(tr(
-        "횟수 제한이 없고 명령마다 AI를 다시 부르므로, 멈추지 않으면 잔액이나 사용 한도까지 쓸 수 있습니다.",
-        "There is no limit on commands and each one calls the AI again, so unless you stop it, it can use up your balance or usage limit.",
-    ))
 }
 
 @Composable

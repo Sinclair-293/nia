@@ -126,10 +126,6 @@ fun SshSection(vm: ChatViewModel) {
             "Runs commands proposed by the AI on your own Linux server, one at a time, when you approve them",
         ), on) { if (it) reading = true else vm.setSshEnabled(false) }
         if (on) {
-            ErrorText(tr(
-                "허락한 명령은 서버에서 실제로 실행되며 되돌릴 수 없습니다.",
-                "Commands you approve really run on your server and cannot be undone.",
-            ))
             if (never) ErrorText(tr(
                 "잠금 꺼짐 · 잠금 풀린 이 기기를 든 사람은 누구나 서버에서 명령을 실행할 수 있습니다.",
                 "Lock is off · anyone holding this device while it is unlocked can run commands on your server.",

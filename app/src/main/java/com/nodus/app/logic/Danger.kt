@@ -19,17 +19,25 @@ object Danger {
     private val pipeToShell = Regex("""\|[ \t\n]*(?:(?:[\w./]*/)?(?:sudo|exec|nohup|xargs|env)(?:[ \t]+[^ \t\n|;]+){0,4}?[ \t]+)?(?:[\w./]*/)?$SHELL""")
     private val runner = Regex("""$SHELL|(?<![\w.-])(?:eval|source|\.)[ \t]""")
     private val nestedDownload = Regex("""(?:<\(|\$\(|`)[ \t]*(?:curl|wget)(?![\w-])""")
+    private val nestedRunner = Regex("""(?:$SHELL|(?<![\w.-])(?:eval|source|\.)[ \t])[^;|\n]*?(?:<\(|\$\(|`)""")
+    private val decode = Regex("""(?<![\w.-])(?:base(?:64|32)[ \t]+(?:-[\w=-]+[ \t]+){0,3}?(?:-\w*[dD]|--decode)|xxd[ \t]+-\w*r)""")
 
     /** curl … | sh 또는 sh -c "$(curl …)". 정규식 하나로 찾으면 일부러 길게 쓴 명령에서 화면이 멈추므로 나눠서 찾는다. */
     private fun runsDownload(command: String): Boolean =
         command.split(';').any { part -> download.find(part)?.let { pipeToShell.find(part, it.range.last) } != null } ||
             command.split(';', '|').any { part -> runner.find(part)?.let { nestedDownload.find(part, it.range.last) } != null }
 
+    /** echo … | base64 -d | sh, eval "$(echo … | base64 -d)" */
+    private fun runsDecoded(command: String): Boolean = command.split(';').any { part ->
+        val at = decode.find(part)?.range ?: return@any false
+        pipeToShell.find(part, at.last) != null || nestedRunner.find(part)?.let { it.range.first < at.first } == true
+    }
+
     private val rules = listOf(
         Rule(
-            Regex("""(?<![\w.-])rm[ \t](?:[^;&|\n]*[ \t])?(?:-[A-Za-z]*[rR][A-Za-z]*|--recursive)(?![\w-])"""),
-            "rm -r: 폴더를 통째로 지웁니다. 휴지통이 없어 되살릴 수 없습니다.",
-            "rm -r: deletes whole folders. There is no trash, so they cannot be restored.",
+            Regex("""(?<![\w.-])find[ \t][^;|\n]*[ \t]-delete(?![\w-])|(?<![\w.-])rm[ \t](?:[^;&|\n]*[ \t])?(?:-[A-Za-z]*[rR][A-Za-z]*|--recursive)(?![\w-])"""),
+            "rm -r·find -delete: 폴더를 통째로 지웁니다. 휴지통이 없어 되살릴 수 없습니다.",
+            "rm -r / find -delete: deletes whole folders. There is no trash, so they cannot be restored.",
         ),
         Rule(
             Regex("""(?<![\w.-])(?:sudo|doas|pkexec)(?![\w.-])"""),
@@ -40,6 +48,11 @@ object Danger {
             ::runsDownload,
             "curl·wget을 셸로 전달: 인터넷에서 받은 내용을 확인하지 않고 바로 실행합니다.",
             "curl/wget into a shell: runs whatever is downloaded from the internet without checking it.",
+        ),
+        Rule(
+            ::runsDecoded,
+            "감춘 명령 실행(base64 -d 등): 암호처럼 바꿔 적은 글을 풀어 바로 실행합니다. 무엇이 실행되는지 화면에서 확인할 수 없습니다.",
+            "Hidden command (base64 -d and similar): decodes scrambled text and runs it at once. You cannot see on this screen what will run.",
         ),
         Rule(
             Regex("""authorized_keys|(?<![\w.-])ssh-copy-id(?![\w-])"""),

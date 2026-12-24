@@ -9,6 +9,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.nodus.app.logic.RepoLink
+import com.nodus.app.logic.cleanName
 import com.nodus.app.logic.decodeText
 import com.nodus.app.logic.estimateTokens
 import com.nodus.app.logic.imageTokens
@@ -66,7 +67,7 @@ class AttachmentStore(private val context: Context) {
         ))
         save(
             Attachment(
-                name = name,
+                name = cleanName(name),
                 size = bytes.size.toLong(),
                 repoPath = link?.path.orEmpty(),
                 repoSha = link?.sha.orEmpty(),
@@ -132,7 +133,7 @@ class AttachmentStore(private val context: Context) {
     private fun displayName(uri: Uri): String {
         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
-        return name ?: uri.lastPathSegment?.substringAfterLast('/') ?: tr("파일", "file")
+        return cleanName(name ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty()).ifEmpty { tr("파일", "file") }
     }
 
     companion object {

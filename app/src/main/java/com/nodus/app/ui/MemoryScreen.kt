@@ -25,6 +25,7 @@ import com.nodus.app.Screen
 import com.nodus.app.data.MemoryItem
 import com.nodus.app.logic.FORMAT_CHIPS
 import com.nodus.app.logic.PromptBuilder
+import com.nodus.app.logic.Secrets
 import com.nodus.app.tr
 
 @Composable
@@ -39,6 +40,11 @@ fun MemoryScreen(vm: ChatViewModel) {
             tr("모든 대화의 시스템 프롬프트에 아래 내용 포함", "Adds the content below to the system prompt of every chat"),
             p.enabled,
         ) { v -> vm.updatePersonalization { it.copy(enabled = v) } }
+        val secrets = remember(p) { Secrets.find((p.memories.map { it.text } + p.preferences + p.customFormat).joinToString("\n")) }
+        if (secrets.isNotEmpty()) ErrorText(tr(
+            "비밀로 보이는 값이 있습니다: ${secrets.joinToString { it.label }}. 이 화면의 내용은 묻지 않고 질문마다 AI에게 전송되니 지우세요.",
+            "This looks like it contains a secret: ${secrets.joinToString { it.label }}. Everything here is sent to the AI with every question without asking, so remove it.",
+        ))
 
         Section(tr("장기 메모리", "Long-term memory")) {
             p.memories.forEach { item ->

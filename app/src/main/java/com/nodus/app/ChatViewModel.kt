@@ -47,6 +47,7 @@ import com.nodus.app.logic.Netcat
 import com.nodus.app.logic.ReasoningChoice
 import com.nodus.app.logic.ReasoningEffort
 import com.nodus.app.logic.RepoFile
+import com.nodus.app.logic.Secrets
 import com.nodus.app.logic.Segment
 import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.Splitter
@@ -416,6 +417,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val preparing: Boolean get() = composer.preparing || secrets.checking
 
     fun attach(uris: List<Uri>) = composer.attach(uris)
+    fun cancelAttach() = composer.cancelAttach()
 
     /** 입력한 내용을 보내려고 검사하거나 압축하는 중인지. 그동안 첨부를 지우면 내용 없는 첨부가 전송된다. */
     val sending: Boolean get() = compressing || judging || secrets.checking
@@ -480,7 +482,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun renameSession(id: String, title: String) = chats.rename(id, title)
     fun togglePin(id: String) = chats.togglePin(id)
     fun exportBackup(uri: Uri, markdown: Boolean) = backup.export(uri, markdown)
-    fun importBackup(uri: Uri) = backup.import(uri) { setOfNotNull(streamingSessionId, ncSessionId, sshSessionId) }
+    fun importBackup(uri: Uri) = backup.import(uri) { setOfNotNull(streamingSessionId, ncSessionId, sshSessionId, current.id.takeIf { sending }) }
 
     /** 임시 대화는 벗어나는 순간 쓰던 글, 첨부 파일, 고친 코드까지 함께 없앤다. */
     private fun dropTemporary() {
@@ -562,7 +564,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun remember(memory: String): String {
         if (memory.isEmpty()) return tr("오류: 저장할 내용이 없습니다.\n사용법: /기억해 <내용> 또는 /memory <내용>", "Error: Nothing to save.\nUsage: /memory <text>")
         updatePersonalization { it.copy(memories = it.memories + MemoryItem(text = memory)) }
-        return tr("메모리에 저장됨: $memory", "Saved to memory: $memory")
+        return tr("메모리에 저장됨: $memory", "Saved to memory: $memory") + if (Secrets.find(memory).isEmpty()) "" else tr(
+            "\n오류: 비밀로 보이는 값이 있습니다. 메모리는 질문마다 묻지 않고 AI에게 전송되니 메모리 화면에서 지우세요.",
+            "\nError: This looks like it contains a secret. Memory is sent to the AI with every question without asking, so remove it on the memory screen.",
+        )
     }
 
     private fun addNotice(text: String) = chats.append(current.id, ChatMessage(role = Role.NOTICE, content = text))

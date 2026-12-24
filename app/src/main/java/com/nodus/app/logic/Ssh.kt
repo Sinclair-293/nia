@@ -175,9 +175,11 @@ class Excerpt(private val head: Int = 8 * 1024, private val tail: Int = 8 * 1024
     @Synchronized
     fun text(): String {
         if (total == first.size().toLong() + last.size) return plain(first.toByteArray() + last)
-        val end = Secrets.afterCut(last.toString(Charsets.ISO_8859_1)).toByteArray(Charsets.ISO_8859_1) // 글자 하나가 바이트 하나다.
-        val omitted = total - first.size() - end.size
-        return plain(first.toByteArray()) + tr("\n(중간의 ${omitted}바이트 생략)\n", "\n($omitted bytes omitted here)\n") + plain(end)
+        // 글자 하나가 바이트 하나다.
+        val start = Secrets.beforeCut(first.toByteArray().toString(Charsets.ISO_8859_1)).toByteArray(Charsets.ISO_8859_1)
+        val end = Secrets.afterCut(last.toString(Charsets.ISO_8859_1)).toByteArray(Charsets.ISO_8859_1)
+        val omitted = total - start.size - end.size
+        return plain(start) + tr("\n(중간의 ${omitted}바이트 생략)\n", "\n($omitted bytes omitted here)\n") + plain(end)
     }
 
     private fun plain(bytes: ByteArray) =

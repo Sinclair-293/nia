@@ -63,10 +63,7 @@ fun SshRequest(vm: ChatViewModel, block: Segment.Code, ready: Boolean) {
                 problem != null -> ErrorText(problem)
                 else -> {
                     Dangers(dangers)
-                    ErrorText(tr(
-                        "누르면 서버에서 실제로 실행되며 되돌릴 수 없습니다. 출력에 비밀 값이 있으면 AI에게도 전달됩니다.",
-                        "Tapping runs this on your server for real, and it cannot be undone. Any secrets in the output also go to the AI.",
-                    ))
+                    Hint(tr("서버에서 실제로 실행되며 되돌릴 수 없습니다.", "Runs on your server for real and cannot be undone."))
                     Choices {
                         PrimaryButton({ vm.requestSsh(command, ask = true) }, enabled = armed && !vm.busy) { Text(tr("실행하고 AI에게 보내기", "Run and send to AI")) }
                         SoftButton({ vm.requestSsh(command, ask = false) }, enabled = armed && !vm.busy) { Text(tr("실행만", "Run only")) }

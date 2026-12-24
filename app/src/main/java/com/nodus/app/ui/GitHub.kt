@@ -109,7 +109,8 @@ fun GitHubSheet(vm: ChatViewModel) {
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
                 val typed = query.trim()
                 if (github.truncated && typed.isNotEmpty() && typed !in github.paths) {
-                    item(key = "typed:$typed") { RepoRow(vm, typed) }
+                    // 저장소의 경로는 어떤 글이든 될 수 있어 key를 글자로 두지 않는다.
+                    item(key = 0) { RepoRow(vm, typed) }
                 }
                 if (results.isEmpty() && !github.loading && github.error == null) {
                     item {

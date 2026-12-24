@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.cleanName
 import com.nodus.app.logic.makeTitle
 import com.nodus.app.net.count
 import com.nodus.app.net.dbl
@@ -194,7 +195,7 @@ object Backup {
             val id = a.str("id")?.takeIf(safeId::matches) ?: return@mapNotNull null
             Attachment(
                 id = id,
-                name = a.str("name").orEmpty(),
+                name = cleanName(a.str("name").orEmpty()),
                 isPdf = a.str("isPdf") == "true",
                 size = a.money("size")?.toLong() ?: 0,
                 tokens = (a.count("tokens") ?: 0).coerceAtMost(MAX_FILE_TOKENS),

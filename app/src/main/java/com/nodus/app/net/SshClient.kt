@@ -465,11 +465,13 @@ class SshLink internal constructor(private val session: Session, private val tim
                     if (rest.isNotEmpty()) onOutput(rest.toByteArray(Charsets.ISO_8859_1))
                 }
             }
-            if (received > maxBytes) {
+            // 준비를 알리기 전의 글은 명령의 출력이 아니다. 끝없이 보내는 서버 때문에 메모리가 바닥나지 않게 한다.
+            val limit = if (ready == null) MAX_BYTES else maxBytes
+            if (received > limit) {
                 // 신호에 대한 서버의 응답을 받으려면 밀린 출력을 계속 읽어야 한다. 읽은 것은 버린다.
                 thread { if (!stop(call)) channel.disconnect() }
                 runCatching { while (stream.read(buffer) >= 0) continue }
-                throw SshException(tr("출력이 ${maxBytes / 1024 / 1024}MB를 넘어 중단했습니다.", "Stopped: the output went over ${maxBytes / 1024 / 1024} MB."))
+                throw SshException(tr("출력이 ${limit / 1024 / 1024}MB를 넘어 중단했습니다.", "Stopped: the output went over ${limit / 1024 / 1024} MB."))
             }
         }
         // 종료 코드는 출력이 끝난 뒤에 따로 온다.

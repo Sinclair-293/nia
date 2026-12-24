@@ -166,7 +166,10 @@ private fun PendingFiles(vm: ChatViewModel) {
                 }
             }
         }
-        if (vm.attaching) Text(tr("파일 읽는 중", "Reading file"), fontSize = 12.sp, color = Palette.Muted)
+        if (vm.attaching) {
+            Text(tr("파일 읽는 중", "Reading file"), fontSize = 12.sp, color = Palette.Muted)
+            SmallIcon(Icons.Rounded.Close, tr("파일 읽기 취소", "Stop reading the file"), onClick = vm::cancelAttach)
+        }
         if (vm.scanning) Text(tr("사진에서 글자 읽는 중", "Reading text from photo"), fontSize = 12.sp, color = Palette.Muted)
     }
 }
