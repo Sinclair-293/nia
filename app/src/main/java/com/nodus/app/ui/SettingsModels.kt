@@ -114,8 +114,8 @@ fun CachingSection(vm: ChatViewModel) {
             },
         )
         Hint(tr(
-            "Claude 모델에 적용 · 저장할 때 입력 요금 1.25배, 다시 읽을 때 0.1배 이하 · 웹 검색이 '항상'이면 쓰지 않음 · 다른 모델은 제공사가 정한 방식을 따름",
-            "For Claude models · caching costs 1.25x the input price, reading back costs 0.1x or less · not used when web search is Always · other models follow their provider's own method",
+            "Claude 모델에 적용 · 저장할 때 입력 요금 1.25배, 다시 읽을 때 0.1배 이하 · 웹 검색이 '항상'이면 검색하는 요청에는 쓰지 않음 · 다른 모델은 제공사가 정한 방식을 따름",
+            "For Claude models · caching costs 1.25x the input price, reading back costs 0.1x or less · when web search is Always, not used for requests that search · other models follow their provider's own method",
         ))
     }
 }
