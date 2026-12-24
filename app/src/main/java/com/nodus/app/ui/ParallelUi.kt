@@ -145,6 +145,7 @@ fun ParallelSection(vm: ChatViewModel) {
             "명령을 실행하는 조각은 요청마다 앞의 과정을 다시 보냅니다. 이 토큰 수를 넘으면 오래된 출력부터 줄입니다. 작을수록 싸지만 앞의 내용을 잊기 쉽습니다.",
             "Parts that run commands resend their earlier steps with every request. Above this many tokens, the oldest output is shortened first. Smaller is cheaper but forgets more.",
         ))
+        BackgroundStatus()
         OtherCompanies(vm, (0..<s.modelSlots).map(s::pieceModel) + s.judgeModel + s.mergeModel)
     }
 }

@@ -256,6 +256,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 충전하고 돌아왔을 때 잔액이 바로 바뀌게 하고, 저장 공간을 비우고 돌아왔을 때 대화를 다시 저장한다. */
     fun onResume() {
+        // 백그라운드에서 시간 한도에 닿아 서비스가 꺼졌을 수 있다. 켜져 있으면 한도만 새로 센다.
+        if (busy) GenerationService.setActive(getApplication(), true)
         chats.retrySaving()
         spending.refreshBalance()
         models.refreshIfStale()

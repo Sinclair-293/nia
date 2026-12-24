@@ -155,8 +155,12 @@ data class MergeReport(
  */
 data class Goal(val text: String = "", val met: Boolean = false, val evidence: List<Int> = emptyList())
 
-/** 조각이 일하는 도중에 확인해 다른 조각과 Planner에게 바로 알린 사실. [piece]는 알린 조각의 자리(0부터)다. */
-data class Fact(val piece: Int = 0, val text: String = "")
+/**
+ * 조각이 일하는 도중에 확인해 다른 조각과 Planner에게 바로 알린 사실
+ * @property piece 알린 조각의 자리(0부터)
+ * @property asset 무엇에 대한 것인지 Worker가 밝힌 이름. 서버 지도에 있는 것이면 그 아래에 남긴다.
+ */
+data class Fact(val piece: Int = 0, val text: String = "", val asset: String = "")
 
 /** 다른 AI가 같은 것을 직접 다시 확인한 결과. [NONE]이면 아직 확인하지 않았거나 판정하지 못했다. */
 enum class Verdict { NONE, CONFIRMED, REFUTED }
@@ -167,7 +171,7 @@ enum class Verdict { NONE, CONFIRMED, REFUTED }
  * @property quote 근거로 옮겨 적은 출력
  * @property proven [quote]가 그 조각이 실행한 명령의 출력에 그대로 있는지. 모델의 말이 아니라 앱이 대조한 것이다.
  * @property verdict 재검증한 결과. 이것도 근거가 재검증한 조각의 출력에 있을 때만 적는다.
- * @property asset 어느 자산의 것인지 Worker가 밝힌 이름. 지도에서 그 아래에 둔다.
+ * @property asset 무엇에 대한 것인지 Worker가 밝힌 이름. 서버 지도에서 그 아래에 둔다.
  */
 data class Finding(
     val piece: Int = 0,
@@ -193,7 +197,7 @@ data class Correction(val kind: Kind = Kind.FACT, val place: Int = -1, val wrong
 /**
  * 서버에 있는 것 하나. 작업이 끝나도 남아 다음 작업의 Planner가 본다.
  * @property kind 종류. 서비스, 포트, 파일처럼 모델이 정한 말이다.
- * @property parent 이것이 속한 것의 이름. 없으면 비어 있다.
+ * @property parent 이것이 속한 것. 종류와 이름이거나 이름뿐이다. 없으면 비어 있다.
  */
 data class Asset(val kind: String = "", val name: String = "", val parent: String = "", val note: String = "", val time: Long = 0)
 

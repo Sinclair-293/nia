@@ -17,9 +17,9 @@ object Evidence {
     /** Worker에게 주는 규칙 */
     const val RULE =
         "Report each thing you found that matters for the goals on its own line, once you have seen the output that proves it: " +
-            "FINDING: one sentence with the exact value and place | EVIDENCE: one line copied exactly from a command's output | ASSET: the name of the server part it is about. " +
-            "The app compares the evidence with your real output, so never retype it from memory or print it yourself. The ASSET part is optional but helps; use the same name you report below. " +
-            "Report the parts of the server you come to know, one line each, from the widest to the narrowest so they link up: ASSET: kind | name | what it belongs to | short note. For example: ASSET: service | nginx | | web server, then ASSET: port | 80/tcp | nginx | open to all addresses. "
+            "FINDING: one sentence with the exact value and place | EVIDENCE: one line copied exactly from a command's output | ASSET: kind and name of the server part it is about. " +
+            "The app compares the evidence with your real output, so never retype it from memory or print it yourself. " +
+            "Report the parts of the server you come to know, one line each: ASSET: kind | name | kind and name of what it belongs to | short note. For example: ASSET: port | 80/tcp | service nginx | open to all addresses. "
 
     /** 재검증하는 Worker에게 맡기는 일의 앞부분 */
     private const val RETEST =
@@ -45,13 +45,11 @@ object Evidence {
     private val evidence = Regex("\\|[ \\t*]*EVIDENCE:[ \\t*]*")
     private val anchorMark = Regex("\\|[ \\t*]*ASSET:[ \\t*]*")
 
-    /** 발견 줄을 본문, 근거, 자산 앵커로 나눈다. EVIDENCE와 ASSET은 어느 순서로 와도 된다. */
-    private fun split(line: String): Triple<String, String, String> {
-        val anchorAt = anchorMark.find(line)
-        val anchor = anchorAt?.let { clean(line.substring(it.range.last + 1).substringBefore('|'), MAX_NAME) }.orEmpty()
-        val rest = if (anchorAt == null) line else line.removeRange(anchorAt.range.first, line.indexOf('|', anchorAt.range.last).let { if (it < 0) line.length else it })
-        val parts = rest.split(evidence, limit = 2)
-        return Triple(clean(parts[0], MAX_TEXT).trimEnd('|', ' '), quoted(parts.getOrNull(1)), anchor)
+    /** 한 줄을, 무엇에 대한 것인지 밝힌 부분을 뺀 글과 그 이름으로 나눈다. 밝히지 않았으면 이름이 비어 있다. */
+    fun anchor(line: String): Pair<String, String> {
+        val mark = anchorMark.find(line) ?: return line to ""
+        val end = line.indexOf('|', mark.range.last + 1).let { if (it < 0) line.length else it }
+        return line.removeRange(mark.range.first, end).trimEnd('|', ' ', '*') to clean(line.substring(mark.range.last + 1, end), MAX_NAME)
     }
 
     // ---- 근거 대조 ----
@@ -81,8 +79,11 @@ object Evidence {
      * @param turns 그 조각이 지금까지 실행한 과정
      */
     fun findings(answer: String, piece: Int, turns: List<ChatMessage>): List<Finding> = lines(findingLine, answer).mapNotNull { match ->
-        val (text, quote, anchor) = split(match.groupValues[1])
-        if (text.isEmpty()) null else Finding(piece, text, quote, supports(quote, turns), asset = anchor)
+        val (line, asset) = anchor(match.groupValues[1])
+        val parts = line.split(evidence, limit = 2)
+        val text = clean(parts[0], MAX_TEXT).trimEnd('|', ' ')
+        val quote = quoted(parts.getOrNull(1))
+        if (text.isEmpty()) null else Finding(piece, text, quote, supports(quote, turns), asset = asset)
     }.toList()
 
     /** [known]에 [new]를 더한다. 이미 있는 것은, 근거가 이번에 처음 맞았을 때만 바꾼다. */
@@ -107,16 +108,19 @@ object Evidence {
         for (match in lines(verdictLine, answer)) {
             val place = match.groupValues[1].toInt() - 1
             if (place !in piece.retest || place !in all.indices) continue
-            if (!supports(quoted(match.groupValues[3].split(evidence, limit = 2).getOrNull(1)), turns)) continue
+            if (!supports(quoted(anchor(match.groupValues[3]).first.split(evidence, limit = 2).getOrNull(1)), turns)) continue
             all[place] = all[place].copy(verdict = Verdict.valueOf(match.groupValues[2]))
         }
         return all
     }
 
-    /** 답변에 적힌 서버의 구성. 다음 작업에도 보내므로 비밀로 보이는 값을 가린다. */
+    /**
+     * 답변에 적힌 서버의 구성. 다음 작업에도 보내므로 비밀로 보이는 값을 가린다.
+     * 발견과 사실은 앱이 확인하고 적는 것이라, 모델이 그 종류로 적은 것은 받지 않는다.
+     */
     fun assets(answer: String, now: Long): List<Asset> = lines(assetLine, Secrets.mask(answer)).mapNotNull { match ->
         val parts = match.groupValues[1].split('|').map { clean(it, MAX_NAME) }
-        if (parts.size < 2 || parts[0].isEmpty() || parts[1].isEmpty()) null
+        if (parts.size < 2 || parts[0].isEmpty() || parts[1].isEmpty() || parts[0].lowercase() in NOTES) null
         else Asset(parts[0].lowercase(), parts[1], parts.getOrElse(2) { "" }.takeIf { it != "-" }.orEmpty(), parts.getOrElse(3) { "" }, now)
     }.toList()
 
@@ -151,7 +155,7 @@ object Evidence {
     /** 발견의 상태. 모델에 보내는 글이라 영어다. */
     private fun state(finding: Finding, fix: Correction?) = when {
         fix != null -> if (fix.text.isEmpty()) "WRONG, withdrawn by the planner" else "WRONG, the planner corrected it to: ${fix.text}"
-        finding.verdict == Verdict.CONFIRMED -> "confirmed by a separate re-check"
+        finding.verdict == Verdict.CONFIRMED -> CONFIRMED
         finding.verdict == Verdict.REFUTED -> "REFUTED by a separate re-check"
         finding.proven -> "evidence found in the real output, not re-checked"
         else -> "UNPROVEN: evidence not found in the real output"
@@ -178,7 +182,17 @@ object Evidence {
 
     // ---- 서버 지도 ----
 
-    /** [old]에 [new]를 더한다. 종류와 이름이 같으면 나중 것으로 바꾼다. 최근 것이 앞이다. */
+    /** 자산이 아니라 자산에 대해 알아낸 것의 종류 */
+    const val FINDING = "finding"
+    const val FACT = "fact"
+    private val NOTES = setOf(FINDING, FACT)
+
+    /** 앱이 발견과 사실에 적는 상태. 모델에 보내는 글이라 영어다. */
+    const val CONFIRMED = "confirmed by a separate re-check"
+    const val SEEN = "seen in real output, not re-checked"
+    const val REPORTED = "reported by a worker, not checked"
+
+    /** [old]에 [new]를 더한다. 종류와 이름이 같으면 나중 것으로 바꾼다. 최근 것이 앞이다. [max]를 넘으면 오래된 사실, 발견, 자산의 순서로 버린다. */
     fun merge(old: List<Asset>, new: List<Asset>, max: Int): List<Asset> {
         fun key(asset: Asset) = asset.kind.lowercase() to asset.name.lowercase()
         val before = old.associateBy(::key)
@@ -186,7 +200,16 @@ object Evidence {
             val known = before[key(asset)] ?: return@map asset
             asset.copy(parent = asset.parent.ifEmpty { known.parent }, note = asset.note.ifEmpty { known.note })
         }
-        return (fresh + old).distinctBy(::key).take(max)
+        val all = (fresh + old).distinctBy(::key)
+        if (all.size <= max) return all
+        val kept = all.sortedBy(::rank).take(max).toSet()
+        return all.filter(kept::contains)
+    }
+
+    private fun rank(asset: Asset) = when (asset.kind) {
+        FACT -> 2
+        FINDING -> 1
+        else -> 0
     }
 
     /** 지도에서 Planner가 고친 것을 바꾸고, 거둬들인 것을 뺀다. */
@@ -196,33 +219,58 @@ object Evidence {
     }
 
     /**
-     * 작업이 끝난 뒤 지도에 남길 발견. 이름이 나오는 것 아래에 둔다.
-     * 근거가 실제 출력에 있었던 것만 남기고, 비밀로 보이는 값은 가린다.
+     * 지도에 남길 발견과 사실. 비밀로 보이는 값은 가린다.
+     * 발견은 근거가 실제 출력에 있었던 것만, 사실은 [assets]에 있는 것에 대한 것만 남긴다. 나머지 사실은 작업 안에서만 쓰는 메모다.
      */
-    fun anchored(work: Parallel, assets: List<Asset>, now: Long): List<Asset> = work.findings.indices.filter { holds(work, it) }.map { i ->
-        val finding = work.findings[i]
-        Asset(FINDING, findingName(finding), parentOf(finding, assets), if (finding.verdict == Verdict.CONFIRMED) "confirmed by a separate re-check" else "seen in real output, not re-checked", now)
+    fun anchored(work: Parallel, assets: List<Asset>, now: Long): List<Asset> {
+        val facts = work.facts.indices.filter { Fixes.of(work.fixes, Correction.Kind.FACT, it) == null }.mapNotNull { i ->
+            find(work.facts[i].asset, assets)?.let { Asset(FACT, noteName(work.facts[i].text), label(it), REPORTED, now) }
+        }
+        val findings = work.findings.indices.filter { holds(work, it) }.map { i ->
+            val finding = work.findings[i]
+            val place = find(finding.asset, assets) ?: mentioned(finding, assets)
+            Asset(FINDING, noteName(finding.text), place?.let(::label).orEmpty(), if (finding.verdict == Verdict.CONFIRMED) CONFIRMED else SEEN, now)
+        }
+        // Planner가 지도에서 거둬들인 것을 되살리지 않는다.
+        return correct(facts + findings, work.fixes)
     }
 
-    /** 이번 작업에서 틀린 것으로 드러나 지도에서 뺄 발견 */
-    fun disproved(work: Parallel): List<Correction> = work.findings.indices.filter { wrong(work, it) }
-        .map { Correction(Correction.Kind.ASSET, wrong = "$FINDING ${findingName(work.findings[it])}") }
+    /** 이번 작업에서 틀린 것으로 드러나 지도에서 뺄 발견과 사실 */
+    fun disproved(work: Parallel): List<Correction> =
+        (work.findings.indices.filter { wrong(work, it) }.map { "$FINDING ${noteName(work.findings[it].text)}" } +
+            work.facts.indices.filter { Fixes.of(work.fixes, Correction.Kind.FACT, it) != null }.map { "$FACT ${noteName(work.facts[it].text)}" })
+            .map { Correction(Correction.Kind.ASSET, wrong = it) }
 
-    private fun findingName(finding: Finding) = clean(Secrets.mask(finding.text), MAX_NAME)
+    /** 전에 한 작업이 남긴 것. 이번 작업의 발견과 사실은 Planner에게 따로 보내므로 뺀다. */
+    fun earlier(assets: List<Asset>, work: Parallel): List<Asset> {
+        val own = work.findings.mapTo(mutableSetOf()) { FINDING to noteName(it.text) }
+        work.facts.mapTo(own) { FACT to noteName(it.text) }
+        return assets.filter { it.kind to it.name !in own }
+    }
 
-    /** 발견이 속한 자산의 이름. Worker가 밝힌 앵커를 먼저 보고, 없으면 본문·근거에 나오는 자산 이름 가운데 가장 긴 것을 쓴다. */
-    private fun parentOf(finding: Finding, assets: List<Asset>): String {
-        val named = assets.filter { it.kind != FINDING }
-        if (finding.asset.isNotEmpty()) named.firstOrNull { it.name.equals(finding.asset, ignoreCase = true) }?.let { return it.name }
-        return named.filter { it.name.length >= MIN_NAME && (finding.text.contains(it.name, ignoreCase = true) || finding.quote.contains(it.name, ignoreCase = true)) }
-            .maxByOrNull { it.name.length }?.name.orEmpty()
+    private fun noteName(text: String) = clean(Secrets.mask(text), MAX_NAME)
+
+    /** [name]이 가리키는 자산. 종류까지 맞는 것을 먼저 찾고, 없으면 이름만 같은 것을 찾는다. */
+    private fun find(name: String, assets: List<Asset>): Asset? {
+        if (name.isEmpty()) return null
+        val parts = assets.filter { it.kind !in NOTES }
+        return parts.firstOrNull { label(it).equals(name, ignoreCase = true) } ?: parts.firstOrNull { it.name.equals(name, ignoreCase = true) }
+    }
+
+    /** 발견이나 그 근거에 이름이 나오는 자산. 여럿이면 이름이 가장 긴 것이다. */
+    private fun mentioned(finding: Finding, assets: List<Asset>): Asset? =
+        assets.filter { it.kind !in NOTES && it.name.length >= MIN_NAME && (mentions(finding.text, it.name) || mentions(finding.quote, it.name)) }.maxByOrNull { it.name.length }
+
+    /** 8080/tcp에 든 80/tcp처럼 다른 이름의 일부인 것은 세지 않는다. 한글은 조사일 수 있어 붙어 있어도 된다. */
+    private fun mentions(text: String, name: String): Boolean {
+        fun joined(at: Int) = text.getOrNull(at)?.let { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' } == true
+        return generateSequence(text.indexOf(name, ignoreCase = true)) { text.indexOf(name, it + 1, ignoreCase = true) }
+            .takeWhile { it >= 0 }.any { !joined(it - 1) && !joined(it + name.length) }
     }
 
     private fun wrong(work: Parallel, i: Int) = work.findings[i].verdict == Verdict.REFUTED || Fixes.of(work.fixes, Correction.Kind.FINDING, i) != null
 
     private fun holds(work: Parallel, i: Int) = !wrong(work, i) && (work.findings[i].proven || work.findings[i].verdict == Verdict.CONFIRMED)
-
-    private const val FINDING = "finding"
 
     /** 이보다 짧은 이름은 다른 말의 일부일 수 있어 잇지 않는다. */
     private const val MIN_NAME = 3
@@ -230,26 +278,33 @@ object Evidence {
     /** Planner가 지도의 것을 가리킬 때 쓰는 이름 */
     fun label(asset: Asset) = "${asset.kind} ${asset.name}"
 
-    /** Planner에게 보여 줄 지도. 최근 것부터 [max]자까지 담는다. */
+    /** Planner에게 보여 줄 지도. 자산, 발견, 사실의 순서로, 저마다 최근 것부터 [max]자까지 담는다. */
     fun map(assets: List<Asset>, max: Int): String {
         var left = max
-        return assets.map { asset ->
+        return assets.sortedBy(::rank).map { asset ->
             "- ${label(asset)}" + (if (asset.parent.isEmpty()) "" else " (in ${asset.parent})") + (if (asset.note.isEmpty()) "" else ": ${asset.note}") + "\n"
         }.takeWhile { line -> (left - line.length).also { left = it } >= 0 }.joinToString("")
     }
 
     /** 속한 것의 아래로 들여 쓴 순서. 속한 것이 목록에 없거나 서로를 가리키면 맨 위에 둔다. */
     fun tree(assets: List<Asset>): List<Pair<Int, Asset>> {
-        val children = assets.groupBy { it.parent.lowercase() }
-        val names = assets.mapTo(mutableSetOf()) { it.name.lowercase() }
+        val parts = assets.filter { it.kind !in NOTES }
+        val labels = parts.associateBy { label(it).lowercase() }
+        val names = parts.groupBy { it.name.lowercase() }
+        // 종류까지 적은 것을 먼저 찾는다. 이름만 적었으면 자신이 아닌 것 가운데서 고른다.
+        val parents = assets.associateWith { asset ->
+            val name = asset.parent.lowercase()
+            labels[name]?.takeIf { it != asset } ?: names[name]?.firstOrNull { it != asset }
+        }
+        val children = assets.groupBy(parents::get)
         val placed = mutableSetOf<Asset>()
         val rows = mutableListOf<Pair<Int, Asset>>()
         fun add(asset: Asset, depth: Int) {
             if (!placed.add(asset)) return
             rows += depth to asset
-            children[asset.name.lowercase()].orEmpty().forEach { add(it, minOf(depth + 1, MAX_DEPTH)) }
+            children[asset].orEmpty().forEach { add(it, minOf(depth + 1, MAX_DEPTH)) }
         }
-        assets.filter { it.parent.isEmpty() || it.parent.lowercase() !in names }.forEach { add(it, 0) }
+        children[null].orEmpty().forEach { add(it, 0) }
         assets.forEach { add(it, 0) }
         return rows
     }

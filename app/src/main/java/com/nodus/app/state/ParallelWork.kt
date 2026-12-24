@@ -8,6 +8,7 @@ import com.nodus.app.data.Asset
 import com.nodus.app.data.Attachment
 import com.nodus.app.data.AttachmentStore
 import com.nodus.app.data.ChatMessage
+import com.nodus.app.data.Fact
 import com.nodus.app.data.Goal
 import com.nodus.app.data.Parallel
 import com.nodus.app.data.Piece
@@ -299,7 +300,6 @@ class ParallelWork(
                         }
                         running -= index
                         news = true
-                        // 이룬 줄 알고 끝냈어도 근거가 틀렸으면 다시 계획한다.
                         val now = work(sessionId, messageId)
                         // 이룬 줄 알고 끝냈어도 재검증에서 근거가 틀렸으면 다시 계획해 가짜 성공을 막는다.
                         if (now?.pieces?.get(index)?.retest?.any { now.findings.getOrNull(it)?.verdict == Verdict.REFUTED } == true) {
@@ -353,11 +353,7 @@ class ParallelWork(
             if (held) cap(sessionId, messageId)
         }
         takeHints(null, null)
-        val end = work(sessionId, messageId)
-        if (end != null && shell != null && shell.record && config.settings.parallelMap) {
-            maps.correct(shell.server, Evidence.disproved(end))
-            maps.add(shell.server, Evidence.anchored(end, maps.of(shell.server), System.currentTimeMillis()))
-        }
+        remember(sessionId, messageId, shell) // 속한 자산이 나중에 알려진 것까지 잇는다.
         // 앞 일이 실패했거나, 토큰 한도에 닿았거나, 명령을 실행할 수 없게 되어 시작하지 못한 조각
         val reason = shell?.closed ?: if (work(sessionId, messageId)?.capped == true) TokenBudget.stopped() else tr("앞 일이 끝나지 않아 시작하지 않았습니다.", "Not started because an earlier task did not finish.")
         changeWork(sessionId, messageId) { work ->
@@ -409,27 +405,24 @@ class ParallelWork(
         suspend fun post(answer: String, turns: List<ChatMessage>, last: Boolean = false) {
             val now = work(sessionId, messageId) ?: return
             val piece = now.pieces[index]
-            val facts = if (last) emptyList() else Planner.facts(answer, index, now)
             // 출력이 길 수 있어 대조는 화면 스레드에서 하지 않는다. 그사이 목록이 바뀔 수 있으므로 읽은 것만 가져와 지금 목록에 더한다.
             val read = withContext(Dispatchers.Default) {
                 if (piece.retest.isEmpty()) Evidence.findings(answer, index, turns) else Evidence.verdicts(answer, piece, turns, now.findings)
             }
+            val latest = work(sessionId, messageId) ?: return
+            val told = Planner.facts(answer, index, latest)
+            val facts = if (last) emptyList() else told
             changeWork(sessionId, messageId) { work ->
                 if (piece.retest.isEmpty()) work.copy(facts = work.facts + facts, findings = Evidence.join(work.findings, read))
                 else Evidence.recheckGoals(work.copy(facts = work.facts + facts, findings = Evidence.judge(work.findings, read, piece.retest)))
             }
-            val now2 = work(sessionId, messageId)
-            if (shell != null && now2 != null) {
-                val assets = withContext(Dispatchers.Default) { Evidence.assets(answer, System.currentTimeMillis()) }
-                if (shell.record && config.settings.parallelMap) {
-                    if (assets.isNotEmpty()) maps.add(shell.server, assets)
-                    // 발견과 판정을 알아낸 즉시 지도에 반영한다. 끝나기 전에 멈춰도 남는다.
-                    if (read.isNotEmpty()) withContext(Dispatchers.Default) {
-                        maps.correct(shell.server, Evidence.disproved(now2))
-                        maps.add(shell.server, Evidence.anchored(now2, maps.of(shell.server), System.currentTimeMillis()))
-                    }
-                } else if (assets.isNotEmpty()) scratch = Evidence.merge(scratch, assets, ServerMap.MAX)
+            val changed = work(sessionId, messageId)?.findings != latest.findings
+            val assets = withContext(Dispatchers.Default) { Evidence.assets(answer, System.currentTimeMillis()) }
+            if (assets.isNotEmpty() && shell != null) {
+                if (shell.record && config.settings.parallelMap) maps.add(shell.server, assets) else scratch = Evidence.merge(scratch, assets, ServerMap.MAX)
             }
+            // 작업이 끝나기 전에 멈춰도 남도록 알아낸 즉시 적는다.
+            if (changed || told.isNotEmpty()) remember(sessionId, messageId, shell, told - facts.toSet())
             if (facts.isNotEmpty() || read.isNotEmpty() && piece.retest.isEmpty()) onFact()
         }
 
@@ -448,6 +441,27 @@ class ParallelWork(
         suspend fun trace(query: String): String? {
             val now = work(sessionId, messageId) ?: return null
             return withContext(Dispatchers.Default) { Planner.trace(query, now, index)?.let(Secrets::mask) }
+        }
+    }
+
+    /**
+     * 지금까지의 발견과 사실을 서버 지도에 적고, 틀린 것으로 드러난 것은 지도에서 뺀다.
+     * @param last 마지막 답변에만 있어 [Parallel.facts]에는 없는 사실
+     */
+    private suspend fun remember(sessionId: String, messageId: String, shell: WorkerShell?, last: List<Fact> = emptyList()) {
+        if (shell == null || !shell.record || !config.settings.parallelMap) return
+        while (true) {
+            val now = work(sessionId, messageId) ?: return
+            val known = maps.of(shell.server)
+            val (wrong, notes) = withContext(Dispatchers.Default) {
+                Evidence.disproved(now) to Evidence.anchored(now.copy(facts = now.facts + last), known, System.currentTimeMillis())
+            }
+            // 만드는 사이 판정이 나왔으면 틀린 것을 되살릴 수 있으므로 다시 만든다. 여기부터 적을 때까지는 다른 코루틴이 끼어들지 않는다.
+            val latest = work(sessionId, messageId) ?: return
+            if (latest.findings != now.findings || latest.fixes != now.fixes) continue
+            maps.correct(shell.server, wrong)
+            maps.add(shell.server, notes)
+            return
         }
     }
 
@@ -525,6 +539,7 @@ class ParallelWork(
             if (step.fixes.isNotEmpty() && shell != null) {
                 if (shell.record) maps.correct(shell.server, step.fixes)
                 scratch = Evidence.correct(scratch, step.fixes)
+                remember(sessionId, messageId, shell)
             }
             return if (step.done) Next.END else if (step.added.isEmpty()) Next.NOTHING else Next.ADDED
         } finally {
@@ -827,7 +842,9 @@ class ParallelWork(
 
         // 결과를 가리고 보냈으면 가린 글과 대조한다. 가린 값을 빠진 것으로 보고 되살리면 안 된다.
         val pieces = if (safe == message) work.pieces else work.pieces.map { it.copy(answer = it.answer.copy(content = Secrets.mask(it.answer.content))) }
-        suspend fun compare(answer: ChatMessage) = withContext(Dispatchers.Default) { MergeCheck.check(answer.content, pieces, asked, all = !work.planned) }
+        // 고친 값과 발견의 근거는 조각의 답변에 없고 출력에만 있을 수 있다.
+        val checked = work.findings.joinToString("\n") { it.text + "\n" + it.quote } + "\n" + work.fixes.joinToString("\n") { it.text }
+        suspend fun compare(answer: ChatMessage) = withContext(Dispatchers.Default) { MergeCheck.check(answer.content, pieces, asked, all = !work.planned, checked) }
         fun accept(answer: ChatMessage, result: MergeCheck.Result, unused: ChatMessage?) = chats.replaceMessage(sessionId, messageId) {
             // 대조하는 사이 뒤늦게 확인된 비용을 잃지 않게 적어 둔 것을 쓴다.
             fun cost(of: ChatMessage) = listOfNotNull(it.parallel?.merge, it.parallel?.repair).firstOrNull { saved -> saved.id == of.id }?.cost ?: of.cost

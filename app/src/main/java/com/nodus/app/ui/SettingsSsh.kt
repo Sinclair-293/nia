@@ -295,13 +295,27 @@ private fun ServerMapView(vm: ChatViewModel, server: SshServer) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         remember(assets) { Evidence.tree(assets) }.forEach { (depth, asset) ->
             Column(Modifier.padding(start = (12 * depth).dp)) {
-                Text("${asset.kind} ${asset.name}", fontFamily = JetBrainsMono, fontSize = 12.sp, lineHeight = 18.sp, color = Palette.Text)
-                if (asset.note.isNotEmpty()) Text(asset.note, fontSize = 12.sp, lineHeight = 18.sp, color = Palette.Muted)
+                Text("${mapKind(asset.kind)} ${asset.name}", fontFamily = JetBrainsMono, fontSize = 12.sp, lineHeight = 18.sp, color = Palette.Text)
+                if (asset.note.isNotEmpty()) Text(mapNote(asset.note), fontSize = 12.sp, lineHeight = 18.sp, color = Palette.Muted)
             }
         }
     }
     Hint(tr("AI가 적은 것이라 틀리거나 오래됐을 수 있습니다.", "Written by the AI, so it can be wrong or out of date."))
     SoftButton({ vm.serverMap.clear() }, enabled = !vm.busy) { Text(tr("지도 지우기", "Erase the map")) }
+}
+
+/** 앱이 적은 종류와 상태는 화면의 언어로 보인다. 나머지는 모델이 적은 그대로다. */
+private fun mapKind(kind: String) = when (kind) {
+    Evidence.FINDING -> tr("발견", "finding")
+    Evidence.FACT -> tr("사실", "fact")
+    else -> kind
+}
+
+private fun mapNote(note: String) = when (note) {
+    Evidence.CONFIRMED -> tr("다른 조각이 재검증함", "Confirmed by another part")
+    Evidence.SEEN -> tr("근거가 실제 출력에 있음 · 재검증 안 됨", "Evidence is in the real output · not re-checked")
+    Evidence.REPORTED -> tr("조각이 알린 것 · 확인 안 됨", "Reported by a part · not checked")
+    else -> note
 }
 
 /** 로그인하기 전에 서버가 진짜인지 사용자가 확인한다. */

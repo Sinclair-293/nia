@@ -76,7 +76,7 @@ New tasks are numbered on from the last task shown. messages and files: only num
 
     /** 명령을 실행하는 Worker가 일하는 도중에 다른 Worker, Planner와 주고받는 법 */
     const val SHARE_RULE =
-        "As soon as you confirm something others can use, put it above your command on its own line: FACT: one sentence with the exact value and where you saw it. " +
+        "As soon as you confirm something others can use, put it above your command on its own line: FACT: one sentence with the exact value and where you saw it | ASSET: kind and name of the server part it is about, if any. " +
             "The planner and the other workers get it at once, and theirs reach you with your next output. Do not repeat known facts. " +
             "To see what another worker did, send only the line TRACE: followed by its task number or a word to search for, instead of a command. "
 
@@ -167,7 +167,7 @@ New tasks are numbered on from the last task shown. messages and files: only num
         if (work.todo.isNotEmpty()) append("\n[Your todo list]\n").append(work.todo.joinToString("") { "- $it\n" })
         if (work.facts.isNotEmpty()) append("\n[Facts reported so far]\n").append(factLines(work, work.facts.indices, numbered = true))
         if (work.findings.isNotEmpty()) append("\n[Findings, with what the app verified]\n").append(Evidence.list(work.findings, FACTS_CHARS, work.fixes))
-        mapNote(assets, MAP_CHARS).takeIf { it.isNotEmpty() }?.let { append("\n").append(it) }
+        mapNote(Evidence.earlier(assets, work), MAP_CHARS).takeIf { it.isNotEmpty() }?.let { append("\n").append(it) }
         val room = (RESULTS_CHARS / work.pieces.count { it.done }.coerceAtLeast(1)).coerceIn(MIN_RESULT, MAX_RESULT)
         work.pieces.forEachIndexed { i, piece ->
             val state = when {
@@ -242,9 +242,10 @@ New tasks are numbered on from the last task shown. messages and files: only num
     /** 답변에 적힌 사실 가운데 아직 아무도 알리지 않은 것 */
     fun facts(answer: String, piece: Int, work: Parallel): List<Fact> {
         val known = work.facts.mapTo(mutableSetOf()) { same(it.text) }
-        return factLine.findAll(answer.replace(codeBlock, "\n")).map { oneLine(it.groupValues[1]).take(MAX_FACT) }
-            .filter { known.add(same(it)) }.map { Fact(piece, it) }
-            .take(Parallel.MAX_FACTS - work.facts.size).toList()
+        return factLine.findAll(answer.replace(codeBlock, "\n")).map { match ->
+            val (text, asset) = Evidence.anchor(oneLine(match.groupValues[1]))
+            Fact(piece, text.take(MAX_FACT), asset)
+        }.filter { it.text.isNotEmpty() && known.add(same(it.text)) }.take((Parallel.MAX_FACTS - work.facts.size).coerceAtLeast(0)).toList()
     }
 
     private fun hintLines(hints: List<String>) = hints.joinToString("") { "- $it\n" }

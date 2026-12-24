@@ -44,8 +44,11 @@ object MergeCheck {
     private val inlineCode = Regex("`([^`\n]{1,300})`")
     private val space = Regex("""\s+""")
 
-    /** @param all 원본의 값이 모두 있어야 하는지. 뒤의 조각이 앞의 결과를 고쳐 쓰는 작업이면 빠져도 되므로, 없는 값을 지어냈는지와 출처만 본다. */
-    fun check(merged: String, pieces: List<Piece>, request: String, all: Boolean = true): Result {
+    /**
+     * @param all 원본의 값이 모두 있어야 하는지. 뒤의 조각이 앞의 결과를 고쳐 쓰는 작업이면 빠져도 되므로, 없는 값을 지어냈는지와 출처만 본다.
+     * @param checked 결과 말고도 합치는 모델에 준 발견과 정정. 여기 있는 값은 지어낸 것으로 보지 않는다.
+     */
+    fun check(merged: String, pieces: List<Piece>, request: String, all: Boolean = true, checked: String = ""): Result {
         val segments = parseSegments(merged)
         val prose = segments.filterIsInstance<Segment.Text>().flatMap { it.text.lines() }
         val present = values(merged).mapTo(hashSetOf()) { it.key }
@@ -76,6 +79,7 @@ object MergeCheck {
         }
 
         val asked = values(request).mapTo(hashSetOf()) { it.key }
+        val given = values(checked).mapTo(hashSetOf()) { it.key }
         val known = pieces.map { piece -> if (piece.ok) values(piece.answer.content).mapTo(hashSetOf()) { it.key } else hashSetOf() }
         val added = linkedSetOf<String>()
         val misplaced = linkedSetOf<String>()
@@ -84,7 +88,7 @@ object MergeCheck {
             values(line.replace(citation, " ").replace(listMark, "")).filter { it.key !in asked }.forEach { value ->
                 val owners = known.indices.filter { value.key in known[it] }.map { it + 1 }
                 if (owners.isEmpty()) {
-                    if (value.rare) added += value.shown
+                    if (value.rare && value.key !in given) added += value.shown
                 } else if (value.exact && cited.isNotEmpty() && owners.none { it in cited }) {
                     misplaced += "${value.shown}: ${cited.joinToString("") { "[$it]" }} → ${owners.joinToString("") { "[$it]" }}"
                 }
