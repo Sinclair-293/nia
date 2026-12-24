@@ -23,10 +23,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.data.ChatMessage
+import com.nodus.app.data.Correction
 import com.nodus.app.data.Goal
 import com.nodus.app.data.MergeReport
 import com.nodus.app.data.Parallel
@@ -34,6 +36,7 @@ import com.nodus.app.data.Piece
 import com.nodus.app.data.Role
 import com.nodus.app.data.Verdict
 import com.nodus.app.data.SshServer
+import com.nodus.app.logic.Fixes
 import com.nodus.app.logic.Netcat
 import com.nodus.app.logic.Ssh
 import com.nodus.app.logic.contextLabel
@@ -66,8 +69,8 @@ fun ParallelSection(vm: ChatViewModel) {
                 "After a part that runs commands finishes, another part checks what it found by running its own commands. If you chose several models, a different one is used. Takes more requests.",
             ), s.parallelRetest) { on -> vm.updateSettings { it.copy(parallelRetest = on) } }
             Toggle(tr("서버 지도 기억", "Remember the server map"), tr(
-                "조각들이 알아낸 서비스, 포트, 파일을 이 기기에 남겨 다음 작업의 Planner에게 보냅니다. 임시 대화의 것은 남기지 않습니다. 등록한 서버 아래에서 보고 지울 수 있습니다.",
-                "Keeps the services, ports, and files that parts discover on this device and sends them to the planner of the next job. Nothing is kept from temporary chats. View or erase it under your server.",
+                "조각들이 알아낸 서비스, 포트, 파일과 발견을 이 기기에 남겨 다음 작업의 Planner에게 보냅니다. 임시 대화의 것은 남기지 않습니다. 등록한 서버 아래에서 보고 지울 수 있습니다.",
+                "Keeps the services, ports, files, and findings from parts on this device and sends them to the planner of the next job. Nothing is kept from temporary chats. View or erase it under your server.",
             ), s.parallelMap) { on -> vm.updateSettings { it.copy(parallelMap = on) } }
         }
         Text(tr("동시에 실행할 조각", "Parts at the same time"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -334,6 +337,7 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
     work.hints.forEach { Hint(tr("더한 지시: $it", "Added: $it"), inset) }
     if (work.facts.isNotEmpty()) Facts(vm, work, inset)
     if (work.findings.isNotEmpty()) Findings(vm, work, inset)
+    if (work.fixes.isNotEmpty()) Corrections(vm, work, inset)
     if (streaming) {
         val state = if (work.report != null) tr("원본과 다른 곳을 고치는 중", "Correcting what differs from the originals")
         else if (work.planning) tr("결과를 보고 다음 일을 계획하는 중", "Planning the next tasks from the results")
@@ -405,6 +409,23 @@ private fun Facts(vm: ChatViewModel, work: Parallel, modifier: Modifier) {
     }
 }
 
+/** Planner가 결과를 종합하다 바로잡은 것. 고치기 전의 글도 함께 보인다. SSH가 잠기면 가린다. */
+@Composable
+private fun Corrections(vm: ChatViewModel, work: Parallel, modifier: Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val fixes = Fixes.latest(work.fixes)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextAction(tr("Planner가 바로잡은 정보 ${fixes.size}개 ${if (open) "접기" else "펼치기"}", "${if (open) "Hide" else "Show"} ${fixes.size} correction(s) by the planner")) { open = !open }
+        if (!open) return@Column
+        if (vm.sshCovered) return@Column LockedBlock(vm)
+        fixes.forEach { fix ->
+            Text(fix.wrong, fontSize = 13.sp, lineHeight = 20.sp, color = Palette.Muted, textDecoration = if (fix.kind == Correction.Kind.TASK) null else TextDecoration.LineThrough)
+            Text(fix.text.ifEmpty { tr("틀린 정보로 보고 뺐습니다.", "Withdrawn as wrong.") }, fontSize = 13.sp, lineHeight = 20.sp)
+            Meta(tr("근거 조각 ", "Evidence: part ") + fix.evidence.joinToString { "${it + 1}" })
+        }
+    }
+}
+
 /** 조각들이 찾은 것과, 앱이 근거를 대조하고 다른 조각이 재검증한 결과. SSH가 잠기면 가린다. */
 @Composable
 private fun Findings(vm: ChatViewModel, work: Parallel, modifier: Modifier) {
@@ -418,10 +439,11 @@ private fun Findings(vm: ChatViewModel, work: Parallel, modifier: Modifier) {
         )) { open = !open }
         if (!open) return@Column
         if (vm.sshCovered) return@Column LockedBlock(vm)
-        work.findings.forEach { finding ->
+        work.findings.forEachIndexed { i, finding ->
             Text("[${finding.piece + 1}] ${finding.text}", fontSize = 13.sp, lineHeight = 20.sp)
             if (finding.quote.isNotEmpty()) Text(finding.quote, fontFamily = JetBrainsMono, fontSize = 11.sp, lineHeight = 16.sp, color = Palette.Muted)
             when {
+                Fixes.of(work.fixes, Correction.Kind.FINDING, i) != null -> ErrorText(tr("Planner가 틀린 것으로 보고 바로잡음", "Corrected by the planner"))
                 finding.verdict == Verdict.REFUTED -> ErrorText(tr("재검증에서 틀린 것으로 나옴", "Refuted by the re-check"))
                 finding.verdict == Verdict.CONFIRMED -> Meta(tr("다른 조각이 재검증함", "Confirmed by another part"), strong = true)
                 finding.proven -> Meta(tr("근거가 실제 출력에 있음 · 재검증 안 됨", "Evidence is in the real output · not re-checked"))

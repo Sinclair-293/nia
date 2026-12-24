@@ -177,6 +177,18 @@ data class Finding(
 )
 
 /**
+ * Planner가 결과들을 종합하다 틀린 것을 바로잡은 기록
+ * @property kind 무엇을 고쳤는지
+ * @property place 고친 것이 몇 번째인지(0부터). 서버 지도의 것이면 -1이다.
+ * @property wrong 고치기 전의 글
+ * @property text 고친 글. 비어 있으면 틀린 것으로 보고 거둬들인 것이다.
+ * @property evidence 틀렸음을 보인 조각의 자리들(0부터)
+ */
+data class Correction(val kind: Kind = Kind.FACT, val place: Int = -1, val wrong: String = "", val text: String = "", val evidence: List<Int> = emptyList()) {
+    enum class Kind { FACT, FINDING, TASK, ASSET }
+}
+
+/**
  * 서버에 있는 것 하나. 작업이 끝나도 남아 다음 작업의 Planner가 본다.
  * @property kind 종류. 서비스, 포트, 파일처럼 모델이 정한 말이다.
  * @property parent 이것이 속한 것의 이름. 없으면 비어 있다.
@@ -199,6 +211,7 @@ data class Asset(val kind: String = "", val name: String = "", val parent: Strin
  * @property planning 지금 다시 계획하는 중인지
  * @property facts 조각들이 일하는 도중에 알린 사실. 알린 순서대로 뒤에만 더한다.
  * @property findings 조각들이 근거와 함께 찾아낸 것. 알린 순서대로 뒤에만 더한다.
+ * @property fixes Planner가 바로잡은 것. 뒤에만 더하고, 같은 것을 다시 고쳤으면 나중 것이 맞다.
  * @property todo Planner가 다음 계획 때 볼 할 일. 계획할 때마다 새로 부르는 모델이 앞의 생각을 이어 가게 한다.
  * @property hints 도는 동안 사용자가 더한 지시
  * @property tokens 지금까지 보내고 받은 토큰. 캐시에서 읽은 것도 센다.
@@ -221,6 +234,7 @@ data class Parallel(
     val planning: Boolean = false,
     val facts: List<Fact> = emptyList(),
     val findings: List<Finding> = emptyList(),
+    val fixes: List<Correction> = emptyList(),
     val todo: List<String> = emptyList(),
     val hints: List<String> = emptyList(),
     val tokens: Long = 0,
@@ -268,6 +282,9 @@ data class Parallel(
 
         /** 작업 하나에 모으는 발견의 수 */
         const val MAX_FINDINGS = 100
+
+        /** 작업 하나에서 Planner가 바로잡을 수 있는 수 */
+        const val MAX_FIXES = 100
 
         /** 도는 동안 사용자가 더할 수 있는 지시의 수와 길이 */
         const val MAX_HINTS = 20

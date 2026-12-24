@@ -95,6 +95,14 @@ object MergeCheck {
         return Result(lost, names.toList(), added.toList(), misplaced.toList(), if (all) uncited.map { it + 1 } else emptyList(), unmentioned.map { it + 1 })
     }
 
+    /** [text]에 든 드문 값 가운데 [sources] 어디에도 없는 것. 지어낸 값으로 의심한다. */
+    fun invented(text: String, sources: List<String>): List<String> {
+        val rare = values(text).filter { it.rare }
+        if (rare.isEmpty()) return emptyList()
+        val known = sources.flatMapTo(hashSetOf()) { source -> values(source).map { it.key } }
+        return rare.filter { it.key !in known }.map { it.shown }
+    }
+
     /** 합치는 모델에 보낼 고칠 점 */
     fun fixRequest(original: String, merged: String, result: Result): String = buildString {
         append(original)

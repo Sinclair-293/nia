@@ -172,6 +172,11 @@ object Backup {
                     proven = f.str("proven") == "true", verdict = Verdict.entries.firstOrNull { v -> v.name == f.str("verdict") } ?: Verdict.NONE,
                 )
             },
+            fixes = o.items("fixes").filter { it.isJsonObject }.take(Parallel.MAX_FIXES).mapNotNull {
+                val f = it.asJsonObject
+                val kind = Correction.Kind.entries.firstOrNull { k -> k.name == f.str("kind") } ?: return@mapNotNull null
+                Correction(kind, f.int("place") ?: -1, f.str("wrong").orEmpty(), f.str("text").orEmpty(), f.numbers("evidence"))
+            },
             todo = o.strings("todo"),
             hints = o.strings("hints").take(Parallel.MAX_HINTS),
             tokens = o.long("tokens"),

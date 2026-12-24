@@ -41,6 +41,13 @@ class ServerMap(context: Context, scope: CoroutineScope) {
         if (assets.isNotEmpty()) change(maps + (Ssh.target(server) to Evidence.merge(of(server), assets, MAX)))
     }
 
+    /** Planner가 틀린 것을 바로잡은 대로 고친다. */
+    fun correct(server: SshServer, fixes: List<Correction>) {
+        val old = of(server)
+        val new = Evidence.correct(old, fixes)
+        if (new != old) change(maps + (Ssh.target(server) to new))
+    }
+
     fun clear() = change(emptyMap())
 
     private fun change(new: Map<String, List<Asset>>) {

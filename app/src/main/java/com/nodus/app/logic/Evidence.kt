@@ -2,6 +2,7 @@ package com.nodus.app.logic
 
 import com.nodus.app.data.Asset
 import com.nodus.app.data.ChatMessage
+import com.nodus.app.data.Correction
 import com.nodus.app.data.Finding
 import com.nodus.app.data.Parallel
 import com.nodus.app.data.Piece
@@ -140,7 +141,8 @@ object Evidence {
     // ---- 다른 AI에게 알리기 ----
 
     /** 발견의 상태. 모델에 보내는 글이라 영어다. */
-    private fun state(finding: Finding) = when {
+    private fun state(finding: Finding, fix: Correction?) = when {
+        fix != null -> if (fix.text.isEmpty()) "WRONG, withdrawn by the planner" else "WRONG, the planner corrected it to: ${fix.text}"
         finding.verdict == Verdict.CONFIRMED -> "confirmed by a separate re-check"
         finding.verdict == Verdict.REFUTED -> "REFUTED by a separate re-check"
         finding.proven -> "evidence found in the real output, not re-checked"
@@ -148,16 +150,16 @@ object Evidence {
     }
 
     /** [shown]인 것을 최근 것부터 [max]자까지. 순서는 찾은 대로 둔다. */
-    fun list(findings: List<Finding>, max: Int, shown: (Int) -> Boolean = { true }): String {
+    fun list(findings: List<Finding>, max: Int, fixes: List<Correction> = emptyList(), shown: (Int) -> Boolean = { true }): String {
         var left = max
-        return findings.withIndex().filter { shown(it.index) }.map { (i, finding) -> "- F${i + 1} [task ${finding.piece + 1}; ${state(finding)}] ${finding.text}\n" }
+        return findings.withIndex().filter { shown(it.index) }.map { (i, finding) -> "- F${i + 1} [task ${finding.piece + 1}; ${state(finding, Fixes.of(fixes, Correction.Kind.FINDING, i))}] ${finding.text}\n" }
             .takeLastWhile { line -> (left - line.length).also { left = it } >= 0 }.joinToString("")
     }
 
     /** 그 조각이 찾은 것이 모두 틀린 것으로 드러났는지. 그러면 목표를 이룬 근거로 쓰지 않는다. */
     fun discredited(work: Parallel, piece: Int): Boolean {
-        val own = work.findings.filter { it.piece == piece }
-        return own.isNotEmpty() && own.all { it.verdict == Verdict.REFUTED }
+        val own = work.findings.indices.filter { work.findings[it].piece == piece }
+        return own.isNotEmpty() && own.all { wrong(work, it) }
     }
 
     /** 틀린 것으로 드러난 근거를 목표에서 뺀다. 남은 근거가 없으면 이룬 것으로 보지 않는다. */
@@ -179,11 +181,45 @@ object Evidence {
         return (fresh + old).distinctBy(::key).take(max)
     }
 
+    /** 지도에서 Planner가 고친 것을 바꾸고, 거둬들인 것을 뺀다. */
+    fun correct(assets: List<Asset>, fixes: List<Correction>): List<Asset> = assets.mapNotNull { asset ->
+        val fix = fixes.lastOrNull { it.kind == Correction.Kind.ASSET && it.wrong.equals(label(asset), ignoreCase = true) } ?: return@mapNotNull asset
+        if (fix.text.isEmpty()) null else asset.copy(note = fix.text.take(MAX_NAME))
+    }
+
+    /**
+     * 작업이 끝난 뒤 지도에 남길 발견. 이름이 나오는 것 아래에 둔다.
+     * 근거가 실제 출력에 있었던 것만 남기고, 비밀로 보이는 값은 가린다.
+     */
+    fun anchored(work: Parallel, assets: List<Asset>, now: Long): List<Asset> = work.findings.indices.filter { holds(work, it) }.map { i ->
+        val finding = work.findings[i]
+        val place = assets.filter { it.kind != FINDING && it.name.length >= MIN_NAME && (finding.text.contains(it.name, ignoreCase = true) || finding.quote.contains(it.name, ignoreCase = true)) }.maxByOrNull { it.name.length }
+        Asset(FINDING, findingName(finding), place?.name.orEmpty(), if (finding.verdict == Verdict.CONFIRMED) "confirmed by a separate re-check" else "seen in real output, not re-checked", now)
+    }
+
+    /** 이번 작업에서 틀린 것으로 드러나 지도에서 뺄 발견 */
+    fun disproved(work: Parallel): List<Correction> = work.findings.indices.filter { wrong(work, it) }
+        .map { Correction(Correction.Kind.ASSET, wrong = "$FINDING ${findingName(work.findings[it])}") }
+
+    private fun findingName(finding: Finding) = clean(Secrets.mask(finding.text), MAX_NAME)
+
+    private fun wrong(work: Parallel, i: Int) = work.findings[i].verdict == Verdict.REFUTED || Fixes.of(work.fixes, Correction.Kind.FINDING, i) != null
+
+    private fun holds(work: Parallel, i: Int) = !wrong(work, i) && (work.findings[i].proven || work.findings[i].verdict == Verdict.CONFIRMED)
+
+    private const val FINDING = "finding"
+
+    /** 이보다 짧은 이름은 다른 말의 일부일 수 있어 잇지 않는다. */
+    private const val MIN_NAME = 3
+
+    /** Planner가 지도의 것을 가리킬 때 쓰는 이름 */
+    fun label(asset: Asset) = "${asset.kind} ${asset.name}"
+
     /** Planner에게 보여 줄 지도. 최근 것부터 [max]자까지 담는다. */
     fun map(assets: List<Asset>, max: Int): String {
         var left = max
         return assets.map { asset ->
-            "- ${asset.kind} ${asset.name}" + (if (asset.parent.isEmpty()) "" else " (in ${asset.parent})") + (if (asset.note.isEmpty()) "" else ": ${asset.note}") + "\n"
+            "- ${label(asset)}" + (if (asset.parent.isEmpty()) "" else " (in ${asset.parent})") + (if (asset.note.isEmpty()) "" else ": ${asset.note}") + "\n"
         }.takeWhile { line -> (left - line.length).also { left = it } >= 0 }.joinToString("")
     }
 

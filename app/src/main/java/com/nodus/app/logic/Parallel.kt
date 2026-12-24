@@ -5,6 +5,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.nodus.app.data.Attachment
 import com.nodus.app.data.ChatMessage
+import com.nodus.app.data.Correction
 import com.nodus.app.data.Finding
 import com.nodus.app.data.Goal
 import com.nodus.app.data.Parallel
@@ -275,6 +276,7 @@ The tasks ran in stages, and later tasks may correct earlier ones.
 - Answer the request first. Then go through the goals one by one: met or not, and the evidence.
 - Use only the results. Add no facts of your own. Copy values, commands, and code exactly.
 - When results contradict each other and no later task settled it, show each version and say that they conflict.
+- The corrections were proven by later tasks. Give the corrected statement, citing the task that showed it, say briefly what turned out wrong, and never state the wrong version as true.
 - Cite the task behind each statement as [1], [2].
 - For each finding that matters, give its evidence, how to reproduce it, and whether it was confirmed, only backed by output, or unproven. Never present a REFUTED or UNPROVEN finding as true. Do not write the labels F1, F2.
 - Say what failed, what is uncertain, and what was not checked. Leave out intermediate steps that the answer does not need.
@@ -284,7 +286,7 @@ The tasks ran in stages, and later tasks may correct earlier ones.
     private const val FINDINGS_CHARS = 16_000
 
     /** 합치는 모델에 보낼 글 */
-    fun mergeRequest(request: String, pieces: List<Piece>, goals: List<Goal> = emptyList(), findings: List<Finding> = emptyList()): String = buildString {
+    fun mergeRequest(request: String, pieces: List<Piece>, goals: List<Goal> = emptyList(), findings: List<Finding> = emptyList(), fixes: List<Correction> = emptyList()): String = buildString {
         append("[User's request]\n${excerpt(request, REQUEST_CHARS)}\n")
         if (goals.isNotEmpty()) append("\n[Goals]\n")
         goals.forEachIndexed { index, goal -> append("${index + 1}. ${goal.text}\n") }
@@ -293,7 +295,8 @@ The tasks ran in stages, and later tasks may correct earlier ones.
             append("\n[Result ${index + 1}: ${piece.title}]\n")
             append(if (piece.ok) closed(piece.answer.content) else "(This part failed. There is no result.)").append('\n')
         }
-        if (findings.isNotEmpty()) append("\n[Findings, with what the app verified]\n").append(Evidence.list(findings, FINDINGS_CHARS))
+        if (findings.isNotEmpty()) append("\n[Findings, with what the app verified]\n").append(Evidence.list(findings, FINDINGS_CHARS, fixes))
+        if (fixes.isNotEmpty()) append("\n[Corrections: they override the results they name]\n").append(Fixes.lines(Fixes.latest(fixes)))
         append("\n[End of results]")
     }
 
