@@ -137,9 +137,12 @@ private fun openTailscale(context: Context): Boolean = listOfNotNull(
     Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${Tailnet.APP}")),
 ).any { runCatching { context.startActivity(it) }.isSuccess }
 
-/** 서버를 점검한 결과. 없는 것이 있으면 설치하는 명령을 보여 준다. */
+/**
+ * 서버를 점검한 결과. 없는 것이 있으면 설치하는 명령을 보여 준다.
+ * @param throughTailscale Tailscale 주소로 접속했는지. 그러면 서버가 상태를 알려 주지 않아도 꺼진 것이 아니다.
+ */
 @Composable
-fun CheckupResult(result: ServerSetup.Checkup) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+fun CheckupResult(result: ServerSetup.Checkup, throughTailscale: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     if (result.missing.isEmpty()) Hint(tr("디버깅에 쓰는 도구가 모두 있습니다.", "All the debugging tools are installed."))
     else {
         Text(tr("없는 도구: ${result.missing.joinToString()}", "Missing tools: ${result.missing.joinToString()}"), fontSize = 13.sp)
@@ -151,7 +154,7 @@ fun CheckupResult(result: ServerSetup.Checkup) = Column(verticalArrangement = Ar
     )
     if (space.isNotEmpty()) Meta(space.joinToString(" · "), maxLines = 2)
     if (result.freeKb != null && result.freeKb < LOW_KB) ErrorText(tr("남은 공간이 적어 명령이 실패할 수 있습니다.", "Little space is left, so commands may fail."))
-    if (result.tailscale == false) Hint(tr("서버의 Tailscale이 꺼져 있습니다. 밖에서는 접속할 수 없습니다.", "Tailscale is off on the server, so you cannot connect from outside."))
+    if (result.tailscale == false && !throughTailscale) Hint(tr("서버의 Tailscale이 꺼져 있습니다. 밖에서는 접속할 수 없습니다.", "Tailscale is off on the server, so you cannot connect from outside."))
     result.expiry?.let { day ->
         val left = ChronoUnit.DAYS.between(LocalDate.now(), day)
         val text = tr(

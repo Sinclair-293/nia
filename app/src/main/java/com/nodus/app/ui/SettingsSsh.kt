@@ -250,7 +250,7 @@ private fun RegisteredServer(vm: ChatViewModel, server: SshServer) {
         "Ask for debugging help in a chat and the AI proposes a command to run. To run one yourself, type /ssh <command>. Commands start in ~/${Ssh.FOLDER} and run for at most ${Ssh.TIME_LIMIT} seconds. Commands that run automatically have no time limit.",
     ))
     if (Tailnet.isAddress(server.host)) TailscaleStatus()
-    vm.ssh.checkup?.let { CheckupResult(it) }
+    vm.ssh.checkup?.let { CheckupResult(it, Tailnet.isAddress(server.host)) }
     Choices {
         SoftButton(vm.ssh::checkServer, enabled = !vm.busy && !vm.ssh.working) { Text(tr("서버 점검", "Check the server")) }
         SoftButton({ deleting = true }, enabled = !vm.busy && !vm.ssh.working) {

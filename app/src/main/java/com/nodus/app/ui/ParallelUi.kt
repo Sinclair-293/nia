@@ -323,6 +323,7 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
             PlannerNote(work)
             if (vm.canHint(message)) HintField(vm, message, work)
             Meta(state, strong = true)
+            tokens(work)?.let { Meta(tr("지금까지 토큰 $it", "$it tokens so far")) }
         }
     }
     Column(inset) { PlannerNote(work) }
@@ -421,12 +422,15 @@ private fun MergeReportText(report: MergeReport, planned: Boolean, modifier: Mod
 
 private fun listed(items: List<String>) = items.take(8).joinToString() + if (items.size > 8) tr(" 외 ${items.size - 8}개", " and ${items.size - 8} more") else ""
 
+/** 쓴 토큰. 토큰을 세지 않던 버전에서 한 작업은 0이므로 적지 않는다. */
+private fun tokens(work: Parallel): String? = work.tokens.takeIf { it > 0 }?.let { contextLabel(it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
+
 private fun summary(work: Parallel): String {
     val pieceTime = work.pieces.sumOf { it.seconds }
-    val tokens = contextLabel(work.tokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    val tokens = tokens(work)
     return tr(
-        "요청 ${work.requests}번${if (work.plans.isEmpty()) "" else " (다시 계획 ${work.plans.size}번)"} · 동시 ${if (work.limit >= Parallel.MAX_PLANNED) "제한 없음" else "${work.limit}개까지"} · 걸린 시간 ${time(work.seconds)} (조각 시간의 합 ${time(pieceTime)}) · 토큰 $tokens · ${formatUsd(work.cost)}",
-        "${work.requests} requests${if (work.plans.isEmpty()) "" else " (${work.plans.size} for planning)"} · ${if (work.limit >= Parallel.MAX_PLANNED) "no limit" else "up to ${work.limit}"} at a time · took ${time(work.seconds)} (parts add up to ${time(pieceTime)}) · $tokens tokens · ${formatUsd(work.cost)}",
+        "요청 ${work.requests}번${if (work.plans.isEmpty()) "" else " (다시 계획 ${work.plans.size}번)"} · 동시 ${if (work.limit >= Parallel.MAX_PLANNED) "제한 없음" else "${work.limit}개까지"} · 걸린 시간 ${time(work.seconds)} (조각 시간의 합 ${time(pieceTime)})${if (tokens == null) "" else " · 토큰 $tokens"} · ${formatUsd(work.cost)}",
+        "${work.requests} requests${if (work.plans.isEmpty()) "" else " (${work.plans.size} for planning)"} · ${if (work.limit >= Parallel.MAX_PLANNED) "no limit" else "up to ${work.limit}"} at a time · took ${time(work.seconds)} (parts add up to ${time(pieceTime)})${if (tokens == null) "" else " · $tokens tokens"} · ${formatUsd(work.cost)}",
     )
 }
 
