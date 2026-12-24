@@ -233,6 +233,7 @@ class SshState(
         error = null
         manualLine = null
         checkup = null
+        security = null
     }
 
     /** 등록하던 일을 멈추고 연결을 끊는다. */
@@ -263,6 +264,7 @@ class SshState(
             keyStore { SshKeys.SLOTS.forEach(::delete) }
             config.update { it.copy(ssh = null) }
             checkup = null
+            security = null
             onRemove()
             lock.change { it.copy(autoRun = false) } // 다음에 등록할 서버에서 묻지 않고 실행되지 않게 한다.
             if (failure != null) show(Alert(tr(
@@ -448,6 +450,10 @@ class SshState(
     var checkup by mutableStateOf<ServerSetup.Checkup?>(null)
         private set
 
+    /** 마지막 보안 점검 결과. 설정을 벗어나면 지운다. */
+    var security by mutableStateOf<ServerSetup.Security?>(null)
+        private set
+
     /** 서버에 도구가 있는지, 공간이 남았는지 본다. 사용자가 누를 때만 하고 아무것도 바꾸지 않는다. */
     fun checkServer() {
         val server = config.settings.activeSsh ?: return
@@ -457,6 +463,22 @@ class SshState(
             opened.users++
             try {
                 checkup = opened.link.checkup()
+            } finally {
+                opened.users--
+                release(opened)
+            }
+        }
+    }
+
+    /** 앱이 정해진 읽기 전용 명령으로 보안을 점검한다. 사용자가 누를 때만 하고, AI나 실행 기록을 거치지 않는다. */
+    fun checkSecurity() {
+        val server = config.settings.activeSsh ?: return
+        work {
+            security = null
+            val opened = connected(server)
+            opened.users++
+            try {
+                security = opened.link.securityCheck()
             } finally {
                 opened.users--
                 release(opened)

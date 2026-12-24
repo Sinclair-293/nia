@@ -440,6 +440,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelPhoto() = composer.cancelPhoto()
     fun scanText(uri: Uri, captured: Boolean) = composer.scanText(uri, captured)
 
+    /**
+     * 보안 점검이나 CVE 조회 결과 같은 글을 입력창에 넣고 채팅으로 옮긴다. 자동으로 보내지 않는다.
+     * 사용자가 확인하고 직접 보낼 때 비로소 AI 제공사로 전송된다.
+     */
+    fun askInChat(question: String) {
+        screen = Screen.CHAT
+        composer.addText(question)
+    }
+
     /** 다른 앱에서 공유한 글과 파일을 입력창에 넣는다. 자동으로 보내지는 않는다. */
     fun receiveShared(text: String, uris: List<Uri>) {
         screen = Screen.CHAT

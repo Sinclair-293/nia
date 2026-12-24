@@ -253,8 +253,10 @@ private fun RegisteredServer(vm: ChatViewModel, server: SshServer) {
     ))
     if (Tailnet.isAddress(server.host)) TailscaleStatus()
     vm.ssh.checkup?.let { CheckupResult(it, Tailnet.isAddress(server.host)) }
+    vm.ssh.security?.let { SecurityResult(it) { question -> vm.askInChat(question) } }
     Choices {
         SoftButton(vm.ssh::checkServer, enabled = !vm.busy && !vm.ssh.working) { Text(tr("서버 점검", "Check the server")) }
+        SoftButton(vm.ssh::checkSecurity, enabled = !vm.busy && !vm.ssh.working) { Text(tr("보안 점검", "Security check")) }
         SoftButton({ deleting = true }, enabled = !vm.busy && !vm.ssh.working) {
             Text(when {
                 vm.ssh.removing -> tr("삭제 중", "Deleting")

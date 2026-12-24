@@ -326,6 +326,12 @@ class SshLink internal constructor(private val session: Session, private val tim
         return ServerSetup.checkup(done.ready ?: throw SshException(tr("서버를 점검하지 못했습니다.", "Could not check the server.") + done.reason))
     }
 
+    /** 읽기만 하는 보안 점검. 정해진 명령만 돌리고 아무것도 바꾸지 않는다. */
+    suspend fun securityCheck(): ServerSetup.Security {
+        val done = execute(ServerSetup.SECURITY_SCRIPT, "")
+        return ServerSetup.security(done.ready ?: throw SshException(tr("서버를 점검하지 못했습니다.", "Could not check the server.") + done.reason))
+    }
+
     /** 서버에서 공개키를 지운다. */
     suspend fun revoke(key: SshKey) {
         val done = execute(Ssh.REMOVE_SCRIPT, key.encoded)

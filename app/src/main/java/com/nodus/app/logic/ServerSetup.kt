@@ -124,6 +124,94 @@ object ServerSetup {
         kb >= 1 shl 10 -> "${kb shr 10}MB"
         else -> "${kb}KB"
     }
+
+    // ---- 보안 점검 ----
+
+    /**
+     * 읽기만 하는 보안 점검. 아무것도 바꾸지 않고, sudo나 비밀번호를 쓰지 않는다.
+     * 결과를 [Ssh.READY] 뒤에 한 줄로 출력한다. 권한이 없어 읽지 못하는 항목은 unknown으로 둔다.
+     * 느린 apt는 timeout으로 묶어 멈추지 않게 하고, 열린 TCP 포트는 도구에 기대지 않고 /proc에서 직접 읽는다.
+     */
+    val SECURITY_SCRIPT =
+        """exec bash --norc -c '
+os=${'$'}(sed -n "s/^ID=//p" /etc/os-release 2>/dev/null | tr -d "\"" | head -n1); [ -z "${'$'}os" ] && os=unknown
+ov=${'$'}(sed -n "s/^VERSION_ID=//p" /etc/os-release 2>/dev/null | tr -d "\"" | head -n1); [ -z "${'$'}ov" ] && ov=unknown
+uid=${'$'}(id -u)
+pt=unknown; pn=unknown
+if [ -r /proc/net/tcp ]; then
+  pt=${'$'}({ for f in /proc/net/tcp /proc/net/tcp6; do [ -r "${'$'}f" ] && awk "\${'$'}4==\"0A\"{split(\${'$'}2,a,\":\"); print a[2]}" "${'$'}f"; done; } | while read -r h; do printf "%d\n" "0x${'$'}h" 2>/dev/null; done | sort -un | tr "\n" "," | sed "s/,${'$'}//")
+  [ -z "${'$'}pt" ] && pt=none
+  pn=${'$'}(printf "%s" "${'$'}pt" | awk -F, "{print (\${'$'}1==\"none\")?0:NF}")
+fi
+pm=none; for t in apt-get dnf pacman; do command -v "${'$'}t" >/dev/null 2>&1 && pm="${'$'}t" && break; done
+up=unknown; se=unknown
+if [ "${'$'}pm" = "apt-get" ]; then
+  a=${'$'}(timeout 20 apt-get -s upgrade 2>/dev/null)
+  if [ -n "${'$'}a" ]; then up=${'$'}(printf "%s\n" "${'$'}a" | grep -c "^Inst"); se=${'$'}(printf "%s\n" "${'$'}a" | grep "^Inst" | grep -ic security); fi
+fi
+rl=unknown; pa=unknown; sover=0
+sc=/etc/ssh/sshd_config
+if [ -r "${'$'}sc" ]; then
+  rl=${'$'}(grep -iE "^[[:space:]]*PermitRootLogin[[:space:]]" "${'$'}sc" 2>/dev/null | head -n1 | awk "{print tolower(\${'$'}2)}"); [ -z "${'$'}rl" ] && rl=default
+  pa=${'$'}(grep -iE "^[[:space:]]*PasswordAuthentication[[:space:]]" "${'$'}sc" 2>/dev/null | head -n1 | awk "{print tolower(\${'$'}2)}"); [ -z "${'$'}pa" ] && pa=default
+  ls /etc/ssh/sshd_config.d/*.conf >/dev/null 2>&1 && sover=1
+fi
+su=${'$'}({ getent group sudo; getent group wheel; } 2>/dev/null | awk -F: "{print \${'$'}4}" | tr "," "\n" | grep -c .)
+[ -z "${'$'}su" ] && su=unknown
+fl=unknown
+if command -v lastb >/dev/null 2>&1 && [ -r /var/log/btmp ]; then fl=${'$'}(lastb -n 200 2>/dev/null | grep -cE "^[A-Za-z]"); fi
+echo "${Ssh.READY} os=${'$'}os osver=${'$'}ov uid=${'$'}uid ports=${'$'}pt portn=${'$'}pn pm=${'$'}pm upd=${'$'}up sec=${'$'}se rootlogin=${'$'}rl passauth=${'$'}pa sshd_over=${'$'}sover sudoers=${'$'}su failed=${'$'}fl"
+' </dev/null"""
+
+    /**
+     * 보안 점검 결과. 읽지 못한 항목은 null 또는 빈 값이다. 앱이 정해진 명령만 돌린 것이라 AI가 끼어들지 않는다.
+     * @property root 점검이 서버에서 root로 돌았는지. root면 더 많은 항목을 읽는다.
+     * @property ports 수신 대기 중인 TCP 포트
+     * @property portsKnown 포트를 읽을 수 있었는지
+     * @property updates 밀린 업데이트 수. 모르면 null
+     * @property securityUpdates 그중 보안 업데이트로 보이는 수. 모르면 null
+     * @property rootLogin sshd_config의 PermitRootLogin 값(소문자). 설정에 없으면 "default", 못 읽었으면 null
+     * @property passwordAuth PasswordAuthentication 값. 설정에 없으면 "default", 못 읽었으면 null
+     * @property sshdOverrides sshd_config.d에 .conf가 있어 파일만으로는 실제 값이 확실치 않은지
+     * @property sudoers sudo/wheel 그룹에 든 계정 수. 모르면 null
+     * @property failedLogins 로그에 남은 실패 로그인 수(최대 200). 보통 root만 읽어 모르면 null
+     */
+    data class Security(
+        val os: String,
+        val osVersion: String,
+        val root: Boolean,
+        val ports: List<Int>,
+        val portsKnown: Boolean,
+        val updates: Int?,
+        val securityUpdates: Int?,
+        val rootLogin: String?,
+        val passwordAuth: String?,
+        val sshdOverrides: Boolean,
+        val sudoers: Int?,
+        val failedLogins: Int?,
+        val pm: String,
+    )
+
+    fun security(line: String): Security {
+        val v = line.split(' ').mapNotNull { part -> part.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+        fun known(key: String): String? = v[key]?.takeIf { it != "unknown" }
+        val ports = v["ports"]
+        return Security(
+            os = v["os"].orEmpty().ifBlank { "unknown" },
+            osVersion = v["osver"].orEmpty().ifBlank { "unknown" },
+            root = v["uid"] == "0",
+            ports = if (ports == null || ports == "unknown" || ports == "none") emptyList() else ports.split(',').mapNotNull { it.toIntOrNull() },
+            portsKnown = ports != null && ports != "unknown",
+            updates = known("upd")?.toIntOrNull(),
+            securityUpdates = known("sec")?.toIntOrNull(),
+            rootLogin = known("rootlogin"),
+            passwordAuth = known("passauth"),
+            sshdOverrides = v["sshd_over"] == "1",
+            sudoers = known("sudoers")?.toIntOrNull(),
+            failedLogins = known("failed")?.toIntOrNull(),
+            pm = v["pm"].orEmpty().ifBlank { "none" },
+        )
+    }
 }
 
 /** Tailscale 주소인지 가리는 규칙 */

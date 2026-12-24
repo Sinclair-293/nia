@@ -167,3 +167,114 @@ fun CheckupResult(result: ServerSetup.Checkup, throughTailscale: Boolean) = Colu
 
 private const val LOW_KB = 500L * 1024
 private const val SOON_DAYS = 14
+
+/** 보안 점검 한 줄의 심각도. 설계대로 세 상태만 쓴다. */
+private enum class Level { RISK, OK, UNKNOWN }
+
+@Composable
+private fun Finding(level: Level, text: String) {
+    val tag = when (level) {
+        Level.RISK -> tr("[위험] ", "[RISK] ")
+        Level.OK -> tr("[확인] ", "[OK] ")
+        Level.UNKNOWN -> tr("[모름] ", "[UNKNOWN] ")
+    }
+    val color = when (level) {
+        Level.RISK -> Palette.Error
+        Level.OK -> Palette.Highlight
+        Level.UNKNOWN -> Palette.Faint
+    }
+    Text(tag + text, fontSize = 13.sp, lineHeight = 19.sp, color = color)
+}
+
+/**
+ * 앱이 정해진 읽기 전용 명령으로 한 보안(공격 표면) 점검 결과. AI를 거치지 않고 실행 기록에도 남지 않는다.
+ * 레드팀 관점에서 본인 서버의 약점을 찾는 용도다. [위험]/[확인]/[모름] 세 상태로 보여 준다.
+ * @param onAsk "AI에게 물어보기"를 누르면 방어 관점의 질문을 입력창에 넣는다(보낼 때 비로소 AI 제공사로 간다).
+ */
+@Composable
+fun SecurityResult(result: ServerSetup.Security, onAsk: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (result.os != "unknown") Meta(tr("서버: ${result.os} ${result.osVersion}", "Server: ${result.os} ${result.osVersion}"))
+    if (!result.root) Hint(tr(
+        "일반 계정으로 점검해 일부 항목(실패 로그인 등)은 읽지 못할 수 있습니다.",
+        "Checked as a non-root account, so some items (such as failed logins) may be unreadable.",
+    ))
+
+    // 밀린 보안 업데이트 = 배포판이 CVE를 백포트로 고친 것 (CVE-A, 백포트까지 반영돼 정확)
+    when (val n = result.securityUpdates) {
+        null -> Finding(Level.UNKNOWN, tr("밀린 보안 업데이트를 확인하지 못했습니다(apt 캐시 없음 또는 권한).", "Could not check for pending security updates (no apt cache or no permission)."))
+        0 -> Finding(Level.OK, tr("밀린 보안 업데이트가 없습니다.", "No pending security updates."))
+        else -> Finding(Level.RISK, tr("보안 업데이트 ${n}개가 밀려 있습니다. 배포판이 CVE를 백포트로 고친 것들입니다.", "$n security updates are pending — these are CVE fixes the distro has backported."))
+    }
+    if (result.securityUpdates != null || result.updates != null) Hint(tr("마지막 apt 업데이트 시점 기준입니다.", "Based on the last time apt refreshed its package lists."))
+
+    // 열린 포트 = 공격 표면
+    when {
+        !result.portsKnown -> Finding(Level.UNKNOWN, tr("열린 포트를 읽지 못했습니다.", "Could not read open ports."))
+        result.ports.isEmpty() -> Finding(Level.OK, tr("밖에서 들을 수 있는 TCP 포트가 없습니다.", "No TCP ports are listening for connections."))
+        else -> Finding(Level.OK, tr("열린 TCP 포트(공격 표면): ${result.ports.joinToString(", ")}", "Open TCP ports (attack surface): ${result.ports.joinToString(", ")}"))
+    }
+
+    // SSH 설정: 파일을 못 읽으면 한 줄로, 읽으면 비밀번호/ root 로그인을 각각
+    if (result.passwordAuth == null && result.rootLogin == null && !result.sshdOverrides) {
+        Finding(Level.UNKNOWN, tr("SSH 설정(sshd_config)을 읽지 못했습니다.", "Could not read the SSH config (sshd_config)."))
+    } else {
+        val note = tr(" (sshd_config.d가 값을 덮을 수 있어 서버에서 sshd -T로 확인 필요)", " (sshd_config.d may override this; verify with sshd -T on the server)")
+        // 비밀번호 SSH 로그인
+        when {
+            result.passwordAuth == "no" && !result.sshdOverrides -> Finding(Level.OK, tr("비밀번호 SSH 로그인이 꺼져 있습니다.", "Password SSH login is disabled."))
+            result.passwordAuth == "no" -> Finding(Level.UNKNOWN, tr("비밀번호 SSH 로그인이 파일 기준으로는 꺼져 있습니다.", "Password SSH login is off per the main config file.") + note)
+            result.passwordAuth == "yes" -> Finding(Level.RISK, tr("비밀번호 SSH 로그인이 켜져 있습니다. 무차별 대입 공격 표면입니다.", "Password SSH login is enabled — a brute-force attack surface.") + (if (result.sshdOverrides) note else ""))
+            else -> Finding(Level.UNKNOWN, tr("비밀번호 SSH 로그인이 설정에 없어 배포판 기본(보통 켜짐)을 따릅니다. sshd -T로 확인하세요.", "Password SSH login is unset, so it follows the distro default (usually on). Verify with sshd -T."))
+        }
+        // root 직접 로그인
+        when {
+            result.rootLogin == "yes" -> Finding(Level.RISK, tr("root가 비밀번호로도 직접 SSH 로그인할 수 있습니다.", "root can log in directly over SSH, password included.") + (if (result.sshdOverrides) note else ""))
+            result.rootLogin == "no" && !result.sshdOverrides -> Finding(Level.OK, tr("root 직접 SSH 로그인이 꺼져 있습니다.", "Direct root SSH login is disabled."))
+            result.rootLogin in setOf("prohibit-password", "without-password", "forced-commands-only") && !result.sshdOverrides ->
+                Finding(Level.OK, tr("root는 키로만 로그인할 수 있습니다(비밀번호 불가).", "root can log in by key only (no password)."))
+            result.rootLogin == "default" && !result.sshdOverrides -> Finding(Level.OK, tr("root 로그인이 설정에 없어 기본값(키만 허용)을 따릅니다.", "root login is unset, so it follows the default (key only)."))
+            result.rootLogin != null -> Finding(Level.UNKNOWN, tr("root 로그인은 파일 기준 '${result.rootLogin}'입니다.", "Root login is '${result.rootLogin}' per the main config file.") + note)
+        }
+    }
+
+    // sudo 권한 계정
+    result.sudoers?.let { Finding(Level.OK, tr("sudo/wheel 그룹 계정 ${it}개.", "$it account(s) in the sudo/wheel group.")) }
+        ?: Finding(Level.UNKNOWN, tr("sudo 권한 계정을 확인하지 못했습니다.", "Could not check accounts with sudo."))
+
+    // 실패 로그인
+    result.failedLogins?.let { Finding(Level.OK, tr("로그에 남은 실패 로그인 ${it}건(최대 200).", "$it failed login(s) in the log (up to 200).")) }
+        ?: Finding(Level.UNKNOWN, tr("실패 로그인 기록은 보통 root만 읽습니다.", "Failed-login records are usually readable only by root."))
+
+    Hint(tr(
+        "이 점검은 앱이 정해진 읽기 전용 명령으로 한 것이며, AI를 거치지 않고 실행 기록에도 남지 않습니다.",
+        "This check runs fixed read-only commands in the app — it does not go through the AI and is not written to the command log.",
+    ))
+    SoftButton({ onAsk(securityQuestion(result)) }) { Text(tr("AI에게 물어보기", "Ask the AI")) }
+}
+
+/** 방어(레드팀) 관점의 질문. 보낼 때 비로소 AI 제공사로 가므로, 본인 서버의 약점을 찾아 고치려는 뜻을 분명히 적는다. */
+private fun securityQuestion(r: ServerSetup.Security): String {
+    fun yn(value: String?, on: String): String = when (value) {
+        null -> tr("확인 못 함", "unknown")
+        "yes" -> on
+        "no" -> tr("꺼짐", "off")
+        "default" -> tr("설정 없음(기본값)", "unset (default)")
+        else -> value
+    }
+    val lines = buildString {
+        appendLine(tr("- OS: ${r.os} ${r.osVersion}", "- OS: ${r.os} ${r.osVersion}"))
+        appendLine(tr("- 밀린 보안 업데이트: ${r.securityUpdates?.toString() ?: "확인 못 함"}", "- Pending security updates: ${r.securityUpdates?.toString() ?: "unknown"}"))
+        appendLine(tr(
+            "- 열린 TCP 포트: ${if (!r.portsKnown) "확인 못 함" else r.ports.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "없음"}",
+            "- Open TCP ports: ${if (!r.portsKnown) "unknown" else r.ports.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "none"}",
+        ))
+        appendLine(tr("- 비밀번호 SSH 로그인: ${yn(r.passwordAuth, "켜짐")}", "- Password SSH login: ${yn(r.passwordAuth, "on")}"))
+        appendLine(tr("- root 직접 로그인: ${yn(r.rootLogin, "켜짐")}", "- Direct root login: ${yn(r.rootLogin, "on")}"))
+        appendLine(tr("- sudo/wheel 계정 수: ${r.sudoers?.toString() ?: "확인 못 함"}", "- Accounts in sudo/wheel: ${r.sudoers?.toString() ?: "unknown"}"))
+        append(tr("- 로그의 실패 로그인: ${r.failedLogins?.toString() ?: "확인 못 함"}", "- Failed logins in log: ${r.failedLogins?.toString() ?: "unknown"}"))
+    }
+    return tr(
+        "제가 소유한 리눅스 서버를 레드팀 관점에서 방어하려고 읽기 전용으로 점검한 결과입니다. 아래 각 항목이 공격 표면에서 어떤 약점이 될 수 있는지, 위험하면 어떻게 고치는지 알려 주세요. 뚫어 달라는 게 아니라 약점을 찾아 고치려는 겁니다.\n\n$lines",
+        "This is a read-only check of my own Linux server, done to defend it from a red-team viewpoint. For each item below, explain how it could be a weakness in the attack surface and, if risky, how to fix it. I am not asking you to break in — I want to find and fix weaknesses.\n\n$lines",
+    )
+}
