@@ -33,6 +33,7 @@ import com.nodus.app.data.Criteria
 import com.nodus.app.data.Goal
 import com.nodus.app.data.MergeReport
 import com.nodus.app.data.Parallel
+import com.nodus.app.data.ParallelPreset
 import com.nodus.app.data.Piece
 import com.nodus.app.data.Role
 import com.nodus.app.data.Verdict
@@ -63,10 +64,28 @@ fun ParallelSection(vm: ChatViewModel) {
             "Adds a parallel button to the message box. When you tap it, the AI checks whether the work splits into independent parts, shows you the plan, and then runs the parts at the same time. Each part is billed.",
         ), s.parallel) { on -> vm.updateSettings { it.copy(parallel = on) } }
         if (!s.parallel) return@Section
+        // 자원 사용을 한 번에 정하는 프리셋. 아래 값을 직접 고치면 '직접'으로 바뀐다.
+        Text(tr("병렬 프리셋", "Parallel preset"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Choices {
+            ParallelPreset.entries.forEach { p ->
+                Choice(s.parallelPresetMode == p, { vm.updateSettings { it.withParallelPreset(p) } }, p.label)
+            }
+        }
+        Hint(when (s.parallelPresetMode) {
+            ParallelPreset.ECONOMY -> tr(
+                "비용을 아낍니다. Planner를 끄고 한 번에 2개까지, 작업당 100k·조각당 50k 토큰으로 제한합니다.",
+                "Keeps costs low. Turns the planner off, runs up to 2 at a time, and caps tokens at 100k per job and 50k per part.",
+            )
+            ParallelPreset.FULL -> tr(
+                "성능을 최대로 합니다. Planner가 결과를 보고 일을 계속 더하고, 시작할 수 있는 조각을 모두 동시에 실행하며, 토큰 제한을 없앱니다. 요금이 크게 늘 수 있습니다.",
+                "Maximum performance. The planner keeps adding work from the results, every part that can start runs at once, and token limits are lifted. Costs can rise a lot.",
+            )
+            ParallelPreset.MANUAL -> tr("아래 값을 직접 정합니다.", "Set the values below yourself.")
+        })
         Toggle(tr("결과를 보고 이어서 계획", "Keep planning from the results"), tr(
             "AI Planner가 목표를 세워 일을 나누고, 결과가 나올 때마다 다음 일을 더하거나 뺍니다. 앞의 결과가 필요한 일도 순서를 정해 맡기고, Worker들이 알아낸 것을 서로 나눕니다. 요청이 훨씬 많이 나갑니다.",
             "An AI planner sets goals, splits the work, and adds or drops tasks as results come in. Tasks that need earlier results are run in order, and workers share what they find. This makes many more requests.",
-        ), s.parallelPlan) { on -> vm.updateSettings { it.copy(parallelPlan = on) } }
+        ), s.parallelPlan) { on -> vm.updateSettings { it.copy(parallelPlan = on, parallelPreset = ParallelPreset.MANUAL.name) } }
         if (s.parallelPlan) {
             Toggle(tr("찾은 것을 다른 AI가 재검증", "Have another AI re-check findings"), tr(
                 "명령을 실행하는 조각이 찾은 것을, 끝난 뒤 다른 조각이 직접 명령을 실행해 다시 확인합니다. 모델을 여럿 고르면 찾은 것과 다른 모델에 맡깁니다. 요청이 더 듭니다.",
@@ -85,8 +104,8 @@ fun ParallelSection(vm: ChatViewModel) {
         }
         Text(tr("동시에 실행할 조각", "Parts at the same time"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
         Choices {
-            if (s.parallelPlan) Choice(s.parallelAll, { vm.updateSettings { it.copy(parallelAll = true) } }, tr("제한 없음", "No limit"))
-            (1..Parallel.MAX).forEach { n -> Choice(!s.unlimited && s.parallelLimit == n, { vm.updateSettings { it.copy(parallelLimit = n, parallelAll = false) } }, "$n") }
+            if (s.parallelPlan) Choice(s.parallelAll, { vm.updateSettings { it.copy(parallelAll = true, parallelPreset = ParallelPreset.MANUAL.name) } }, tr("제한 없음", "No limit"))
+            (1..Parallel.MAX).forEach { n -> Choice(!s.unlimited && s.parallelLimit == n, { vm.updateSettings { it.copy(parallelLimit = n, parallelAll = false, parallelPreset = ParallelPreset.MANUAL.name) } }, "$n") }
         }
         if (s.unlimited) Hint(tr(
             "시작할 수 있는 조각을 모두 동시에 실행합니다(작업 하나에 ${Parallel.MAX_PLANNED}개까지). 잔액이 적으면 그에 맞춰 줄입니다. 무료 모델은 분당 20번까지라 자주 기다리게 됩니다.",
@@ -140,7 +159,7 @@ fun ParallelSection(vm: ChatViewModel) {
         Text(tr("작업 하나에 쓸 토큰", "Tokens for one job"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
         Choices {
             Parallel.TOKEN_LIMITS.forEach { n ->
-                Choice(s.parallelTokens == n, { vm.updateSettings { it.copy(parallelTokens = n) } }, if (n == 0) tr("제한 없음", "No limit") else contextLabel(n))
+                Choice(s.parallelTokens == n, { vm.updateSettings { it.copy(parallelTokens = n, parallelPreset = ParallelPreset.MANUAL.name) } }, if (n == 0) tr("제한 없음", "No limit") else contextLabel(n))
             }
         }
         Hint(tr(
@@ -150,7 +169,7 @@ fun ParallelSection(vm: ChatViewModel) {
         Text(tr("조각 하나에 쓸 토큰", "Tokens for one part"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
         Choices {
             Parallel.PIECE_LIMITS.forEach { n ->
-                Choice(s.parallelPiece == n, { vm.updateSettings { it.copy(parallelPiece = n) } }, if (n == 0) tr("제한 없음", "No limit") else contextLabel(n))
+                Choice(s.parallelPiece == n, { vm.updateSettings { it.copy(parallelPiece = n, parallelPreset = ParallelPreset.MANUAL.name) } }, if (n == 0) tr("제한 없음", "No limit") else contextLabel(n))
             }
         }
         Hint(tr(
@@ -160,7 +179,7 @@ fun ParallelSection(vm: ChatViewModel) {
         Text(tr("요청 하나에 보낼 과정", "History sent with each request"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
         Choices {
             Parallel.REQUEST_SIZES.forEach { n ->
-                Choice(s.parallelRequest == n, { vm.updateSettings { it.copy(parallelRequest = n) } }, if (n == 0) tr("모델 한도까지", "Up to the model's limit") else contextLabel(n))
+                Choice(s.parallelRequest == n, { vm.updateSettings { it.copy(parallelRequest = n, parallelPreset = ParallelPreset.MANUAL.name) } }, if (n == 0) tr("모델 한도까지", "Up to the model's limit") else contextLabel(n))
             }
         }
         Hint(tr(

@@ -414,6 +414,8 @@ data class AppSettings(
     val sshWhitelistMode: String = WhitelistMode.OFF.name,
     /** 허용할 IP·도메인·CIDR 목록. 등록한 서버와 localhost는 목록과 상관없이 늘 허용한다. */
     val sshWhitelist: List<String> = emptyList(),
+    /** 병렬 작업의 자원 사용 프리셋. ParallelPreset 이름. 기본은 MANUAL(값을 건드리지 않고 직접 설정). */
+    val parallelPreset: String = ParallelPreset.MANUAL.name,
 ) {
     /** 할 수 있는 조각을 모두 동시에 실행하는지 */
     val unlimited: Boolean get() = parallelPlan && parallelAll
@@ -440,6 +442,35 @@ data class AppSettings(
 
     /** 허용 목록을 적용하는 방식. 저장된 이름이 깨졌으면 OFF로 본다. */
     val whitelistMode: WhitelistMode get() = runCatching { WhitelistMode.valueOf(sshWhitelistMode) }.getOrDefault(WhitelistMode.OFF)
+
+    /** 지금 고른 병렬 프리셋. 저장된 이름이 깨졌으면 MANUAL로 본다. */
+    val parallelPresetMode: ParallelPreset get() = runCatching { ParallelPreset.valueOf(parallelPreset) }.getOrDefault(ParallelPreset.MANUAL)
+
+    /**
+     * 병렬 프리셋을 적용한 설정. MANUAL은 이름만 바꾸고 값은 그대로 둔다(직접 설정 유지).
+     * 절약은 토큰·동시 실행을 보수적으로 낮추고 Planner를 끈다. 풀파워는 ARTEX식으로 Planner를 켜고
+     * 동시 실행과 토큰 제한을 모두 푼다. 모델 선택과 재검증·웹 검색 같은 품질 토글은 건드리지 않는다.
+     */
+    fun withParallelPreset(preset: ParallelPreset): AppSettings = when (preset) {
+        ParallelPreset.MANUAL -> copy(parallelPreset = preset.name)
+        ParallelPreset.ECONOMY -> copy(
+            parallelPreset = preset.name,
+            parallelPlan = false,
+            parallelAll = false,
+            parallelLimit = 2,
+            parallelTokens = 100_000,
+            parallelPiece = 50_000,
+            parallelRequest = 40_000,
+        )
+        ParallelPreset.FULL -> copy(
+            parallelPreset = preset.name,
+            parallelPlan = true,
+            parallelAll = true,
+            parallelTokens = 0,
+            parallelPiece = 0,
+            parallelRequest = 0,
+        )
+    }
 }
 
 /** SSH로 접속할 본인 서버. 호스트 키는 처음에 사용자가 확인한 것이고, 달라지면 접속하지 않는다. */
@@ -505,6 +536,15 @@ enum class WhitelistMode(private val ko: String, private val en: String) {
     OFF("끄기", "Off"),
     WARN("경고만", "Warn only"),
     BLOCK("전체 차단", "Block");
+
+    val label: String get() = tr(ko, en)
+}
+
+/** 병렬 작업의 자원 사용 프리셋. ECONOMY·FULL은 토큰과 동시 실행 값을 한 번에 세팅하고, MANUAL은 사용자가 직접 설정한다. */
+enum class ParallelPreset(private val ko: String, private val en: String) {
+    ECONOMY("절약", "Economy"),
+    FULL("풀파워", "Full power"),
+    MANUAL("직접", "Manual");
 
     val label: String get() = tr(ko, en)
 }
