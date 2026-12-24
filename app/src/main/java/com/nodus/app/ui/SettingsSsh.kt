@@ -327,7 +327,7 @@ private fun RegisteredServer(vm: ChatViewModel, server: SshServer) {
 }
 
 /**
- * (옵션, 방법 2) 허용 목록을 서버에서 진짜 벽으로 만드는 방화벽 명령. 앱은 실행하지 않고, 사용자가 서버에 붙여 넣는다.
+ * (옵션) 허용 목록을 서버에서 진짜 벽으로 만드는 방화벽 명령. 앱은 실행하지 않고, 사용자가 서버에 붙여 넣는다.
  * 기본은 접힌 상태(끔)이고, 펼쳐야 명령이 보인다. 셸에 안전한 이름의 계정일 때만 보여 준다.
  */
 @Composable
@@ -338,8 +338,8 @@ private fun FirewallSection(vm: ChatViewModel, server: SshServer) {
     if (!open) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Hint(tr(
-            "'${server.user}' 계정의 바깥 연결을 허용 목록과 서버 자신으로만 제한하는 iptables 명령입니다. 허용 목록(방법 1)이 폰에서 거르는 그물이라면, 이건 서버에서 이 계정의 연결 자체를 막는 벽이라 앱이 명령을 잘못 읽어도 통하지 않습니다. 서버에 한 번 붙여 넣으세요.",
-            "An iptables command that limits outbound connections of the '${server.user}' account to your allow list and the server itself. Where the allow list (method 1) is a net on the phone, this is a wall on the server that blocks the account's connections themselves, so it holds even when the app misreads a command. Paste it into the server once.",
+            "'${server.user}' 계정의 바깥 연결을 허용 목록과 서버 자신으로만 제한하는 iptables 명령입니다. 허용 목록이 폰에서 거르는 그물이라면, 이건 서버에서 이 계정의 연결 자체를 막는 벽이라 앱이 명령을 잘못 읽어도 통하지 않습니다. 서버에 한 번 붙여 넣으세요.",
+            "An iptables command that limits outbound connections of the '${server.user}' account to your allow list and the server itself. Where the allow list is a net on the phone, this is a wall on the server that blocks the account's connections themselves, so it holds even when the app misreads a command. Paste it into the server once.",
         ))
         if (server.user == "root") ErrorText(tr(
             "root 계정이라 방화벽을 걸어도 스스로 지울 수 있어 벽이 되지 못합니다. 권한이 적은 전용 계정으로 다시 등록하세요.",
