@@ -99,8 +99,8 @@ fun DataPolicySection(vm: ChatViewModel) {
             "If no provider qualifies, nothing is sent and an error is shown. Provider policies are as classified by OpenRouter.",
         ))
         Hint(tr(
-            "웹 검색과 유료 PDF OCR을 맡는 회사, 위에 등록한 Anthropic·OpenAI 키로 직접 연결하는 모델에는 적용되지 않습니다.",
-            "This does not apply to the companies that handle web search and paid PDF OCR, or to models connected directly with the Anthropic or OpenAI keys above.",
+            "웹 검색을 맡는 회사, 위에 등록한 Anthropic·OpenAI 키로 직접 연결하는 모델에는 적용되지 않습니다.",
+            "This does not apply to the company that handles web search, or to models connected directly with the Anthropic or OpenAI keys above.",
         ))
         SoftButton(openPrivacy) { Text(tr("OpenRouter 계정 설정", "OpenRouter account settings")) }
     }

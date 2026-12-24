@@ -181,7 +181,7 @@ class ModelCall(
             onChange(answer.applyTo(blank))
             if (direct != null) answer.cost?.let(spending::addDirect)
             else spending.record(settings.apiKey.trim(), answer.generationId, answer.cost, answer.ownKeyCost, onLate)
-            val countable = settings.searchMode == SearchMode.OFF && !options.pages && request.history.none { m -> m.attachments.any { it.isPdf || it.isImage } }
+            val countable = settings.searchMode == SearchMode.OFF && !options.pages && request.history.none { m -> m.attachments.any { it.isImage } }
             val actual = answer.promptTokens
             if (actual != null && countable && sameModel(answer.served, model)) tokens.learn(model, request.system, request.history, actual)
         }

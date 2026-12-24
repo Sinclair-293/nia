@@ -45,8 +45,8 @@ private val privacy get() = listOf(
         "The default is No training, and in Settings you can choose to send chats only to providers that do not retain them. This applies to answers and prompt compression that go through OpenRouter, ",
     ) +
         tr(
-            "웹 검색, 유료 PDF OCR, 직접 연결한 Anthropic·OpenAI 모델에는 적용되지 않습니다.",
-            "but not to web search, paid PDF OCR, or directly connected Anthropic and OpenAI models.",
+            "웹 검색, 직접 연결한 Anthropic·OpenAI 모델에는 적용되지 않습니다.",
+            "but not to web search or directly connected Anthropic and OpenAI models.",
         ),
     "OCR" to tr("사진은 기기 안에서만 처리합니다.", "Photos are processed only on your device."),
     tr("진단 정보", "Diagnostics") to tr(
@@ -89,8 +89,8 @@ private val privacy get() = listOf(
             "The time, server, command, and exit code of each run are logged only on this device, and you can delete them at any time. Details are under SSH in Settings.",
         ),
     tr("보내기 전 비밀 검사", "Secret check before sending") to tr(
-        "AI에게 보낼 메시지, 명령 출력, 텍스트 첨부에 개인키, API 키, 비밀번호 대입문이 있는지 기기 안에서 검사하고 있으면 묻습니다. 모든 비밀을 찾지는 못하며 PDF, 이미지, 메모리, 시스템 프롬프트는 검사하지 않습니다.",
-        "Messages, command output, and text attachments going to the AI are checked on this device for private keys, API keys, and password assignments, and you are asked if any are found. The check cannot find every secret and does not cover PDFs, images, memory, or the system prompt.",
+        "AI에게 보낼 메시지, 명령 출력, 텍스트 첨부에 개인키, API 키, 비밀번호 대입문이 있는지 기기 안에서 검사하고 있으면 묻습니다. 모든 비밀을 찾지는 못하며 이미지, 메모리, 시스템 프롬프트는 검사하지 않습니다.",
+        "Messages, command output, and text attachments going to the AI are checked on this device for private keys, API keys, and password assignments, and you are asked if any are found. The check cannot find every secret and does not cover images, memory, or the system prompt.",
     ),
     tr("/nc와 미리보기", "/nc and previews") to tr(
         "/nc는 입력한 주소로 암호화 없이 연결합니다. 웹 미리보기와 콘솔의 코드는 인터넷에 접속할 수 있으므로 실행하기 전에 확인하세요.",

@@ -30,11 +30,11 @@ fun SecretDialog(vm: ChatViewModel, question: SecretGuard.Question) = AlertDialo
                 "Nothing has been sent yet. If you send it as is, it goes to OpenRouter and the model provider and cannot be taken back.",
             ))
             Hint(if (question.onlyRequest) tr(
-                "가리면 지금 보내는 요청에서만 가리고, 대화에 저장된 내용은 그대로 둡니다. 모든 비밀을 찾지는 못하며 PDF, 이미지, 메모리, 시스템 프롬프트는 검사하지 않습니다.",
-                "Masking applies only to the requests being sent now, and what is saved in the chat stays as it is. This check cannot find every secret and does not cover PDFs, images, memory, or the system prompt.",
+                "가리면 지금 보내는 요청에서만 가리고, 대화에 저장된 내용은 그대로 둡니다. 모든 비밀을 찾지는 못하며 이미지, 메모리, 시스템 프롬프트는 검사하지 않습니다.",
+                "Masking applies only to the requests being sent now, and what is saved in the chat stays as it is. This check cannot find every secret and does not cover images, memory, or the system prompt.",
             ) else tr(
-                "가리면 대화에도 가린 채로 저장되고 원래 값은 남지 않습니다. 모든 비밀을 찾지는 못하며 PDF, 이미지, 메모리, 시스템 프롬프트는 검사하지 않습니다.",
-                "If you mask it, the chat keeps the masked version and the original value is gone. This check cannot find every secret and does not cover PDFs, images, memory, or the system prompt.",
+                "가리면 대화에도 가린 채로 저장되고 원래 값은 남지 않습니다. 모든 비밀을 찾지는 못하며 이미지, 메모리, 시스템 프롬프트는 검사하지 않습니다.",
+                "If you mask it, the chat keeps the masked version and the original value is gone. This check cannot find every secret and does not cover images, memory, or the system prompt.",
             ))
         }
     },

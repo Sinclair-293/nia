@@ -221,7 +221,6 @@ object Backup {
             Attachment(
                 id = id,
                 name = cleanName(a.str("name").orEmpty()),
-                isPdf = a.str("isPdf") == "true",
                 size = a.money("size")?.toLong() ?: 0,
                 tokens = (a.count("tokens") ?: 0).coerceAtMost(MAX_FILE_TOKENS),
                 repoPath = a.str("repoPath").orEmpty(),

@@ -18,9 +18,8 @@ data class Citation(val title: String = "", val url: String = "")
 data class Attachment(
     val id: String = UUID.randomUUID().toString(),
     val name: String = "",
-    val isPdf: Boolean = false,
     val size: Long = 0,
-    /** 텍스트 파일의 추정 토큰 수. PDF는 처리 전까지 알 수 없어 0이다. */
+    /** 텍스트 파일의 추정 토큰 수 */
     val tokens: Int = 0,
     /** GitHub에서 읽은 파일이면 저장소 안의 경로와 읽은 버전. */
     val repoPath: String = "",
@@ -362,7 +361,6 @@ data class AppSettings(
     val webSearch: String = "OFF",
     val strictMode: Boolean = false,
     val researchFraming: Boolean = false,
-    val pdfEngine: String = PdfEngine.AUTO.name,
     /** CachePolicy 이름 */
     val promptCache: String = "AUTO",
     val budgetLock: Boolean = false,
@@ -496,19 +494,6 @@ data class LockRules(
     companion object {
         val LEAVE = listOf(0, 60, 120, 300)
         val IDLE = listOf(60, 300, 900)
-    }
-}
-
-/** slug가 비어 있으면 OpenRouter 기본 동작(모델 자체 지원, 없으면 유료 OCR)을 따른다. */
-enum class PdfEngine(val slug: String, private val ko: String, private val en: String) {
-    AUTO("", "자동", "Auto"),
-    TEXT("cloudflare-ai", "텍스트 추출 (무료)", "Text extraction (free)"),
-    OCR("mistral-ocr", "OCR (유료)", "OCR (paid)");
-
-    val label: String get() = tr(ko, en)
-
-    companion object {
-        fun of(name: String): PdfEngine = entries.firstOrNull { it.name == name } ?: AUTO
     }
 }
 

@@ -192,7 +192,7 @@ private fun ToolRow(vm: ChatViewModel) {
 private fun Estimate(vm: ChatViewModel, modifier: Modifier) {
     val tokens = vm.requestTokens
     val price = vm.primaryInfo?.rate(tokens)?.let { " · ${formatUsd(it.first * tokens)}" }.orEmpty()
-    val missing = listOfNotNull("PDF".takeIf { vm.hasPdf }, tr("검색", "search").takeIf { vm.settings.searchMode != SearchMode.OFF })
+    val missing = listOfNotNull(tr("검색", "search").takeIf { vm.settings.searchMode != SearchMode.OFF })
     Meta(
         when {
             vm.compressing -> tr("압축 중", "Compressing")

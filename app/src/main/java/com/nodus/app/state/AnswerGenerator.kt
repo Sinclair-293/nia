@@ -274,8 +274,8 @@ class AnswerGenerator(
                     chats.replaceEverywhere(messageId) { it.plusCost(late) }
                 }
             }
-            // 검색 결과와 PDF는 앱이 셀 수 없으므로 그런 요청으로는 보정하지 않는다.
-            val countable = settings.searchMode == SearchMode.OFF && history.none { m -> m.attachments.any { it.isPdf || it.isImage } }
+            // 검색 결과는 앱이 셀 수 없으므로 그런 요청으로는 보정하지 않는다.
+            val countable = settings.searchMode == SearchMode.OFF && history.none { m -> m.attachments.any { it.isImage } }
             val actual = answer.promptTokens
             if (actual != null && countable && sameModel(answer.served, model)) tokens.learn(model, system, history, actual)
         }

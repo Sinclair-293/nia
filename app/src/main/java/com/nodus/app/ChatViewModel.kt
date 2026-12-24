@@ -337,11 +337,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun resetTotalUsage() = spending.resetTotal()
     fun refreshBalance() = spending.refreshBalance()
 
-    /** 지금 보낼 요청의 추정 입력 토큰. PDF는 빠져 있다. */
+    /** 지금 보낼 요청의 추정 입력 토큰 */
     val requestTokens: Int get() = tokens.requestTokens
-
-    /** 대화나 첨부에 PDF가 있어 토큰 수에서 빠진 부분이 있는지. */
-    val hasPdf by derivedStateOf { (pending + current.attachments).any { it.isPdf } }
 
     // ---- API 키 ----
 

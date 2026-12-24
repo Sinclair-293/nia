@@ -18,7 +18,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.nodus.app.AppLanguage
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
-import com.nodus.app.data.PdfEngine
 import com.nodus.app.data.PresetMode
 import com.nodus.app.tr
 
@@ -55,7 +54,6 @@ private fun AnswerSettings(vm: ChatViewModel) {
     WebSearchSection(vm)
     AnswerQualitySection(vm)
     ParallelSection(vm)
-    PdfSection(vm)
     SoftButton({ vm.screen = Screen.MEMORY }, Modifier.fillMaxWidth()) { Text(tr("메모리·맞춤 설정", "Memory & personalization")) }
     SystemPromptSection(vm)
     SoftButton({ vm.screen = Screen.ABOUT }, Modifier.fillMaxWidth()) { Text(tr("개인정보·오픈소스 라이선스", "Privacy & open-source licenses")) }
@@ -108,22 +106,6 @@ private fun NotificationsSection(vm: ChatViewModel) {
 }
 
 private fun notificationsAllowed(context: Context) = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
-
-@Composable
-private fun PdfSection(vm: ChatViewModel) {
-    val s = vm.settings
-    Section(tr("PDF 처리", "PDF handling")) {
-        Choices {
-            PdfEngine.entries.forEach { item ->
-                Choice(s.pdfEngine == item.name, { vm.updateSettings { it.copy(pdfEngine = item.name) } }, item.label)
-            }
-        }
-        Hint(tr(
-            "자동: PDF를 직접 읽지 못하는 모델은 유료 OCR 사용 (1,000쪽당 $2). 스캔한 PDF는 무료 텍스트 추출로 읽을 수 없습니다.",
-            "Auto: models that cannot read PDFs directly use paid OCR ($2 per 1,000 pages). Free text extraction cannot read scanned PDFs.",
-        ))
-    }
-}
 
 @Composable
 private fun SystemPromptSection(vm: ChatViewModel) {

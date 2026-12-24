@@ -13,7 +13,6 @@ import com.nodus.app.logic.cleanName
 import com.nodus.app.logic.decodeText
 import com.nodus.app.logic.estimateTokens
 import com.nodus.app.logic.imageTokens
-import com.nodus.app.logic.isPdf
 import com.nodus.app.logic.readLimited
 import com.nodus.app.tr
 import java.io.ByteArrayOutputStream
@@ -37,25 +36,20 @@ class AttachmentStore(private val context: Context) {
             throw IOException(tr("$name: 이미지가 너무 커서 처리할 수 없습니다.", "$name: The image is too large to process."), e)
         }
         val stream = context.contentResolver.openInputStream(uri) ?: throw IOException(tr("파일을 열 수 없습니다.", "Could not open the file."))
-        val bytes = stream.use { readLimited(it, MAX_PDF_BYTES) }
+        val bytes = stream.use { readLimited(it, MAX_FILE_BYTES) }
             ?: throw IOException(tr(
-                "$name: 파일이 너무 큽니다. 최대 ${MAX_PDF_BYTES / 1024 / 1024}MB입니다.",
-                "$name: The file is too large. The limit is ${MAX_PDF_BYTES / 1024 / 1024} MB.",
+                "$name: 파일이 너무 큽니다. 최대 ${MAX_FILE_BYTES / 1024 / 1024}MB입니다.",
+                "$name: The file is too large. The limit is ${MAX_FILE_BYTES / 1024 / 1024} MB.",
             ))
-        val isPdf = isPdf(bytes)
-        val content = if (isPdf) {
-            bytes
-        } else {
-            if (bytes.size > MAX_TEXT_BYTES) throw IOException(tr(
-                "$name: 텍스트 파일은 최대 ${MAX_TEXT_BYTES / 1024}KB입니다.",
-                "$name: Text files can be up to ${MAX_TEXT_BYTES / 1024} KB.",
-            ))
-            (decodeText(bytes) ?: throw IOException(tr(
-                "$name: 이미지, PDF, 텍스트 파일만 첨부할 수 있습니다.",
-                "$name: Only images, PDFs, and text files can be attached.",
-            ))).toByteArray()
-        }
-        save(Attachment(name = name, isPdf = isPdf, size = bytes.size.toLong()), content)
+        if (bytes.size > MAX_TEXT_BYTES) throw IOException(tr(
+            "$name: 텍스트 파일은 최대 ${MAX_TEXT_BYTES / 1024}KB입니다.",
+            "$name: Text files can be up to ${MAX_TEXT_BYTES / 1024} KB.",
+        ))
+        val content = (decodeText(bytes) ?: throw IOException(tr(
+            "$name: 이미지와 텍스트 파일만 첨부할 수 있습니다.",
+            "$name: Only images and text files can be attached.",
+        ))).toByteArray()
+        save(Attachment(name = name, size = bytes.size.toLong()), content)
     }
 
     /** 저장소 파일이면 AI가 어느 파일인지 알 수 있도록 name에 전체 경로를 쓴다. */
@@ -79,7 +73,7 @@ class AttachmentStore(private val context: Context) {
     fun exists(attachment: Attachment): Boolean = File(dir, attachment.id).exists()
 
     private fun save(info: Attachment, content: ByteArray): Attachment {
-        val text = if (info.isPdf || info.isImage) null else content.toString(Charsets.UTF_8)
+        val text = if (info.isImage) null else content.toString(Charsets.UTF_8)
         if (text != null && text.isBlank()) throw IOException(tr("${info.name}: 내용이 없습니다.", "${info.name}: The file is empty."))
         dir.mkdirs()
         File(dir, info.id).writeBytes(content)
@@ -137,7 +131,7 @@ class AttachmentStore(private val context: Context) {
     }
 
     companion object {
-        const val MAX_PDF_BYTES = 10 * 1024 * 1024
+        const val MAX_FILE_BYTES = 10 * 1024 * 1024
         const val MAX_TEXT_BYTES = 512 * 1024
         const val MAX_IMAGE_EDGE = 1568
         private val imageName = Regex("""\.(?:png|jpe?g|webp|gif|bmp|hei[cf]|avif)$""", RegexOption.IGNORE_CASE)

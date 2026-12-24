@@ -55,7 +55,7 @@ class TokenMeter(
         MESSAGE_OVERHEAD + estimateTokens(PromptBuilder.build(config.settings, config.personalization, config.autoRun()))
     }
 
-    /** 지금 보낼 요청 전체(시스템 프롬프트 + 이전 대화 + 입력)의 추정 입력 토큰. PDF는 빠져 있다. */
+    /** 지금 보낼 요청 전체(시스템 프롬프트 + 이전 대화 + 입력)의 추정 입력 토큰 */
     val requestTokens by derivedStateOf {
         calibrated(config.settings.primaryModel, conversation + typed + composer.pending.sumOf { it.tokens })
     }

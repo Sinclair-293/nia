@@ -225,8 +225,7 @@ private fun EscalateButton(vm: ChatViewModel) {
                             } else {
                                 val effort = vm.escalationEffort(target)?.let { tr("추론 $it", "reasoning $it") }
                                 val cost = vm.escalationCost(target)?.let { tr("입력 약 ${formatUsd(it)}", "input about ${formatUsd(it)}") }
-                                val pdf = tr("PDF 제외", "excl. PDF").takeIf { cost != null && vm.current.attachments.any { it.isPdf } }
-                                listOfNotNull(effort, cost, pdf).takeIf { it.isNotEmpty() }?.let { Meta(it.joinToString(" · ")) }
+                                listOfNotNull(effort, cost).takeIf { it.isNotEmpty() }?.let { Meta(it.joinToString(" · ")) }
                             }
                         }
                     },

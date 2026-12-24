@@ -5,7 +5,6 @@ import com.google.gson.JsonObject
 import com.nodus.app.data.AppSettings
 import com.nodus.app.data.Attachment
 import com.nodus.app.data.ChatMessage
-import com.nodus.app.data.PdfEngine
 import com.nodus.app.data.Role
 import com.nodus.app.logic.Compression
 import com.nodus.app.logic.DataPolicy
@@ -83,15 +82,6 @@ object ChatRequest {
                 addProperty("session_id", cacheSession)
             }
             if (searchTool) addWebTools(budget, pageTokens)
-            val engine = PdfEngine.of(settings.pdfEngine).slug
-            if (engine.isNotEmpty() && history.any { m -> m.attachments.any { it.isPdf } }) {
-                add("plugins", JsonArray().apply {
-                    add(JsonObject().apply {
-                        addProperty("id", "file-parser")
-                        add("pdf", JsonObject().apply { addProperty("engine", engine) })
-                    })
-                })
-            }
         }
     }
 
@@ -180,13 +170,6 @@ object ChatRequest {
                         addProperty("type", "image_url")
                         add("image_url", JsonObject().apply {
                             addProperty("url", "data:${file.mime};base64," + Base64.getEncoder().encodeToString(bytes))
-                        })
-                    }
-                    file.isPdf -> JsonObject().apply {
-                        addProperty("type", "file")
-                        add("file", JsonObject().apply {
-                            addProperty("filename", file.name)
-                            addProperty("file_data", "data:application/pdf;base64," + Base64.getEncoder().encodeToString(bytes))
                         })
                     }
                     else -> textPart(tr("첨부 파일: ${file.name}\n", "Attachment: ${file.name}\n") + fenced(bytes.toString(Charsets.UTF_8), file.name))

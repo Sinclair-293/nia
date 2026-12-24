@@ -9,8 +9,6 @@ import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
 
-fun isPdf(bytes: ByteArray): Boolean =
-    String(bytes, 0, minOf(bytes.size, 1024), Charsets.ISO_8859_1).contains("%PDF-")
 
 /** limit를 넘으면 끝까지 읽지 않고 null을 돌려준다. */
 fun readLimited(stream: InputStream, limit: Int): ByteArray? {

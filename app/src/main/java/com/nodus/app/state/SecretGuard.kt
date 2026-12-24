@@ -186,8 +186,8 @@ class SecretGuard(
         },
     )
 
-    /** PDF와 이미지는 읽을 수 없으므로 검사하지 못한다. */
-    private fun text(file: Attachment): String? = if (file.isPdf || file.isImage) null else files.read(file)?.toString(Charsets.UTF_8)
+    /** 이미지는 읽을 수 없으므로 검사하지 못한다. */
+    private fun text(file: Attachment): String? = if (file.isImage) null else files.read(file)?.toString(Charsets.UTF_8)
 
     private companion object {
         const val SHORT = 50_000
