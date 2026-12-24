@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +67,7 @@ import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.rate
 import com.nodus.app.logic.searchMode
 import com.nodus.app.tr
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -187,6 +190,19 @@ private fun ToolRow(vm: ChatViewModel) {
     }
 }
 
+/** [since]부터 지난 시간. 답이 올 때까지 달라지는 것이 없어 멈춘 것처럼 보이지 않게 한다. */
+@Composable
+private fun waited(since: Long): String {
+    var seconds by remember(since) { mutableStateOf((SystemClock.elapsedRealtime() - since) / 1000) }
+    LaunchedEffect(since) {
+        while (true) {
+            delay(1000)
+            seconds = (SystemClock.elapsedRealtime() - since) / 1000
+        }
+    }
+    return tr(" · ${seconds}초", " · ${seconds} s")
+}
+
 /** 다음 요청의 입력 토큰과 입력 비용. 답변 비용은 길이를 미리 알 수 없어 넣지 않는다. */
 @Composable
 private fun Estimate(vm: ChatViewModel, modifier: Modifier) {
@@ -196,8 +212,8 @@ private fun Estimate(vm: ChatViewModel, modifier: Modifier) {
     Meta(
         when {
             vm.compressing -> tr("압축 중", "Compressing")
-            vm.judging && vm.settings.parallelPlan -> tr("계획하는 중", "Planning")
-            vm.judging -> tr("나눌 수 있는지 판단 중", "Checking if it can be split")
+            vm.judging && vm.settings.parallelPlan -> tr("계획하는 중", "Planning") + waited(vm.judgingSince)
+            vm.judging -> tr("나눌 수 있는지 판단 중", "Checking if it can be split") + waited(vm.judgingSince)
             vm.ncSessionId != null -> tr("TCP 연결 중", "Running /nc")
             vm.sshSessionId != null -> tr("SSH 명령 실행 중", "Running over SSH")
             vm.busy -> tr("답변 수신 중", "Receiving answer")

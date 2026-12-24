@@ -148,6 +148,10 @@ fun ParallelSection(vm: ChatViewModel) {
                 else TextAction(tr("Refiner를 계획할 모델과 같게", "Use the planning model as refiner")) { vm.updateSettings { it.copy(parallelRefiner = "") } }
             }
         }
+        if (!s.parallelPlan) Toggle(tr("합치지 않고 이어 붙이기", "Join without merging"), tr(
+            "조각이 모두 성공하면 AI로 다시 쓰지 않고 답을 순서대로 이어 붙입니다. 호출이 1~2번 줄어 빠르지만, 조각끼리 겹치거나 어긋난 내용은 걸러지지 않습니다. 끝난 뒤에도 합칠 수 있습니다.",
+            "When every part succeeds, their answers are joined in order instead of being rewritten by an AI. This saves 1–2 calls and is faster, but overlaps and conflicts between parts are not caught. You can still merge afterwards.",
+        ), s.parallelJoin) { on -> vm.updateSettings { it.copy(parallelJoin = on) } }
         ModelRow(vm, tr("결과를 모아 합칠 모델", "Model that merges the results"), s.mergeModel, keyOnly = true) { id -> vm.updateSettings { it.copy(parallelMerge = id) } }
         Problem(vm, s.mergeModel)
         if (s.parallelMerge.isEmpty()) Hint(if (s.parallelPlan) tr("계획할 모델과 같습니다.", "Same as the model that plans.") else tr("판단하는 모델과 같습니다.", "Same as the model that decides."))
@@ -289,6 +293,10 @@ fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
                 if (draft.planned) Text(tr(
                     "호출 수는 정해져 있지 않습니다. 결과를 보고 Planner가 조각을 모두 ${Parallel.MAX_PLANNED}개까지 늘릴 수 있습니다. 새 조각은 설정에서 고른 모델이 맡습니다. ${if (unlimited) "시작할 수 있는 조각은 모두 동시에 실행하고" else "동시에 ${limit}개까지"}, 호출마다 최대 ${minutes(Parallel.TIME_LIMIT)}입니다. 요금이나 하루 한도가 걱정되면 지켜보다가 중단하세요.",
                     "The number of calls is not fixed. The planner can add parts from the results, up to ${Parallel.MAX_PLANNED} in all. New parts use the models chosen in Settings. ${if (unlimited) "Every part that can start runs at the same time" else "Up to $limit at a time"}, at most ${minutes(Parallel.TIME_LIMIT)} per call. If cost or a daily limit worries you, watch it and stop it when you want.",
+                ), fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                else if (vm.settings.parallelJoin) Text(tr(
+                    "호출 ${draft.pieces.size}개${if (draft.server != null) " 이상이" else "가"} 나갑니다. 모두 성공하면 합치지 않고 이어 붙입니다. 동시에 ${limit}개까지, 호출마다 최대 ${minutes(Parallel.TIME_LIMIT)}입니다.",
+                    "This makes ${if (draft.server != null) "at least " else ""}${draft.pieces.size} calls. If all succeed, the results are joined without merging. Up to $limit at a time, at most ${minutes(Parallel.TIME_LIMIT)} each.",
                 ), fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
                 else Text(tr(
                     "호출 ${draft.calls - 1}개${if (draft.server != null) " 이상이" else "가"} 나갑니다 (조각 ${draft.pieces.size} + 합치기 1). 합친 글이 원본과 다르면 고치는 호출이 1개 더 나갑니다. 동시에 ${limit}개까지, 호출마다 최대 ${minutes(Parallel.TIME_LIMIT)}입니다.",

@@ -279,6 +279,9 @@ data class Parallel(
         refines = refines.map { if (it.id == id) change(it) else it },
     )
 
+    /** 합치지 않기로 한 작업이 모두 성공해 이어 붙인 채로 끝났는지 */
+    val joined: Boolean get() = !planned && merge == null && pieces.all { it.ok }
+
     /** 다시 합치기 전에 합친 글을 버린다. 든 비용은 남긴다. */
     fun unmerged(): Parallel = copy(
         merge = null,
@@ -400,6 +403,8 @@ data class AppSettings(
     val parallelRefiner: String = "",
     /** 결과를 합칠 모델. 비어 있으면 판단하는 모델과 같다. */
     val parallelMerge: String = "",
+    /** 한 번만 나눈 작업이면, 모두 성공했을 때 AI로 합치지 않고 이어 붙인 채로 끝낼지 */
+    val parallelJoin: Boolean = false,
     /** 병렬 작업 하나에 쓸 토큰. 넘기 전에 새 일을 멈추고 마무리한다. 0이면 제한이 없다. */
     val parallelTokens: Int = 0,
     /** 명령을 스스로 실행하는 조각 하나에 쓸 토큰. 넘기 전에 명령을 그만두고 답하게 한다. 0이면 제한이 없다. */

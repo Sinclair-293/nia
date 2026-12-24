@@ -93,35 +93,21 @@ private val buttonPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
 /** 가장 중요한 동작 하나에만 쓰는 채워진 버튼 */
 @Composable
 fun PrimaryButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
-    Button(
-        onClick,
-        modifier,
-        enabled,
-        ControlShape,
-        ButtonDefaults.buttonColors(
-            containerColor = Palette.Accent,
-            contentColor = Palette.OnAccent,
-            disabledContainerColor = Palette.Raised,
-            disabledContentColor = Palette.Disabled,
-        ),
-        contentPadding = buttonPadding,
-        content = content,
-    )
+    FilledButton(onClick, modifier, enabled, Palette.Accent, Palette.OnAccent, Palette.Raised, content)
 
 /** 보조 동작. 테두리 없이 한 단계 밝은 바탕으로 구분한다. */
 @Composable
 fun SoftButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
+    FilledButton(onClick, modifier, enabled, Palette.Button, Palette.Text, Palette.Button, content)
+
+@Composable
+private fun FilledButton(onClick: () -> Unit, modifier: Modifier, enabled: Boolean, fill: Color, text: Color, disabledFill: Color, content: @Composable RowScope.() -> Unit) =
     Button(
         onClick,
         modifier,
         enabled,
         ControlShape,
-        ButtonDefaults.buttonColors(
-            containerColor = Palette.Button,
-            contentColor = Palette.Text,
-            disabledContainerColor = Palette.Button,
-            disabledContentColor = Palette.Disabled,
-        ),
+        ButtonDefaults.buttonColors(containerColor = fill, contentColor = text, disabledContainerColor = disabledFill, disabledContentColor = Palette.Disabled),
         contentPadding = buttonPadding,
         content = content,
     )

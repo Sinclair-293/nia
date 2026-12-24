@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -155,6 +156,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 병렬로 나눌 수 있는지 판단하는 중인지 */
     var judging by mutableStateOf(false)
+        private set
+
+    /** [judging]을 시작한 시각. 기기를 켠 뒤로 흐른 시간이다. */
+    var judgingSince = 0L
         private set
 
     /** 사용자의 확인을 기다리는 병렬 작업 계획 */
@@ -744,6 +749,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // 나누지 못하면 그대로 보내야 하므로, 보낼 수 없는 요청이면 판단에 돈을 쓰지 않는다.
         check.plan(messages, routeFor(messages)) ?: return
         val server = workerServer
+        judgingSince = SystemClock.elapsedRealtime()
         judging = true
         begin {
             val (verdict, record) = try {
@@ -854,7 +860,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 work()
                 if (notify && !visible) {
-                    val done = chats.messages(sessionId).lastOrNull()?.parallel?.merged == true
+                    val done = chats.messages(sessionId).lastOrNull()?.parallel?.let { it.merged || settings.parallelJoin && it.joined } == true
                     AnswerNotice.show(getApplication(), failed = !done)
                 }
             } finally {

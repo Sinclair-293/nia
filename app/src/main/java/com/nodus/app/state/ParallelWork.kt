@@ -279,7 +279,7 @@ class ParallelWork(
     }
 
     /**
-     * 조각들을 동시에 실행한다. 모두 성공하면 합치고, 실패한 것이 있으면 결과를 이어 붙여 둔다.
+     * 조각들을 동시에 실행한다. 모두 성공하면 합치고, 실패한 것이 있거나 합치지 않기로 했으면 결과를 이어 붙여 둔다.
      * @param shell 조각이 명령을 스스로 실행할 길. 없으면 답변만 받는다.
      */
     suspend fun run(sessionId: String, messageId: String, indexes: List<Int>, ready: Ready, shell: WorkerShell?) = timed(sessionId, messageId) {
@@ -302,7 +302,7 @@ class ParallelWork(
         } finally {
             composer.deleteUnused(ready.copies)
         }
-        if (work(sessionId, messageId)?.pieces?.all { it.ok } == true) mergeResults(sessionId, messageId)
+        if (!config.settings.parallelJoin && work(sessionId, messageId)?.pieces?.all { it.ok } == true) mergeResults(sessionId, messageId)
     }
 
     // ---- Planner가 이끄는 작업 ----
