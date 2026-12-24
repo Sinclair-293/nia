@@ -83,7 +83,6 @@ import com.nodus.app.state.SendCheck
 import com.nodus.app.state.SettingsState
 import com.nodus.app.state.Spending
 import com.nodus.app.state.SshState
-import com.nodus.app.state.StealthMode
 import com.nodus.app.state.TokenMeter
 import com.nodus.app.state.Turn
 import com.nodus.app.state.WorkerShell
@@ -168,7 +167,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val client = OpenRouterClient()
 
     private val config = SettingsState(prefs, show)
-    private val stealthMode = StealthMode(app)
     private val chats = Conversations(SessionStore(app)) { settings.primaryModel }
     private val composer = ComposerState(viewModelScope, files, TextScanner(app), chats, show, ::toast)
     private val shelf = ArtifactShelf()
@@ -243,7 +241,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         models.refreshIfStale()
     }
 
-    /** 위장 화면이나 잠금 화면 위에는 알림도 띄우지 않는다. */
+    /** 잠금 화면 위에는 알림도 띄우지 않는다. */
     private fun toast(message: String) {
         if (!covered) Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
     }
@@ -257,11 +255,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun updateSettings(change: (AppSettings) -> AppSettings) = config.update(change)
     fun updatePersonalization(change: (Personalization) -> Personalization) = config.updatePersonalization(change)
 
-    var stealth: Boolean by stealthMode::on
-    val stealthRestored: Boolean get() = stealthMode.restored
-
     /** 앱의 내용을 다른 화면으로 덮고 있는지. 그동안 새 창을 띄우지 않는다. */
-    val covered: Boolean get() = stealth || lock.appCovered
+    val covered: Boolean get() = lock.appCovered
 
     // ---- 잠금 ----
 
@@ -420,7 +415,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelPhoto() = composer.cancelPhoto()
     fun scanText(uri: Uri, captured: Boolean) = composer.scanText(uri, captured)
 
-    /** 다른 앱에서 공유한 글과 파일을 입력창에 넣는다. 자동으로 보내지는 않으며, 위장 화면은 켜진 채로 둔다. */
+    /** 다른 앱에서 공유한 글과 파일을 입력창에 넣는다. 자동으로 보내지는 않는다. */
     fun receiveShared(text: String, uris: List<Uri>) {
         screen = Screen.CHAT
         if (text.isNotBlank()) composer.addText(text)
@@ -663,7 +658,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (received) autoRun(sessionId)
             // 이어서 명령을 실행하면 아직 끝난 것이 아니다.
-            if (notify && !visible && !stealth && sshSessionId == null) AnswerNotice.show(getApplication(), failed = !received)
+            if (notify && !visible && sshSessionId == null) AnswerNotice.show(getApplication(), failed = !received)
         }
     }
 
@@ -806,7 +801,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         job = viewModelScope.launch {
             try {
                 work()
-                if (notify && !visible && !stealth) {
+                if (notify && !visible) {
                     val done = chats.messages(sessionId).lastOrNull()?.parallel?.merged == true
                     AnswerNotice.show(getApplication(), failed = !done)
                 }
@@ -1051,7 +1046,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 chats.persist(sessionId)
                 if (approved.auto && !started && isActive) autoRun(sessionId)
             }
-            if (finished == null && approved.auto && settings.notifyDone && started && !visible && !stealth) AnswerNotice.show(getApplication(), failed = true)
+            if (finished == null && approved.auto && settings.notifyDone && started && !visible) AnswerNotice.show(getApplication(), failed = true)
             // 그사이 다른 대화로 옮겼으면 보내지 않는다. 결과는 대화에 남아 있어 나중에 보낼 수 있고, 자동 실행이면 돌아왔을 때 이어서 보낸다.
             // 자동 실행을 껐을 때도 묻지 않고 보내지 않는다.
             if (finished == null || !approved.ask || approved.auto && !lock.rules.autoRun) return@launch

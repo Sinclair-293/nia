@@ -84,10 +84,6 @@ fun priceRuleLabel(model: ModelInfo): String? {
     return (tiers + timed).joinToString(" · ").ifEmpty { null }
 }
 
-/** 룰렛이 고를 수 있는 모델: 목록의 모델 중 지금 쓸 수 있는 것에서 현재 모델과 곧 종료될 모델을 뺀다. */
-fun rouletteCandidates(models: List<ModelInfo>, current: String): List<ModelInfo> =
-    models.filter { !it.restricted && it.expires.isEmpty() && it.id != current }
-
 fun List<ModelInfo>.find(slug: String): ModelInfo? =
     slug.trim().removeSuffix(":online").let { id -> firstOrNull { it.id == id } }
 

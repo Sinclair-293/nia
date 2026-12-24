@@ -42,7 +42,7 @@ class ModelCatalog(
     var models by mutableStateOf<List<ModelInfo>>(emptyList())
         private set
 
-    /** 화면에 보여 주고 룰렛과 무료 자동 전환이 고를 모델 */
+    /** 화면에 보여 주고 무료 자동 전환이 고를 모델 */
     val listed by derivedStateOf { models.filter(::conversational) }
     var loading by mutableStateOf(false)
         private set

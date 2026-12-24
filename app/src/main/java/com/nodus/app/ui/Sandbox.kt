@@ -27,7 +27,7 @@ private const val MAX_DIALOGS = 20
  * addJavascriptInterface를 쓰지 않고, 파일/콘텐츠 접근과 쿠키를 끄고, 실제로 존재하지 않는 출처에서 실행한다.
  *
  * @param origin 출처가 같은 문서끼리는 저장한 데이터를 서로 읽을 수 있다. sandboxOrigin으로 나눈다.
- * @param dialogs alert, confirm, prompt를 띄워도 되는지. 창 위에 따로 뜨므로 위장 화면도 가린다.
+ * @param dialogs alert, confirm, prompt를 띄워도 되는지. 창 위에 따로 뜨므로 잠금 화면도 가린다.
  */
 @SuppressLint("SetJavaScriptEnabled")
 fun createSandbox(

@@ -1,10 +1,7 @@
 package com.nodus.app.ui
 
-import android.widget.Toast
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,7 +18,6 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -32,13 +28,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -50,11 +43,7 @@ import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.data.PresetMode
 import com.nodus.app.logic.formatUsd
-import com.nodus.app.logic.priceLabel
-import com.nodus.app.logic.rouletteCandidates
 import com.nodus.app.tr
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @Composable
 fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
@@ -73,20 +62,16 @@ fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
     }
 }
 
-/** 제목 줄에 모델, 모드, 룰렛 버튼까지 들어가는 폭 */
+/** 제목 줄에 모델과 모드 버튼까지 들어가는 폭 */
 private val ONE_LINE_WIDTH = 690.dp
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TitleRow(vm: ChatViewModel, onMenu: () -> Unit, middle: (@Composable RowScope.() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onMenu, Modifier.size(44.dp)) { Icon(Icons.Rounded.Menu, tr("대화 목록", "Chat list"), Modifier.size(20.dp)) }
         Text(
             "Nodus",
-            Modifier.combinedClickable(onLongClickLabel = tr(
-                "시계 화면으로 가리기",
-                "Hide behind a clock screen",
-            ), onLongClick = { vm.stealth = true }) {}.padding(horizontal = 4.dp, vertical = 10.dp),
+            Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -124,8 +109,6 @@ private fun BalanceText(vm: ChatViewModel, modifier: Modifier) {
 
 @Composable
 private fun QuickRow(vm: ChatViewModel, modelWidth: Dp, modifier: Modifier) {
-    // 룰렛이 도는 동안 모델 칩에 보여 줄 이름
-    var spinning by remember { mutableStateOf<String?>(null) }
     Row(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -133,12 +116,10 @@ private fun QuickRow(vm: ChatViewModel, modelWidth: Dp, modifier: Modifier) {
         // 폭이 모자라면 모델 이름보다 모드 이름을 먼저 줄인다.
         Box(Modifier.widthIn(max = modelWidth)) {
             var open by remember { mutableStateOf(false) }
-            val name = spinning ?: vm.settings.primaryModel
-            QuickChip(name.substringAfter('/').ifEmpty { tr("모델 선택", "Select model") }, tr("모델 전환", "Switch model"), strong = true) { open = true }
+            QuickChip(vm.settings.primaryModel.substringAfter('/').ifEmpty { tr("모델 선택", "Select model") }, tr("모델 전환", "Switch model"), strong = true) { open = true }
             ModelDropdown(vm, open, vm.settings.primaryModel, { open = false }) { vm.selectModel(it) }
         }
         ModeChip(vm, Modifier.weight(1f, fill = false))
-        RouletteChip(vm, { spinning != null }) { spinning = it }
     }
 }
 
@@ -159,37 +140,10 @@ private fun ModeChip(vm: ChatViewModel, modifier: Modifier) {
     }
 }
 
-private const val SPIN_STEPS = 20
-
-/** @param onSpin 도는 동안 보여 줄 모델 이름. 멈추면 null을 준다. */
-@Composable
-private fun RouletteChip(vm: ChatViewModel, spinning: () -> Boolean, onSpin: (String?) -> Unit) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    QuickChip("roulette", tr("모델 룰렛", "Model roulette"), Icons.Rounded.Casino) {
-        val candidates = rouletteCandidates(vm.catalog.filterNot { vm.againstPolicy(it.id) }, vm.settings.primaryModel)
-        if (spinning() || candidates.isEmpty()) return@QuickChip
-        scope.launch {
-            val picked = candidates.random()
-            try {
-                repeat(SPIN_STEPS) { step ->
-                    onSpin(candidates.random().id)
-                    delay(40L + step * step) // 갈수록 느려진다.
-                }
-                vm.selectModel(picked.id)
-            } finally {
-                onSpin(null)
-            }
-            if (!vm.covered) Toast.makeText(context, "${picked.id}\n${priceLabel(picked)}", Toast.LENGTH_LONG).show()
-        }
-    }
-}
-
 @Composable
 private fun QuickChip(
     text: String,
     description: String,
-    icon: ImageVector = Icons.Rounded.ArrowDropDown,
     strong: Boolean = false,
     onClick: () -> Unit,
 ) {
@@ -205,7 +159,7 @@ private fun QuickChip(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Icon(icon, description, Modifier.padding(horizontal = if (icon == Icons.Rounded.ArrowDropDown) 0.dp else 3.dp).size(18.dp), tint = Palette.Faint)
+            Icon(Icons.Rounded.ArrowDropDown, description, Modifier.size(18.dp), tint = Palette.Faint)
         }
     }
 }

@@ -1,7 +1,6 @@
 package com.nodus.app.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -54,12 +53,8 @@ fun NodusApp(vm: ChatViewModel) {
             Screen.ABOUT -> AboutScreen(vm)
             Screen.SSH_LOG -> SshLogScreen(vm)
         }
-        // 창과 경고가 위장 화면이나 잠금 화면 위에 뜨지 않게 한다. 원래 화면으로 돌아가면 표시된다.
-        when {
-            vm.stealth -> Stealth(vm)
-            vm.lock.appCovered -> LockScreen(vm)
-            else -> Dialogs(vm)
-        }
+        // 창과 경고가 잠금 화면 위에 뜨지 않게 한다. 잠금을 풀면 표시된다.
+        if (vm.covered) LockScreen(vm) else Dialogs(vm)
         CaptureGuard(vm)
     }
 }
@@ -112,12 +107,6 @@ private fun Workspace(vm: ChatViewModel) {
             }
         }
     }
-}
-
-@Composable
-private fun Stealth(vm: ChatViewModel) {
-    val activity = LocalActivity.current
-    StealthScreen(showHint = !vm.stealthRestored, onExit = { vm.stealth = false }, onBack = { activity?.moveTaskToBack(true) })
 }
 
 @Composable

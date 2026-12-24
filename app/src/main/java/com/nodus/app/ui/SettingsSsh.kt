@@ -150,7 +150,7 @@ fun SshSection(vm: ChatViewModel) {
             Hint(tr("꺼져 있어 접속하지 않습니다. 등록한 서버는 남아 있으며, 지우려면 켠 뒤 삭제하세요.", "Off, so no connections are made. The registered server is kept. To erase it, turn SSH on and delete it."))
         }
     }
-    // 위장 화면이나 잠금 화면 위에는 창을 띄우지 않는다.
+    // 잠금 화면 위에는 창을 띄우지 않는다.
     if (vm.covered) return
     if (reading) Agreement(vm, on, { reading = false }) { vm.setSshEnabled(true) }
     vm.ssh.offered?.let { HostKeyDialog(vm, it) }
