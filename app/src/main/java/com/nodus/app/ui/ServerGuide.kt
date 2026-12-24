@@ -90,7 +90,7 @@ private fun Step(title: String, content: @Composable () -> Unit) = Column(vertic
 
 /** 서버에서 실행할 명령. 앱은 실행하지 않는다. */
 @Composable
-private fun Command(command: String, share: Boolean = false) {
+internal fun Command(command: String, share: Boolean = false) {
     val copy = rememberCopy()
     val send = rememberShare()
     SelectionContainer {

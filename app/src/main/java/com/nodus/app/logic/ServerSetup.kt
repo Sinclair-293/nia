@@ -125,6 +125,55 @@ object ServerSetup {
         else -> "${kb}KB"
     }
 
+    // ---- 방화벽 생성 (옵션, 방법 2) ----
+
+    /** 셸 문장에 그대로 들어가므로, 이 글자만으로 된 계정 이름에만 방화벽 명령을 만든다. */
+    val accountName = Regex("^[A-Za-z0-9._-]{1,32}$")
+
+    /** 허용 목록 항목 가운데 셸에 안전한 IP·도메인·CIDR만. 다른 글자가 섞인 항목은 버린다. */
+    private val firewallHost = Regex("^[A-Za-z0-9._:/-]{1,255}$")
+
+    /**
+     * [account] 계정의 바깥 연결을 [allow]과 서버 자신(loopback), DNS로만 제한하는 iptables 명령.
+     * 앱은 실행하지 않고, 사용자가 서버에 한 번 붙여 넣는다. Ubuntu·Debian(apt), IPv4 기준이다.
+     * 도메인은 붙여 넣는 시점에 한 번 해석하므로, 주소가 바뀌거나 목록을 고치면 다시 붙여 넣어야 한다.
+     * 재부팅해도 남도록 netfilter-persistent로 저장한다. [account]에 sudo가 있으면 우회할 수 있다.
+     */
+    fun firewall(account: String, allow: List<String>): String {
+        val hosts = allow.map { it.trim() }.filter { firewallHost.matches(it) }
+        return buildString {
+            appendLine("(set -e")
+            appendLine("U=$account")
+            appendLine("""S=sudo; [ "${'$'}(id -u)" = 0 ] && S=env""")
+            appendLine("""${'$'}S iptables -N NODUS_OUT 2>/dev/null || ${'$'}S iptables -F NODUS_OUT""")
+            appendLine("""${'$'}S iptables -A NODUS_OUT -o lo -j ACCEPT""")
+            appendLine("""${'$'}S iptables -A NODUS_OUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT""")
+            appendLine("""${'$'}S iptables -A NODUS_OUT -p udp --dport 53 -j ACCEPT""")
+            appendLine("""${'$'}S iptables -A NODUS_OUT -p tcp --dport 53 -j ACCEPT""")
+            if (hosts.isNotEmpty()) {
+                appendLine("for h in ${hosts.joinToString(" ")}; do")
+                appendLine("""  case "${'$'}h" in""")
+                appendLine("""    *[a-zA-Z]*) for ip in ${'$'}(getent ahostsv4 "${'$'}h" | awk '{print ${'$'}1}' | sort -u); do ${'$'}S iptables -A NODUS_OUT -d "${'$'}ip" -j ACCEPT; done ;;""")
+                appendLine("""    *) ${'$'}S iptables -A NODUS_OUT -d "${'$'}h" -j ACCEPT ;;""")
+                appendLine("  esac")
+                appendLine("done")
+            }
+            appendLine("""${'$'}S iptables -A NODUS_OUT -j REJECT""")
+            appendLine("""${'$'}S iptables -C OUTPUT -m owner --uid-owner "${'$'}U" -j NODUS_OUT 2>/dev/null || ${'$'}S iptables -A OUTPUT -m owner --uid-owner "${'$'}U" -j NODUS_OUT""")
+            appendLine("""${'$'}S DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent netfilter-persistent""")
+            append("""${'$'}S netfilter-persistent save)""")
+        }
+    }
+
+    /** [firewall]이 만든 규칙을 지우는 명령. */
+    fun firewallUndo(account: String): String = buildString {
+        appendLine("""(S=sudo; [ "${'$'}(id -u)" = 0 ] && S=env""")
+        appendLine("""${'$'}S iptables -D OUTPUT -m owner --uid-owner $account -j NODUS_OUT 2>/dev/null || true""")
+        appendLine("""${'$'}S iptables -F NODUS_OUT 2>/dev/null || true""")
+        appendLine("""${'$'}S iptables -X NODUS_OUT 2>/dev/null || true""")
+        append("""${'$'}S netfilter-persistent save 2>/dev/null || true)""")
+    }
+
     // ---- 보안 점검 ----
 
     /**

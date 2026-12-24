@@ -207,10 +207,18 @@ object Pieces {
             "The user's files are in the parent folder (..): read them freely, but copy what you want to change and work on the copy. " +
             "Change anything outside your folder, or install packages, only when your task needs it, and then with flock -w 600 -o ../.nodus.lock before the command, so that two workers never do it at once. " +
             "Leave other workers' folders as they are. Stop only processes you started, by their PID, never by name, and use a free port for a server. Report files with their full path. " +
-            (if (planned) "You may read the files that the results you build on mention. " + Planner.SHARE_RULE + Evidence.RULE else "") +
+            (if (planned) "You may read the files that the results you build on mention. " + Planner.SHARE_RULE + Evidence.RULE + POC_NOTE else "") +
             "Stay on this server: checking or scanning it is fine, by 127.0.0.1 or any address of its own, public ones too, and so are the containers on it, but never scan, probe, or log in to any other host. " +
             "When the task is done or cannot be done, answer without a ```$SSH_BLOCK block. Only that last message is passed on, " +
             "so give every finding in it with the exact values, commands, and output lines that prove it, and say what you could not confirm."
+
+    /**
+     * 찾은 약점을 증거로 확인·재현하게 하는 말. 자동으로 뚫으라는 뜻이 아니라, 허락된 대상에서 실제로 성립하는지
+     * 증거를 내고 결론을 내게 한다. 파괴하지 않고, 이 서버·허락된 범위 안에만 머문다.
+     */
+    const val POC_NOTE =
+        "When a task is to confirm a weakness on this authorized target, prove it with the least-invasive reproduction that yields evidence — for example a crash, reading a file you are allowed to read, or a harmless proof of concept — observing first and never deleting data or disrupting the service for the user's other accounts. " +
+            "Report the exact steps to reproduce and whether the evidence confirms it, only indicates it, or leaves it unproven. If you cannot reproduce it, say what you tried and that it stays unconfirmed. Stay within this server and the authorized scope. "
 
     /** 명령을 요청했지만 실행할 수 없는 답변에 돌려주는 말 */
     fun notRun(): String = tr(

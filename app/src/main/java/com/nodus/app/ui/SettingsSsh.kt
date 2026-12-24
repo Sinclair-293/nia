@@ -301,6 +301,7 @@ private fun RegisteredServer(vm: ChatViewModel, server: SshServer) {
         }
     }
     ServerMapView(vm, server)
+    FirewallSection(vm, server)
     if (deleting && !vm.covered) AlertDialog(
         onDismissRequest = { deleting = false },
         modifier = Modifier.dialogBorder(),
@@ -318,6 +319,39 @@ private fun RegisteredServer(vm: ChatViewModel, server: SshServer) {
         },
         dismissButton = { TextButton({ deleting = false }) { Text(tr("취소", "Cancel")) } },
     )
+}
+
+/**
+ * (옵션, 방법 2) 허용 목록을 서버에서 진짜 벽으로 만드는 방화벽 명령. 앱은 실행하지 않고, 사용자가 서버에 붙여 넣는다.
+ * 기본은 접힌 상태(끔)이고, 펼쳐야 명령이 보인다. 셸에 안전한 이름의 계정일 때만 보여 준다.
+ */
+@Composable
+private fun FirewallSection(vm: ChatViewModel, server: SshServer) {
+    if (!ServerSetup.accountName.matches(server.user)) return
+    var open by remember { mutableStateOf(false) }
+    TextAction(if (open) tr("서버 방화벽 명령 접기", "Hide the server firewall command") else tr("더 단단히: 서버 방화벽 명령 만들기 (옵션)", "Harder wall: generate a server firewall command (optional)")) { open = !open }
+    if (!open) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Hint(tr(
+            "'${server.user}' 계정의 바깥 연결을 허용 목록과 서버 자신으로만 제한하는 iptables 명령입니다. 허용 목록(방법 1)이 폰에서 거르는 그물이라면, 이건 서버에서 막는 벽이라 명령을 어떻게 쓰든 통하지 않습니다. 서버에 한 번 붙여 넣으세요.",
+            "An iptables command that limits outbound connections of the '${server.user}' account to your allow list and the server itself. Where the allow list (method 1) is a net on the phone, this is a wall on the server that holds however a command is written. Paste it into the server once.",
+        ))
+        if (server.user == "root") ErrorText(tr(
+            "root 계정이라 방화벽을 걸어도 스스로 지울 수 있어 벽이 되지 못합니다. 권한이 적은 전용 계정으로 다시 등록하세요.",
+            "This is the root account, so it can remove the firewall itself and the wall does not hold. Register a dedicated account with fewer permissions instead.",
+        ))
+        if (vm.settings.sshWhitelist.isEmpty()) Hint(tr(
+            "허용 목록이 비어 있어, 이대로 붙여 넣으면 서버 자신과 DNS 말고는 바깥 연결이 모두 막힙니다.",
+            "Your allow list is empty, so this blocks every outbound connection except the server itself and DNS.",
+        ))
+        Command(ServerSetup.firewall(server.user, vm.settings.sshWhitelist), share = true)
+        Hint(tr(
+            "Ubuntu·Debian(apt), IPv4 기준입니다. 도메인은 붙여 넣는 순간 한 번 해석하므로, 주소가 바뀌거나 허용 목록을 고치면 다시 붙여 넣으세요. '${server.user}'에 sudo가 있으면 우회할 수 있습니다. 재부팅해도 남습니다.",
+            "For Ubuntu/Debian (apt), IPv4. Domains are resolved once when you paste it, so paste it again if an address changes or you edit the allow list. If '${server.user}' has sudo it can be bypassed. It survives a reboot.",
+        ))
+        Meta(tr("되돌리는 명령:", "To undo it:"))
+        Command(ServerSetup.firewallUndo(server.user))
+    }
 }
 
 /** 병렬 작업이 알아낸 서버의 구성. SSH가 잠기면 가린다. */

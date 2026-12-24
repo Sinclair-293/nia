@@ -19,7 +19,8 @@ object Evidence {
         "Report each thing you found that matters for the goals on its own line, once you have seen the output that proves it: " +
             "FINDING: one sentence with the exact value and place | EVIDENCE: one line copied exactly from a command's output | ASSET: kind and name of the server part it is about. " +
             "The app compares the evidence with your real output, so never retype it from memory or print it yourself. " +
-            "Report the parts of the server you come to know, one line each: ASSET: kind | name | kind and name of what it belongs to | short note. For example: ASSET: port | 80/tcp | service nginx | open to all addresses. "
+            "Report the parts of the server you come to know, one line each: ASSET: kind | name | kind and name of what it belongs to | short note. For example: ASSET: port | 80/tcp | service nginx | open to all addresses. " +
+            "Record the server's entry points the way an attacker sees the attack surface: a port reachable beyond localhost, a web path or parameter, a login or an upload point. In the note say how exposed it is, such as which addresses can reach it. "
 
     /** 재검증하는 Worker에게 맡기는 일의 앞부분 */
     private const val RETEST =
