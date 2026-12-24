@@ -210,9 +210,10 @@ fun SecurityResult(result: ServerSetup.Security, onAsk: (String) -> Unit) = Colu
     // 열린 포트 = 공격 표면
     when {
         !result.portsKnown -> Finding(Level.UNKNOWN, tr("열린 포트를 읽지 못했습니다.", "Could not read open ports."))
-        result.ports.isEmpty() -> Finding(Level.OK, tr("밖에서 들을 수 있는 TCP 포트가 없습니다.", "No TCP ports are listening for connections."))
-        else -> Finding(Level.OK, tr("열린 TCP 포트(공격 표면): ${result.ports.joinToString(", ")}", "Open TCP ports (attack surface): ${result.ports.joinToString(", ")}"))
+        result.ports.isEmpty() -> Finding(Level.OK, tr("밖에서 닿을 수 있는 TCP 포트가 없습니다.", "No TCP ports are reachable from outside the server."))
+        else -> Finding(Level.OK, tr("바깥을 향해 열린 TCP 포트(공격 표면): ${result.ports.joinToString(", ")}", "TCP ports open to the outside (attack surface): ${result.ports.joinToString(", ")}"))
     }
+    if (result.localPorts.isNotEmpty()) Hint(tr("서버 안에서만 닿는 포트: ${result.localPorts.joinToString(", ")}", "Ports reachable only from the server itself: ${result.localPorts.joinToString(", ")}"))
 
     // SSH 설정: 파일을 못 읽으면 한 줄로, 읽으면 비밀번호/ root 로그인을 각각
     if (result.passwordAuth == null && result.rootLogin == null && !result.sshdOverrides) {
@@ -228,6 +229,7 @@ fun SecurityResult(result: ServerSetup.Security, onAsk: (String) -> Unit) = Colu
         }
         // root 직접 로그인
         when {
+            result.rootLogin == "yes" && result.passwordAuth == "no" -> Finding(Level.RISK, tr("root가 직접 SSH 로그인할 수 있습니다. 비밀번호 로그인은 꺼져 있어 키가 필요합니다.", "root can log in directly over SSH. Password login is off, so a key is needed.") + (if (result.sshdOverrides) note else ""))
             result.rootLogin == "yes" -> Finding(Level.RISK, tr("root가 비밀번호로도 직접 SSH 로그인할 수 있습니다.", "root can log in directly over SSH, password included.") + (if (result.sshdOverrides) note else ""))
             result.rootLogin == "no" && !result.sshdOverrides -> Finding(Level.OK, tr("root 직접 SSH 로그인이 꺼져 있습니다.", "Direct root SSH login is disabled."))
             result.rootLogin in setOf("prohibit-password", "without-password", "forced-commands-only") && !result.sshdOverrides ->
@@ -265,9 +267,10 @@ private fun securityQuestion(r: ServerSetup.Security): String {
         appendLine(tr("- OS: ${r.os} ${r.osVersion}", "- OS: ${r.os} ${r.osVersion}"))
         appendLine(tr("- 밀린 보안 업데이트: ${r.securityUpdates?.toString() ?: "확인 못 함"}", "- Pending security updates: ${r.securityUpdates?.toString() ?: "unknown"}"))
         appendLine(tr(
-            "- 열린 TCP 포트: ${if (!r.portsKnown) "확인 못 함" else r.ports.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "없음"}",
-            "- Open TCP ports: ${if (!r.portsKnown) "unknown" else r.ports.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "none"}",
+            "- 바깥을 향해 열린 TCP 포트: ${if (!r.portsKnown) "확인 못 함" else r.ports.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "없음"}",
+            "- TCP ports open to the outside: ${if (!r.portsKnown) "unknown" else r.ports.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "none"}",
         ))
+        if (r.localPorts.isNotEmpty()) appendLine(tr("- 서버 안에서만 닿는 TCP 포트: ${r.localPorts.joinToString(", ")}", "- TCP ports reachable only from the server itself: ${r.localPorts.joinToString(", ")}"))
         appendLine(tr("- 비밀번호 SSH 로그인: ${yn(r.passwordAuth, "켜짐")}", "- Password SSH login: ${yn(r.passwordAuth, "on")}"))
         appendLine(tr("- root 직접 로그인: ${yn(r.rootLogin, "켜짐")}", "- Direct root login: ${yn(r.rootLogin, "on")}"))
         appendLine(tr("- sudo/wheel 계정 수: ${r.sudoers?.toString() ?: "확인 못 함"}", "- Accounts in sudo/wheel: ${r.sudoers?.toString() ?: "unknown"}"))

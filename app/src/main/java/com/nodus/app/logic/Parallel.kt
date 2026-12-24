@@ -79,7 +79,7 @@ If you do not split, use {"split":false,"reason":"one short sentence","parts":[]
             append(excerpt(message.content, if (last) LAST_CHARS else OLD_CHARS)).append('\n')
             for (file in message.attachments) {
                 append("[file f${ids.indexOf(file.id) + 1}: ${file.name}, ${file.size} bytes]\n")
-                if (last && !file.isImage) readFile(file)?.toString(Charsets.UTF_8)?.let { append(excerpt(it, FILE_CHARS)).append('\n') }
+                if (last && !file.isImage) readFile(file)?.let(::attachedText)?.let { append(excerpt(it, FILE_CHARS)).append('\n') }
             }
             append('\n')
         }

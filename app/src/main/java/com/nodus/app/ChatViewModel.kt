@@ -969,7 +969,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun openArtifact(code: Segment.Code) = shelf.openCode(code, current)
     fun closeArtifact() = shelf.close()
 
-    /** 미리보기나 콘솔을 열었을 때 부른다. */
+    /** 미리보기를 열었을 때 부른다. */
     fun onSandboxUsed() {
         if (artifact?.temporaryId != null) sandbox.onUsed()
     }

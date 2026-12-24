@@ -40,6 +40,10 @@ fun decodeText(bytes: ByteArray): String? {
     return null
 }
 
+/** 저장해 둔 텍스트 첨부의 글. 예전 버전에서 붙인 PDF는 글로 읽을 수 없으므로 null이다. */
+fun attachedText(bytes: ByteArray): String? =
+    if (bytes.size >= 5 && String(bytes, 0, 5, Charsets.ISO_8859_1) == "%PDF-") null else bytes.toString(Charsets.UTF_8)
+
 /** 내용에 들어 있는 백틱보다 긴 펜스로 감싸 코드 블록이 중간에 닫히지 않게 한다. */
 fun fenced(text: String, fileName: String): String = fencedAs(text, languageOf(fileName))
 

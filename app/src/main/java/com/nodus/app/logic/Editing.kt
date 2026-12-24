@@ -85,12 +85,6 @@ object ErrorAnalysis {
 
     fun fromLog(log: String): String = "$INSTRUCTION\n\n${block(log)}"
 
-    fun fromCode(language: String, code: String, log: String): String =
-        tr(
-            "$INSTRUCTION\n\n[코드]\n${fencedAs(code, language)}\n\n[에러 로그]\n${block(log)}",
-            "$INSTRUCTION\n\n[Code]\n${fencedAs(code, language)}\n\n[Error log]\n${block(log)}",
-        )
-
     /** 오류의 핵심은 보통 끝에 있으므로 길면 앞부분을 버린다. */
     private fun block(log: String): String {
         val text = log.trim('\n')

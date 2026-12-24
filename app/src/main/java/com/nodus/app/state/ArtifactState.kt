@@ -13,7 +13,7 @@ import com.nodus.app.logic.RepoLink
 import com.nodus.app.logic.Segment
 import com.nodus.app.logic.insert
 
-/** 열려 있는 코드 하나. 보기, 미리보기, 콘솔, 복사, 저장이 모두 여기의 code를 쓴다. */
+/** 열려 있는 코드 하나. 보기, 미리보기, 복사, 저장이 모두 여기의 code를 쓴다. */
 class ArtifactState(
     val source: Segment.Code,
     link: RepoLink? = null,

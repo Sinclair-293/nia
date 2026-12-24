@@ -12,6 +12,7 @@ import com.nodus.app.logic.ReasoningChoice
 import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.WebSearch
+import com.nodus.app.logic.attachedText
 import com.nodus.app.logic.fenced
 import com.nodus.app.logic.policy
 import com.nodus.app.logic.searchMode
@@ -146,7 +147,7 @@ object ChatRequest {
         addProperty("max_tokens", maxTokens)
     }
 
-    /** 첨부가 있으면 content를 배열로 만든다. PDF는 file 항목, 나머지는 text 항목이다. */
+    /** 첨부가 있으면 content를 배열로 만든다. 이미지는 image_url 항목, 나머지는 text 항목이다. */
     private fun message(message: ChatMessage, vision: Boolean, readFile: (Attachment) -> ByteArray?): JsonObject {
         if (message.attachments.isEmpty()) return message(message.role, message.content)
         val parts = JsonArray()
@@ -172,7 +173,10 @@ object ChatRequest {
                             addProperty("url", "data:${file.mime};base64," + Base64.getEncoder().encodeToString(bytes))
                         })
                     }
-                    else -> textPart(tr("첨부 파일: ${file.name}\n", "Attachment: ${file.name}\n") + fenced(bytes.toString(Charsets.UTF_8), file.name))
+                    else -> textPart(attachedText(bytes)?.let { tr("첨부 파일: ${file.name}\n", "Attachment: ${file.name}\n") + fenced(it, file.name) } ?: tr(
+                        "[첨부 파일 ${file.name}: PDF는 더 이상 지원하지 않아 제외함]",
+                        "[Attachment ${file.name}: left out because PDF is no longer supported]",
+                    ))
                 },
             )
         }

@@ -113,18 +113,15 @@ object DirectRequest {
     }
 
     private fun anthropicPart(part: JsonObject): JsonObject {
-        fun source(type: String, data: String) = JsonObject().apply {
-            addProperty("type", type)
+        if (part.str("type") != "image_url") return part
+        val data = part.obj("image_url")?.str("url").orEmpty()
+        return JsonObject().apply {
+            addProperty("type", "image")
             add("source", JsonObject().apply {
                 addProperty("type", "base64")
                 addProperty("media_type", data.substringAfter("data:").substringBefore(';'))
                 addProperty("data", data.substringAfter(','))
             })
-        }
-        return when (part.str("type")) {
-            "image_url" -> source("image", part.obj("image_url")?.str("url").orEmpty())
-            "file" -> source("document", part.obj("file")?.str("file_data").orEmpty())
-            else -> part
         }
     }
 
@@ -134,11 +131,6 @@ object DirectRequest {
                 addProperty("type", "input_image")
                 addProperty("detail", "auto")
                 addProperty("image_url", part.obj("image_url")?.str("url"))
-            }
-            "file" -> {
-                addProperty("type", "input_file")
-                addProperty("filename", part.obj("file")?.str("filename"))
-                addProperty("file_data", part.obj("file")?.str("file_data"))
             }
             else -> {
                 addProperty("type", "input_text")

@@ -24,7 +24,7 @@ data class Attachment(
     /** GitHub에서 읽은 파일이면 저장소 안의 경로와 읽은 버전. */
     val repoPath: String = "",
     val repoSha: String = "",
-    /** 이미지면 image/jpeg. 텍스트와 PDF는 비어 있다. */
+    /** 이미지면 image/jpeg. 나머지는 비어 있다. */
     val mime: String = "",
 ) {
     val isImage: Boolean get() = mime.startsWith("image/")

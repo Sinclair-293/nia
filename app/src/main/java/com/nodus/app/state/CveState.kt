@@ -1,6 +1,7 @@
 package com.nodus.app.state
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nodus.app.net.Osv
@@ -31,19 +32,19 @@ class CveState(private val scope: CoroutineScope, private val client: OsvClient 
         private set
 
     /** 마지막으로 조회한 패키지 수 */
-    var scannedCount by mutableStateOf(0)
+    var scannedCount by mutableIntStateOf(0)
         private set
 
-    /** 입력이 한도를 넘어 앞부분만 조회했는지 */
-    var cappedInput by mutableStateOf(false)
+    /** 마지막 입력에서 패키지로 읽지 못해 조회하지 않은 줄 */
+    var unread by mutableStateOf<List<String>>(emptyList())
         private set
 
     private var job: Job? = null
 
     fun scan() {
         if (scanning) return
-        val lineCount = input.lineSequence().map { it.substringBefore('#').trim() }.count { it.isNotEmpty() }
-        val packages = Osv.parse(input, ecosystem)
+        val (packages, skipped) = Osv.parse(input, ecosystem)
+        unread = skipped
         if (packages.isEmpty()) {
             findings = null
             error = tr(
@@ -60,7 +61,6 @@ class CveState(private val scope: CoroutineScope, private val client: OsvClient 
             try {
                 findings = client.scan(packages)
                 scannedCount = packages.size
-                cappedInput = lineCount > Osv.MAX
             } catch (e: IOException) {
                 error = e.message
             } finally {
@@ -72,6 +72,7 @@ class CveState(private val scope: CoroutineScope, private val client: OsvClient 
     fun clear() {
         job?.cancel()
         input = ""
+        unread = emptyList()
         findings = null
         error = null
     }

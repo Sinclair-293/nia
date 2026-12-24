@@ -3,10 +3,14 @@ package com.nodus.app.net
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import com.nodus.app.tr
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -33,51 +37,111 @@ enum class OsvEcosystem(val osv: String, private val ko: String, private val en:
 /** 조회할 패키지 하나 */
 data class OsvPackage(val ecosystem: String, val name: String, val version: String)
 
-/** 취약점 하나. cve는 별칭 중 첫 CVE 번호(없으면 null), id는 OSV/GHSA 번호다. */
+/** 취약점 하나. cve는 번호나 별칭 중 첫 CVE 번호(없으면 null), id는 OSV/GHSA 번호다. */
 data class OsvVuln(val id: String, val cve: String?, val summary: String)
 
 /** 취약점이 하나라도 있는 패키지와 그 취약점들 */
 data class OsvFinding(val pkg: OsvPackage, val vulns: List<OsvVuln>)
 
-/** 붙여 넣은 패키지 목록을 OsvPackage로 바꾼다. 생태계마다 흔한 형식을 받는다. */
+/**
+ * 붙여 넣은 패키지 목록을 OsvPackage로 바꾼다. 생태계마다 흔한 형식(pip freeze, npm ls, mvn dependency:tree, gem list 등)을 받는다.
+ * 범위(^4.17.0, >=1.0)로 적은 것은 설치된 버전을 알 수 없으므로 읽지 않는다.
+ */
 object Osv {
-    /** 한 번에 조회할 수 있는 패키지 수. 넘으면 앞에서부터 자른다. */
-    const val MAX = 100
+    /** @property unread 패키지로 읽지 못한 줄 */
+    data class Parsed(val packages: List<OsvPackage>, val unread: List<String>)
 
-    /** 패키지 하나가 가질 수 있는 취약점 수. 넘으면 앞에서부터 자른다. */
-    const val MAX_VULNS = 30
+    private val version = Regex("""^v?\d[0-9A-Za-z.+_~-]*$""")
+    private val looseVersion = Regex("""^[0-9A-Za-z][0-9A-Za-z._+-]*$""") // Maven은 Finchley.SR1처럼 글자로 시작하기도 한다.
+    private val tree = Regex("""^(?:\[INFO]\s*)?[\s├└│─┬|+\\`>*-]*""")
+    private val gem = Regex("""^(\S+)\s+\(([^)]+)\)!?$""")
+    private val gemPlatform = Regex("""-(?:x86|x64|arm|aarch64|java|universal|mingw|mswin).*$""")
+    private val extras = Regex("""\[[^]]*]""")
+    private val json = Regex("""^"([^"]+)"\s*:\s*"([^"]+)",?$""")
+    private val scopes = setOf("compile", "runtime", "test", "provided", "system", "import")
 
-    private val nameVersion = Regex("""^(\S+)==(\S+)$""") // pip freeze: name==version
-    private val gemRe = Regex("""^(\S+)\s+\(([^)]+)\)$""") // RubyGems: gem (1.2.3)
-    private val spaceRe = Regex("""^(\S+)\s+(\S+)$""") // name version
-
-    fun parse(text: String, eco: OsvEcosystem): List<OsvPackage> =
-        text.lineSequence().mapNotNull { parseLine(it, eco) }.take(MAX).toList()
-
-    private fun parseLine(raw: String, eco: OsvEcosystem): OsvPackage? {
-        val line = raw.substringBefore('#').trim()
-        if (line.isEmpty()) return null
-        if (eco == OsvEcosystem.MAVEN) {
-            val parts = line.split(':')
-            if (parts.size >= 3) return make(eco, "${parts[0].trim()}:${parts[1].trim()}", parts.last())
+    fun parse(text: String, eco: OsvEcosystem): Parsed {
+        val packages = linkedSetOf<OsvPackage>()
+        val unread = mutableListOf<String>()
+        text.lineSequence().map(String::trim).filterNot { skipped(it, eco) }.forEach { line ->
+            val found = read(line, eco)
+            if (found.isEmpty()) unread += line else packages += found
         }
-        nameVersion.matchEntire(line)?.let { return make(eco, it.groupValues[1], it.groupValues[2]) }
-        gemRe.matchEntire(line)?.let { return make(eco, it.groupValues[1], it.groupValues[2]) }
-        // npm 범위 패키지(@scope/name@1.0.0) 포함: 버전은 마지막 @ 뒤에 온다.
-        val at = line.lastIndexOf('@')
-        if (at > 0) {
-            val name = line.substring(0, at).trim()
-            val version = line.substring(at + 1).trim()
-            if (name.isNotEmpty() && version.isNotEmpty() && ' ' !in version) return make(eco, name, version)
-        }
-        spaceRe.matchEntire(line)?.let { return make(eco, it.groupValues[1], it.groupValues[2]) }
-        return null
+        return Parsed(packages.toList(), unread)
     }
 
-    private fun make(eco: OsvEcosystem, name: String, version: String): OsvPackage? {
-        val v = version.trim().let { if (it.length > 1 && it[0] == 'v' && it[1].isDigit()) it.substring(1) else it }
-        val n = name.trim()
-        return if (n.isEmpty() || v.isEmpty()) null else OsvPackage(eco.osv, n, v)
+    /** 빈 줄, 주석, 제목 줄처럼 패키지가 아닌 줄 */
+    private fun skipped(line: String, eco: OsvEcosystem): Boolean {
+        if (line.isEmpty() || line.startsWith("#") || line.startsWith("//") || line.none { it.isLetterOrDigit() }) return true
+        val words = line.lowercase().split(Regex("\\s+"))
+        return when (eco) {
+            OsvEcosystem.PYPI -> words.take(2) == listOf("package", "version") || line.startsWith("-") && !line.startsWith("-e") && !line.startsWith("--editable")
+            OsvEcosystem.RUBYGEMS -> line.startsWith("***")
+            OsvEcosystem.GO -> words[0] == "module" || words[0] == "go" || words[0] == "toolchain" || line == "require (" || words.getOrNull(1)?.endsWith("/go.mod") == true
+            else -> false
+        }
+    }
+
+    /** gem list처럼 한 줄에 버전이 여럿이면 여러 개가 된다. */
+    private fun read(raw: String, eco: OsvEcosystem): List<OsvPackage> {
+        val line = when (eco) {
+            OsvEcosystem.PYPI -> raw.substringBefore('#').substringBefore(';').trim().trimEnd('\\').replace(extras, "")
+            OsvEcosystem.GO -> raw.substringBefore("//").removePrefix("require ")
+            OsvEcosystem.RUBYGEMS -> raw
+            else -> raw.substringBefore(" #").replace(tree, "")
+        }.trim()
+        if (eco == OsvEcosystem.MAVEN) return listOfNotNull(maven(line))
+        if (eco == OsvEcosystem.RUBYGEMS) gem.matchEntire(line)?.let { match ->
+            return match.groupValues[2].split(',').mapNotNull { make(eco, match.groupValues[1], it.trim().removePrefix("default: ").substringBefore(' ').replace(gemPlatform, "")) }
+        }
+        json.matchEntire(line)?.let { return listOfNotNull(make(eco, it.groupValues[1], it.groupValues[2])) }
+        val words = line.split(Regex("\\s+"))
+        // npm의 @scope/name@1.0.0은 마지막 @ 뒤가 버전이다.
+        val first = words[0].replaceFirst("===", "==")
+        val cut = if ("==" in first) first.indexOf("==") else first.lastIndexOf('@')
+        if (cut > 0) return listOfNotNull(make(eco, first.substring(0, cut), first.substring(cut).trimStart('=', '@')))
+        if (words.size < 2) return emptyList()
+        // dotnet list package는 요청한 버전과 설치된 버전을 차례로 적는다.
+        val at = if (eco == OsvEcosystem.NUGET && words.size == 3 && version.matches(words[2])) 2 else 1
+        // name == 1.2.3처럼 띄어 쓴 것
+        return listOfNotNull(make(eco, words[0], if (words[1] == "==" && words.size == 3) words[2] else words[at]))
+    }
+
+    /** group:artifact:version, 또는 mvn의 group:artifact:jar[:classifier]:version:scope, Gradle의 group:artifact:1.0 -> 1.2 (*) */
+    private fun maven(line: String): OsvPackage? {
+        val parts = line.substringBefore(' ').split(':').let { if (it.last() in scopes) it.dropLast(1) else it }
+        if (parts.size < 2) return null
+        val chosen = line.substringAfter("-> ", "").substringBefore(' ')
+        val number = chosen.ifEmpty { parts.drop(2).lastOrNull() ?: return null }
+        if (parts[0].isEmpty() || parts[1].isEmpty() || !looseVersion.matches(number) || number == "jar") return null
+        return OsvPackage(OsvEcosystem.MAVEN.osv, "${parts[0]}:${parts[1]}", number)
+    }
+
+    private fun make(eco: OsvEcosystem, name: String, number: String): OsvPackage? {
+        if (name.isEmpty() || name.none { it.isLetterOrDigit() } || !version.matches(number)) return null
+        return OsvPackage(eco.osv, name, number.removePrefix("v"))
+    }
+
+    /** 같은 취약점이 GHSA와 PYSEC처럼 여러 번호로 올라온 것을 하나로 모은다. 요약은 짧게 적힌 쪽을 쓴다. */
+    internal fun merge(entries: List<JsonObject>): List<OsvVuln> {
+        class Group(val names: MutableSet<String>, val entries: MutableList<JsonObject>)
+        val groups = mutableListOf<Group>()
+        for (entry in entries) {
+            if (entry.str("withdrawn") != null) continue
+            val id = entry.str("id")?.takeIf { it.isNotEmpty() } ?: continue
+            val names = entry.items("aliases").mapNotNull { (it as? JsonPrimitive)?.asString } + id
+            val group = groups.firstOrNull { group -> names.any { it in group.names } } ?: Group(mutableSetOf(), mutableListOf()).also { groups += it }
+            group.names += names
+            group.entries += entry
+        }
+        return groups.map { group ->
+            val best = group.entries.firstOrNull { !it.str("summary").isNullOrBlank() } ?: group.entries.first()
+            OsvVuln(
+                id = best.str("id").orEmpty(),
+                cve = group.names.firstOrNull { it.startsWith("CVE-") },
+                summary = best.str("summary")?.takeIf { it.isNotBlank() } ?: best.str("details").orEmpty().replace(Regex("\\s+"), " ").trim().take(200),
+            )
+        }
     }
 }
 
@@ -93,39 +157,38 @@ class OsvClient(baseUrl: String = "https://api.osv.dev/") {
 
     /**
      * 취약점이 있는 패키지만 돌려준다. 먼저 querybatch로 어느 패키지가 걸리는지 한 번에 보고,
-     * 걸린 패키지만 query로 다시 불러 CVE 번호와 요약을 채운다. 요청 수를 1 + 취약 패키지 수로 줄인다.
+     * 걸린 패키지만 query로 다시 불러 CVE 번호와 요약을 채운다.
      */
     suspend fun scan(packages: List<OsvPackage>): List<OsvFinding> = withContext(Dispatchers.IO) {
-        if (packages.isEmpty()) return@withContext emptyList()
-        val hits = queryBatch(packages)
-        packages.filterIndexed { i, _ -> hits.getOrElse(i) { false } }
-            .map { pkg -> OsvFinding(pkg, detail(pkg).take(Osv.MAX_VULNS)) }
-            .filter { it.vulns.isNotEmpty() }
+        packages.chunked(BATCH).flatMap { part ->
+            ensureActive()
+            val hits = queryBatch(part)
+            part.filterIndexed { i, _ -> hits[i] }
+        }.chunked(PARALLEL).flatMap { part ->
+            part.map { async { OsvFinding(it, detail(it)) } }.awaitAll()
+        }.filter { it.vulns.isNotEmpty() }
     }
 
     /** 패키지별로 취약점이 하나라도 있는지. 입력 순서와 같은 길이로 돌려준다. */
     private fun queryBatch(packages: List<OsvPackage>): List<Boolean> {
         val queries = JsonArray()
         packages.forEach { queries.add(queryBody(it)) }
-        val body = JsonObject().apply { add("queries", queries) }
-        val root = post("v1/querybatch", body)
-        val results = root.items("results")
-        return packages.indices.map { i ->
-            (results.getOrNull(i) as? JsonObject)?.items("vulns")?.isNotEmpty() == true
-        }
+        val results = post("v1/querybatch", JsonObject().apply { add("queries", queries) }).items("results")
+        // 순서로 짝을 맞추므로 수가 다르면 어느 패키지의 결과인지 알 수 없다.
+        if (results.size != packages.size) throw unreadable()
+        return results.map { (it as? JsonObject)?.run { items("vulns").isNotEmpty() || str("next_page_token") != null } == true }
     }
 
-    /** 패키지 하나의 취약점을 CVE 번호, 요약과 함께 불러온다. */
+    /** 패키지 하나의 취약점을 CVE 번호, 요약과 함께 불러온다. 많으면 여러 쪽으로 나뉘어 온다. */
     private fun detail(pkg: OsvPackage): List<OsvVuln> {
-        val root = post("v1/query", queryBody(pkg))
-        return root.items("vulns").filterIsInstance<JsonObject>().map { v ->
-            val aliases = v.items("aliases").mapNotNull { (it as? com.google.gson.JsonPrimitive)?.asString }
-            OsvVuln(
-                id = v.str("id").orEmpty(),
-                cve = aliases.firstOrNull { it.startsWith("CVE-") },
-                summary = v.str("summary") ?: v.str("details")?.take(200).orEmpty(),
-            )
-        }.filter { it.id.isNotEmpty() }
+        val all = mutableListOf<JsonObject>()
+        var page: String? = null
+        do {
+            val root = post("v1/query", queryBody(pkg).apply { page?.let { addProperty("page_token", it) } })
+            all += root.items("vulns").filterIsInstance<JsonObject>()
+            page = root.str("next_page_token")?.takeIf { it.isNotEmpty() && it != page }
+        } while (page != null)
+        return Osv.merge(all)
     }
 
     private fun queryBody(pkg: OsvPackage) = JsonObject().apply {
@@ -146,7 +209,15 @@ class OsvClient(baseUrl: String = "https://api.osv.dev/") {
                 "CVE lookup failed (HTTP ${response.code}).",
             ))
             return runCatching { JsonParser.parseString(text) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
-                ?: throw IOException(tr("CVE 조회 응답을 해석하지 못했습니다.", "Could not parse the CVE lookup response."))
+                ?: throw unreadable()
         }
+    }
+
+    private fun unreadable() = IOException(tr("CVE 조회 응답을 해석하지 못했습니다.", "Could not parse the CVE lookup response."))
+
+    private companion object {
+        /** querybatch가 한 번에 받는 수 */
+        const val BATCH = 1000
+        const val PARALLEL = 6
     }
 }

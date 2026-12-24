@@ -36,7 +36,6 @@ fun createSandbox(
     origin: String,
     dialogs: () -> Boolean,
     onConsole: (ConsoleMessage) -> Unit,
-    onLoaded: (WebView) -> Unit = {},
     onGone: () -> Unit,
 ): WebView = WebView(context).apply {
     // 정하지 않으면 높이가 WRAP_CONTENT가 되고, WebView는 그때 문서에 화면 높이를 0으로 알려 100vh나 innerHeight를 쓰는 그림이 잘린다.
@@ -89,14 +88,12 @@ fun createSandbox(
             return true
         }
 
-        override fun onPageFinished(view: WebView, url: String) = onLoaded(view)
-
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             onGone()
             return true // false를 돌려주면 앱 프로세스까지 종료된다.
         }
     }
-    // 모든 WebView가 렌더러 하나를 함께 쓰므로 무한 루프에 빠진 문서를 두면 다음 미리보기와 콘솔까지 멈춘다.
+    // 모든 WebView가 렌더러 하나를 함께 쓰므로 무한 루프에 빠진 문서를 두면 다음 미리보기까지 멈춘다.
     webViewRenderProcessClient = object : WebViewRenderProcessClient() {
         private var strikes = 0
 
@@ -113,7 +110,7 @@ fun createSandbox(
 }
 
 /**
- * 미리보기와 콘솔에서 실행한 모든 코드가 localStorage 등에 남긴 데이터를 지운다.
+ * 미리보기에서 실행한 모든 코드가 localStorage 등에 남긴 데이터를 지운다.
  * 출처 하나만 지우는 deleteOrigin은 Web SQL만 지운다고 문서에 적혀 있어 쓰지 않는다.
  */
 fun clearSandboxStorage() {

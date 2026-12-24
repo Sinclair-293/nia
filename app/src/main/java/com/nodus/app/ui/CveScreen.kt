@@ -17,6 +17,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -24,9 +28,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
-import com.nodus.app.net.Osv
 import com.nodus.app.net.OsvEcosystem
 import com.nodus.app.net.OsvFinding
+import com.nodus.app.net.OsvVuln
+import com.nodus.app.plural
 import com.nodus.app.tr
 
 /** pip·npm 등 패키지의 알려진 취약점을 폰이 osv.dev에 직접 조회한다. 레드팀 관점에서 본인 시스템의 약점을 찾는 용도다. */
@@ -71,7 +76,11 @@ fun CveScreen(vm: ChatViewModel) {
                     }
                 }
                 cve.error?.let { ErrorText(it) }
-                cve.findings?.let { Results(it, cve.scannedCount, cve.cappedInput) { question -> vm.askInChat(question) } }
+                if (cve.unread.isNotEmpty()) Hint(tr(
+                    "읽지 못해 조회하지 않은 ${cve.unread.size}줄: ${cve.unread.take(5).joinToString(" / ")}${if (cve.unread.size > 5) " …" else ""}\n범위(^1.2, >=1.0)가 아니라 설치된 버전을 적어야 합니다.",
+                    "${plural(cve.unread.size, "line")} could not be read and were not scanned: ${cve.unread.take(5).joinToString(" / ")}${if (cve.unread.size > 5) " …" else ""}\nUse the installed version, not a range (^1.2, >=1.0).",
+                ))
+                cve.findings?.let { Results(it, cve.scannedCount) { question -> vm.askInChat(question) } }
             }
         }
     }
@@ -85,30 +94,37 @@ private fun ecoHint(e: OsvEcosystem): String = when (e) {
 }
 
 @Composable
-private fun Results(findings: List<OsvFinding>, scanned: Int, capped: Boolean, onAsk: (String) -> Unit) =
+private fun Results(findings: List<OsvFinding>, scanned: Int, onAsk: (String) -> Unit) =
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (capped) Hint(tr("목록이 길어 앞 ${Osv.MAX}개만 조회했습니다.", "The list was long, so only the first ${Osv.MAX} were scanned."))
         if (findings.isEmpty()) {
             Meta(tr("조회한 ${scanned}개 패키지에서 알려진 취약점을 찾지 못했습니다.", "No known vulnerabilities in the $scanned package(s) scanned."), strong = true)
             Hint(tr("버전이 정확하지 않으면 못 찾을 수 있습니다.", "Results can miss if the versions are not exact."))
         } else {
             Meta(tr("${scanned}개 중 ${findings.size}개 패키지에서 취약점을 찾았습니다.", "Found vulnerabilities in ${findings.size} of $scanned package(s)."), strong = true)
             findings.forEach { f ->
+                var all by remember(f) { mutableStateOf(false) }
+                val shown = if (all) f.vulns else f.vulns.take(SHOWN)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("${f.pkg.name} ${f.pkg.version}", fontFamily = JetBrainsMono, fontSize = 13.sp, color = Palette.Error, fontWeight = FontWeight.Medium)
-                    f.vulns.forEach { v ->
+                    shown.forEach { v ->
                         val tag = v.cve ?: v.id
                         Text("• $tag" + if (v.summary.isNotBlank()) " — ${v.summary}" else "", fontSize = 12.sp, lineHeight = 17.sp, color = Palette.Muted)
                     }
-                    SoftButton({ onAsk(cveQuestion(f)) }) { Text(tr("AI에게 물어보기", "Ask the AI")) }
+                    if (shown.size < f.vulns.size) TextAction(tr("${f.vulns.size - shown.size}개 더 보기", "Show ${f.vulns.size - shown.size} more")) { all = true }
+                    SoftButton({ onAsk(cveQuestion(f, shown)) }) { Text(tr("AI에게 물어보기", "Ask the AI")) }
                 }
             }
         }
     }
 
-/** 방어(레드팀) 관점의 질문. 보낼 때 비로소 AI 제공사로 가므로 본인 시스템의 약점을 고치려는 뜻을 분명히 적는다. */
-private fun cveQuestion(f: OsvFinding): String {
-    val list = f.vulns.joinToString("\n") { "- ${it.cve ?: it.id}" + if (it.summary.isNotBlank()) ": ${it.summary}" else "" }
+/** 패키지마다 처음에 보여 줄 취약점 수. 나머지는 눌러서 펼친다. */
+private const val SHOWN = 30
+
+/** 방어(레드팀) 관점의 질문. 화면에 펼친 취약점만 담는다. 보낼 때 비로소 AI 제공사로 가므로 본인 시스템의 약점을 고치려는 뜻을 분명히 적는다. */
+private fun cveQuestion(f: OsvFinding, shown: List<OsvVuln>): String {
+    val rest = f.vulns.size - shown.size
+    val list = shown.joinToString("\n") { "- ${it.cve ?: it.id}" + if (it.summary.isNotBlank()) ": ${it.summary}" else "" } +
+        if (rest > 0) tr("\n- 이 밖에 ${rest}개", "\n- and $rest more") else ""
     return tr(
         "제가 소유한 시스템에서 쓰는 ${f.pkg.name} ${f.pkg.version}(${f.pkg.ecosystem})에 다음 취약점이 있습니다. 각각이 실제로 어떤 위험인지, 어느 버전으로 올리거나 어떻게 완화하면 되는지 방어 관점에서 알려 주세요.\n\n$list",
         "The ${f.pkg.name} ${f.pkg.version} (${f.pkg.ecosystem}) package on my own system has the vulnerabilities below. From a defensive viewpoint, explain the real risk of each and which version to upgrade to or how to mitigate.\n\n$list",

@@ -42,7 +42,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/*" />
                 <data android:mimeType="image/*" />
-                <data android:mimeType="application/pdf" />
                 <data android:mimeType="application/json" />
             </intent-filter>
         </activity>

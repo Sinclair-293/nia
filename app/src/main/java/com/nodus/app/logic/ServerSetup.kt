@@ -130,48 +130,97 @@ object ServerSetup {
     /** 셸 문장에 그대로 들어가므로, 이 글자만으로 된 계정 이름에만 방화벽 명령을 만든다. */
     val accountName = Regex("^[A-Za-z0-9._-]{1,32}$")
 
-    /** 허용 목록 항목 가운데 셸에 안전한 IP·도메인·CIDR만. 다른 글자가 섞인 항목은 버린다. */
-    private val firewallHost = Regex("^[A-Za-z0-9._:/-]{1,255}$")
+    /** 셸에 그대로 넣어도 되는 주소와 도메인 */
+    private val firewallHost = Regex("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,254}$|^::[0-9A-Fa-f:./]*$")
 
-    /**
-     * [account] 계정의 바깥 연결을 [allow]과 서버 자신(loopback), DNS로만 제한하는 iptables 명령.
-     * 앱은 실행하지 않고, 사용자가 서버에 한 번 붙여 넣는다. Ubuntu·Debian(apt), IPv4 기준이다.
-     * 도메인은 붙여 넣는 시점에 한 번 해석하므로, 주소가 바뀌거나 목록을 고치면 다시 붙여 넣어야 한다.
-     * 재부팅해도 남도록 netfilter-persistent로 저장한다. [account]에 sudo가 있으면 우회할 수 있다.
-     */
-    fun firewall(account: String, allow: List<String>): String {
-        val hosts = allow.map { it.trim() }.filter { firewallHost.matches(it) }
-        return buildString {
-            appendLine("(set -e")
-            appendLine("U=$account")
-            appendLine("""S=sudo; [ "${'$'}(id -u)" = 0 ] && S=env""")
-            appendLine("""${'$'}S iptables -N NODUS_OUT 2>/dev/null || ${'$'}S iptables -F NODUS_OUT""")
-            appendLine("""${'$'}S iptables -A NODUS_OUT -o lo -j ACCEPT""")
-            appendLine("""${'$'}S iptables -A NODUS_OUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT""")
-            appendLine("""${'$'}S iptables -A NODUS_OUT -p udp --dport 53 -j ACCEPT""")
-            appendLine("""${'$'}S iptables -A NODUS_OUT -p tcp --dport 53 -j ACCEPT""")
-            if (hosts.isNotEmpty()) {
-                appendLine("for h in ${hosts.joinToString(" ")}; do")
-                appendLine("""  case "${'$'}h" in""")
-                appendLine("""    *[a-zA-Z]*) for ip in ${'$'}(getent ahostsv4 "${'$'}h" | awk '{print ${'$'}1}' | sort -u); do ${'$'}S iptables -A NODUS_OUT -d "${'$'}ip" -j ACCEPT; done ;;""")
-                appendLine("""    *) ${'$'}S iptables -A NODUS_OUT -d "${'$'}h" -j ACCEPT ;;""")
-                appendLine("  esac")
-                appendLine("done")
-            }
-            appendLine("""${'$'}S iptables -A NODUS_OUT -j REJECT""")
-            appendLine("""${'$'}S iptables -C OUTPUT -m owner --uid-owner "${'$'}U" -j NODUS_OUT 2>/dev/null || ${'$'}S iptables -A OUTPUT -m owner --uid-owner "${'$'}U" -j NODUS_OUT""")
-            appendLine("""${'$'}S DEBIAN_FRONTEND=noninteractive apt-get install -y iptables-persistent netfilter-persistent""")
-            append("""${'$'}S netfilter-persistent save)""")
-        }
+    /** 허용 목록 한 줄을 방화벽에 넣을 모양으로 바꾼다. http://와 포트는 떼고, 읽을 수 없으면 null이다. */
+    private fun firewallEntry(line: String): Whitelist.Entry? {
+        val entry = Whitelist.entry(line) ?: return null
+        if (entry.name == null) return entry.takeIf { firewallHost.matches(it.text) }
+        val name = runCatching { java.net.IDN.toASCII(entry.name) }.getOrNull() ?: return null
+        return Whitelist.Entry(name, name, null).takeIf { firewallHost.matches(name) }
     }
 
-    /** [firewall]이 만든 규칙을 지우는 명령. */
-    fun firewallUndo(account: String): String = buildString {
-        appendLine("""(S=sudo; [ "${'$'}(id -u)" = 0 ] && S=env""")
-        appendLine("""${'$'}S iptables -D OUTPUT -m owner --uid-owner $account -j NODUS_OUT 2>/dev/null || true""")
-        appendLine("""${'$'}S iptables -F NODUS_OUT 2>/dev/null || true""")
-        appendLine("""${'$'}S iptables -X NODUS_OUT 2>/dev/null || true""")
-        append("""${'$'}S netfilter-persistent save 2>/dev/null || true)""")
+    /** 방화벽 명령에 넣지 못하는 허용 목록의 줄들 */
+    fun firewallSkipped(allow: List<String>): List<String> = allow.filter { firewallEntry(it) == null }
+
+    private fun firewallUnit(account: String) = "nodus-firewall-$account"
+
+    /**
+     * [account] 계정의 바깥 연결을 [allow]과 서버 자신(loopback), 서버가 쓰는 DNS로만 제한하는 명령.
+     * 앱은 실행하지 않고, 사용자가 서버에 한 번 붙여 넣는다. systemd와 iptables가 있는 서버용이다.
+     *
+     * root만 고칠 수 있는 스크립트를 만들고, 부팅할 때마다 systemd가 다시 건다. iptables-persistent를 쓰지 않는 것은
+     * Ubuntu에서 ufw와 함께 설치할 수 없어 쓰던 방화벽이 지워지기 때문이다. 규칙은 다른 방화벽이 먼저 허용하지 않게 OUTPUT의 맨 앞에 둔다.
+     * 도메인은 걸 때마다 한 번 해석한다. [account]에 sudo가 있으면 우회할 수 있다.
+     */
+    fun firewall(account: String, allow: List<String>): String {
+        val entries = allow.mapNotNull(::firewallEntry)
+        val (names, addresses) = entries.partition { it.name != null }
+        val (v6, v4) = addresses.partition { it.span?.v6 == true }
+        fun List<Whitelist.Entry>.words() = map { it.text }.distinct().joinToString(" ")
+        val unit = firewallUnit(account)
+        return """(set -e
+S=sudo; [ "$(id -u)" = 0 ] && S=env
+${'$'}S tee /usr/local/sbin/$unit >/dev/null <<'NODUS'
+#!/bin/bash
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+id=$(id -u -- "$account")
+C="NODUS_${'$'}id"
+V4="${v4.words()}"
+V6="${v6.words()}"
+for n in ${names.words()}; do
+  found=$(getent ahosts "${'$'}n" | awk '{print $1}' | sort -u) || true
+  [ -n "${'$'}found" ] || echo "nodus: ${'$'}n not resolved" >&2
+  for ip in ${'$'}found; do case "${'$'}ip" in *:*) V6="${'$'}V6 ${'$'}ip" ;; *) V4="${'$'}V4 ${'$'}ip" ;; esac; done
+done
+D4=""; D6=""
+for ip in $(awk '$1=="nameserver"{print $2}' /etc/resolv.conf); do case "${'$'}ip" in *:*) D6="${'$'}D6 ${'$'}{ip%%%*}" ;; *) D4="${'$'}D4 ${'$'}ip" ;; esac; done
+apply() {
+  "$1" -w -N "${'$'}C" 2>/dev/null || "$1" -w -F "${'$'}C"
+  "$1" -w -A "${'$'}C" -o lo -j ACCEPT
+  "$1" -w -A "${'$'}C" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+  for ip in $3; do for p in udp tcp; do "$1" -w -A "${'$'}C" -d "${'$'}ip" -p "${'$'}p" --dport 53 -j ACCEPT; done; done
+  for ip in $2; do "$1" -w -A "${'$'}C" -d "${'$'}ip" -j ACCEPT; done
+  "$1" -w -A "${'$'}C" -j REJECT
+  while "$1" -w -D OUTPUT -m owner --uid-owner "${'$'}id" -j "${'$'}C" 2>/dev/null; do :; done
+  "$1" -w -I OUTPUT 1 -m owner --uid-owner "${'$'}id" -j "${'$'}C"
+}
+apply iptables "${'$'}V4" "${'$'}D4"
+if ip6tables -w -S OUTPUT >/dev/null 2>&1; then apply ip6tables "${'$'}V6" "${'$'}D6"; fi
+NODUS
+${'$'}S chmod 755 /usr/local/sbin/$unit
+${'$'}S tee /etc/systemd/system/$unit.service >/dev/null <<'NODUS'
+[Unit]
+Description=Nodus outbound limit for $account
+Wants=network-online.target
+After=network-online.target nss-lookup.target ufw.service firewalld.service nftables.service netfilter-persistent.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/$unit
+[Install]
+WantedBy=multi-user.target
+NODUS
+${'$'}S systemctl daemon-reload
+${'$'}S systemctl enable $unit
+${'$'}S systemctl restart $unit
+${'$'}S iptables -w -S OUTPUT | grep NODUS_)"""
+    }
+
+    /** [firewall]이 만든 규칙과 파일을 지우는 명령. */
+    fun firewallUndo(account: String): String {
+        val unit = firewallUnit(account)
+        return """(S=sudo; [ "$(id -u)" = 0 ] && S=env
+id=$(id -u -- "$account") || exit 1
+${'$'}S systemctl disable --now $unit
+for t in iptables ip6tables; do
+  while ${'$'}S ${'$'}t -w -D OUTPUT -m owner --uid-owner "${'$'}id" -j "NODUS_${'$'}id" 2>/dev/null; do :; done
+  ${'$'}S ${'$'}t -w -F "NODUS_${'$'}id" 2>/dev/null; ${'$'}S ${'$'}t -w -X "NODUS_${'$'}id" 2>/dev/null
+done
+${'$'}S rm -f /usr/local/sbin/$unit /etc/systemd/system/$unit.service
+${'$'}S systemctl daemon-reload)"""
     }
 
     // ---- 보안 점검 ----
@@ -186,36 +235,38 @@ object ServerSetup {
 os=${'$'}(sed -n "s/^ID=//p" /etc/os-release 2>/dev/null | tr -d "\"" | head -n1); [ -z "${'$'}os" ] && os=unknown
 ov=${'$'}(sed -n "s/^VERSION_ID=//p" /etc/os-release 2>/dev/null | tr -d "\"" | head -n1); [ -z "${'$'}ov" ] && ov=unknown
 uid=${'$'}(id -u)
-pt=unknown; pn=unknown
+pt=unknown; lp=unknown
+listen() { for f in /proc/net/tcp /proc/net/tcp6; do [ -r "${'$'}f" ] && awk -v w="${'$'}1" "\${'$'}4==\"0A\"{split(\${'$'}2,a,\":\"); h=a[1]; l=(length(h)==8&&substr(h,7)==\"7F\")||h==\"00000000000000000000000001000000\"||(substr(h,1,24)==\"0000000000000000FFFF0000\"&&substr(h,31)==\"7F\"); if(l==w)print a[2]}" "${'$'}f"; done | while read -r h; do printf "%d\n" "0x${'$'}h"; done | sort -un | tr "\n" "," | sed "s/,${'$'}//"; }
 if [ -r /proc/net/tcp ]; then
-  pt=${'$'}({ for f in /proc/net/tcp /proc/net/tcp6; do [ -r "${'$'}f" ] && awk "\${'$'}4==\"0A\"{split(\${'$'}2,a,\":\"); print a[2]}" "${'$'}f"; done; } | while read -r h; do printf "%d\n" "0x${'$'}h" 2>/dev/null; done | sort -un | tr "\n" "," | sed "s/,${'$'}//")
-  [ -z "${'$'}pt" ] && pt=none
-  pn=${'$'}(printf "%s" "${'$'}pt" | awk -F, "{print (\${'$'}1==\"none\")?0:NF}")
+  pt=${'$'}(listen 0); [ -z "${'$'}pt" ] && pt=none
+  lp=${'$'}(listen 1); [ -z "${'$'}lp" ] && lp=none
 fi
 pm=none; for t in apt-get dnf pacman; do command -v "${'$'}t" >/dev/null 2>&1 && pm="${'$'}t" && break; done
 up=unknown; se=unknown
-if [ "${'$'}pm" = "apt-get" ]; then
+if [ "${'$'}pm" = "apt-get" ] && ls /var/lib/apt/lists/*_Packages* >/dev/null 2>&1; then
   a=${'$'}(timeout 20 apt-get -s upgrade 2>/dev/null)
   if [ -n "${'$'}a" ]; then up=${'$'}(printf "%s\n" "${'$'}a" | grep -c "^Inst"); se=${'$'}(printf "%s\n" "${'$'}a" | grep "^Inst" | grep -ic security); fi
 fi
 rl=unknown; pa=unknown; sover=0
 sc=/etc/ssh/sshd_config
 if [ -r "${'$'}sc" ]; then
-  rl=${'$'}(grep -iE "^[[:space:]]*PermitRootLogin[[:space:]]" "${'$'}sc" 2>/dev/null | head -n1 | awk "{print tolower(\${'$'}2)}"); [ -z "${'$'}rl" ] && rl=default
-  pa=${'$'}(grep -iE "^[[:space:]]*PasswordAuthentication[[:space:]]" "${'$'}sc" 2>/dev/null | head -n1 | awk "{print tolower(\${'$'}2)}"); [ -z "${'$'}pa" ] && pa=default
+  main=${'$'}(sed "/^[[:space:]]*[Mm][Aa][Tt][Cc][Hh][[:space:]]/,\${'$'}d" "${'$'}sc")
+  rl=${'$'}(printf "%s\n" "${'$'}main" | grep -iE "^[[:space:]]*PermitRootLogin[[:space:]]" | head -n1 | awk "{print tolower(\${'$'}2)}"); [ -z "${'$'}rl" ] && rl=default
+  pa=${'$'}(printf "%s\n" "${'$'}main" | grep -iE "^[[:space:]]*PasswordAuthentication[[:space:]]" | head -n1 | awk "{print tolower(\${'$'}2)}"); [ -z "${'$'}pa" ] && pa=default
   ls /etc/ssh/sshd_config.d/*.conf >/dev/null 2>&1 && sover=1
 fi
 su=${'$'}({ getent group sudo; getent group wheel; } 2>/dev/null | awk -F: "{print \${'$'}4}" | tr "," "\n" | grep -c .)
 [ -z "${'$'}su" ] && su=unknown
 fl=unknown
 if command -v lastb >/dev/null 2>&1 && [ -r /var/log/btmp ]; then fl=${'$'}(lastb -n 200 2>/dev/null | grep -cE "^[A-Za-z]"); fi
-echo "${Ssh.READY} os=${'$'}os osver=${'$'}ov uid=${'$'}uid ports=${'$'}pt portn=${'$'}pn pm=${'$'}pm upd=${'$'}up sec=${'$'}se rootlogin=${'$'}rl passauth=${'$'}pa sshd_over=${'$'}sover sudoers=${'$'}su failed=${'$'}fl"
+echo "${Ssh.READY} os=${'$'}os osver=${'$'}ov uid=${'$'}uid ports=${'$'}pt local=${'$'}lp pm=${'$'}pm upd=${'$'}up sec=${'$'}se rootlogin=${'$'}rl passauth=${'$'}pa sshd_over=${'$'}sover sudoers=${'$'}su failed=${'$'}fl"
 ' </dev/null"""
 
     /**
      * 보안 점검 결과. 읽지 못한 항목은 null 또는 빈 값이다. 앱이 정해진 명령만 돌린 것이라 AI가 끼어들지 않는다.
      * @property root 점검이 서버에서 root로 돌았는지. root면 더 많은 항목을 읽는다.
-     * @property ports 수신 대기 중인 TCP 포트
+     * @property ports 다른 기기에서 닿을 수 있는 주소로 수신 대기 중인 TCP 포트
+     * @property localPorts 서버 자신(loopback)에서만 닿는 TCP 포트
      * @property portsKnown 포트를 읽을 수 있었는지
      * @property updates 밀린 업데이트 수. 모르면 null
      * @property securityUpdates 그중 보안 업데이트로 보이는 수. 모르면 null
@@ -230,6 +281,7 @@ echo "${Ssh.READY} os=${'$'}os osver=${'$'}ov uid=${'$'}uid ports=${'$'}pt portn
         val osVersion: String,
         val root: Boolean,
         val ports: List<Int>,
+        val localPorts: List<Int>,
         val portsKnown: Boolean,
         val updates: Int?,
         val securityUpdates: Int?,
@@ -244,13 +296,14 @@ echo "${Ssh.READY} os=${'$'}os osver=${'$'}ov uid=${'$'}uid ports=${'$'}pt portn
     fun security(line: String): Security {
         val v = line.split(' ').mapNotNull { part -> part.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
         fun known(key: String): String? = v[key]?.takeIf { it != "unknown" }
-        val ports = v["ports"]
+        fun ports(key: String) = known(key).orEmpty().split(',').mapNotNull { it.toIntOrNull() }
         return Security(
             os = v["os"].orEmpty().ifBlank { "unknown" },
             osVersion = v["osver"].orEmpty().ifBlank { "unknown" },
             root = v["uid"] == "0",
-            ports = if (ports == null || ports == "unknown" || ports == "none") emptyList() else ports.split(',').mapNotNull { it.toIntOrNull() },
-            portsKnown = ports != null && ports != "unknown",
+            ports = ports("ports"),
+            localPorts = ports("local").filterNot { it in ports("ports") },
+            portsKnown = known("ports") != null,
             updates = known("upd")?.toIntOrNull(),
             securityUpdates = known("sec")?.toIntOrNull(),
             rootLogin = known("rootlogin"),

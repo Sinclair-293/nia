@@ -9,6 +9,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.nodus.app.logic.RepoLink
+import com.nodus.app.logic.attachedText
 import com.nodus.app.logic.cleanName
 import com.nodus.app.logic.decodeText
 import com.nodus.app.logic.estimateTokens
@@ -36,16 +37,11 @@ class AttachmentStore(private val context: Context) {
             throw IOException(tr("$name: 이미지가 너무 커서 처리할 수 없습니다.", "$name: The image is too large to process."), e)
         }
         val stream = context.contentResolver.openInputStream(uri) ?: throw IOException(tr("파일을 열 수 없습니다.", "Could not open the file."))
-        val bytes = stream.use { readLimited(it, MAX_FILE_BYTES) }
-            ?: throw IOException(tr(
-                "$name: 파일이 너무 큽니다. 최대 ${MAX_FILE_BYTES / 1024 / 1024}MB입니다.",
-                "$name: The file is too large. The limit is ${MAX_FILE_BYTES / 1024 / 1024} MB.",
-            ))
-        if (bytes.size > MAX_TEXT_BYTES) throw IOException(tr(
+        val bytes = stream.use { readLimited(it, MAX_TEXT_BYTES) } ?: throw IOException(tr(
             "$name: 텍스트 파일은 최대 ${MAX_TEXT_BYTES / 1024}KB입니다.",
             "$name: Text files can be up to ${MAX_TEXT_BYTES / 1024} KB.",
         ))
-        val content = (decodeText(bytes) ?: throw IOException(tr(
+        val content = (decodeText(bytes)?.takeIf { attachedText(bytes) != null } ?: throw IOException(tr(
             "$name: 이미지와 텍스트 파일만 첨부할 수 있습니다.",
             "$name: Only images and text files can be attached.",
         ))).toByteArray()
@@ -131,7 +127,6 @@ class AttachmentStore(private val context: Context) {
     }
 
     companion object {
-        const val MAX_FILE_BYTES = 10 * 1024 * 1024
         const val MAX_TEXT_BYTES = 512 * 1024
         const val MAX_IMAGE_EDGE = 1568
         private val imageName = Regex("""\.(?:png|jpe?g|webp|gif|bmp|hei[cf]|avif)$""", RegexOption.IGNORE_CASE)

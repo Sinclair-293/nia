@@ -865,7 +865,7 @@ class ParallelWork(
                     onStep()
                 }
                 failures = if (finished) 0 else failures + 1
-                if (failures >= MAX_FAILURES) return stopped(tr("명령을 ${MAX_FAILURES}번 이어서 실행하지 못했습니다.", "$MAX_FAILURES commands in a row could not be run."))
+                if (failures >= MAX_FAILURES) return stopped(blocked?.let(Whitelist::blocked) ?: tr("명령을 ${MAX_FAILURES}번 이어서 실행하지 못했습니다.", "$MAX_FAILURES commands in a row could not be run."))
                 if (!checkOutputs(turns.takeLast(1))) return stopped(unsent())
                 val result = Ssh.split(turns.last().content)
                 repeated = if (result == before) repeated + 1 else 1

@@ -88,6 +88,10 @@ private val privacy get() = listOf(
             "실행한 시각, 서버, 명령, 종료 코드는 기기 안에만 기록하며 언제든 지울 수 있습니다. 자세한 내용은 설정의 SSH에 있습니다.",
             "The time, server, command, and exit code of each run are logged only on this device, and you can delete them at any time. Details are under SSH in Settings.",
         ),
+    tr("CVE 조회", "CVE lookup") to tr(
+        "'조회'를 눌렀을 때만, 붙여 넣은 패키지의 이름과 버전을 휴대폰이 Google이 운영하는 osv.dev에 직접 보냅니다. AI 제공사에는 'AI에게 물어보기'로 만든 질문을 보낼 때만 전달됩니다.",
+        "Only when you tap 'Scan', your phone sends the names and versions of the packages you pasted directly to osv.dev, which Google runs. They reach the AI provider only when you send a question made with 'Ask the AI'.",
+    ),
     tr("보내기 전 비밀 검사", "Secret check before sending") to tr(
         "AI에게 보낼 메시지, 명령 출력, 텍스트 첨부에 개인키, API 키, 비밀번호 대입문이 있는지 기기 안에서 검사하고 있으면 묻습니다. 모든 비밀을 찾지는 못하며 이미지, 메모리, 시스템 프롬프트는 검사하지 않습니다.",
         "Messages, command output, and text attachments going to the AI are checked on this device for private keys, API keys, and password assignments, and you are asked if any are found. The check cannot find every secret and does not cover images, memory, or the system prompt.",

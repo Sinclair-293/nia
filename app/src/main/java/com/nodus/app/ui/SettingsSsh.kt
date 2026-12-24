@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -164,7 +165,9 @@ fun SshSection(vm: ChatViewModel) {
 private fun WhitelistSettings(vm: ChatViewModel) {
     val s = vm.settings
     val mode = s.whitelistMode
-    var text by remember(s.sshWhitelist) { mutableStateOf(s.sshWhitelist.joinToString("\n")) }
+    var text by remember { mutableStateOf(s.sshWhitelist.joinToString("\n")) }
+    // 빈 줄을 저장된 목록에 맞춰 지우면 이어서 치는 글자가 다음 줄에 붙는다. 다른 곳에서 바뀌었을 때만 새로 채운다.
+    LaunchedEffect(s.sshWhitelist) { if (allowLines(text) != s.sshWhitelist) text = s.sshWhitelist.joinToString("\n") }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(tr("허용 목록 (네트워크 명령 대상)", "Allow list (network command targets)"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
         Choices {
@@ -177,7 +180,7 @@ private fun WhitelistSettings(vm: ChatViewModel) {
                 value = text,
                 onValueChange = { entered ->
                     text = entered
-                    vm.updateSettings { it.copy(sshWhitelist = entered.lines().map(String::trim).filter(String::isNotEmpty)) }
+                    vm.updateSettings { it.copy(sshWhitelist = allowLines(entered)) }
                 },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(tr("허용할 IP·도메인·CIDR (한 줄에 하나)", "Allowed IPs, domains, CIDRs (one per line)")) },
@@ -191,6 +194,8 @@ private fun WhitelistSettings(vm: ChatViewModel) {
         }
     }
 }
+
+private fun allowLines(text: String) = text.lines().map(String::trim).filter(String::isNotEmpty)
 
 /** 모두 읽을 수 있게 스크롤되는 안내. 동의해야만 켜진다. */
 @Composable
@@ -333,8 +338,8 @@ private fun FirewallSection(vm: ChatViewModel, server: SshServer) {
     if (!open) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Hint(tr(
-            "'${server.user}' 계정의 바깥 연결을 허용 목록과 서버 자신으로만 제한하는 iptables 명령입니다. 허용 목록(방법 1)이 폰에서 거르는 그물이라면, 이건 서버에서 막는 벽이라 명령을 어떻게 쓰든 통하지 않습니다. 서버에 한 번 붙여 넣으세요.",
-            "An iptables command that limits outbound connections of the '${server.user}' account to your allow list and the server itself. Where the allow list (method 1) is a net on the phone, this is a wall on the server that holds however a command is written. Paste it into the server once.",
+            "'${server.user}' 계정의 바깥 연결을 허용 목록과 서버 자신으로만 제한하는 iptables 명령입니다. 허용 목록(방법 1)이 폰에서 거르는 그물이라면, 이건 서버에서 이 계정의 연결 자체를 막는 벽이라 앱이 명령을 잘못 읽어도 통하지 않습니다. 서버에 한 번 붙여 넣으세요.",
+            "An iptables command that limits outbound connections of the '${server.user}' account to your allow list and the server itself. Where the allow list (method 1) is a net on the phone, this is a wall on the server that blocks the account's connections themselves, so it holds even when the app misreads a command. Paste it into the server once.",
         ))
         if (server.user == "root") ErrorText(tr(
             "root 계정이라 방화벽을 걸어도 스스로 지울 수 있어 벽이 되지 못합니다. 권한이 적은 전용 계정으로 다시 등록하세요.",
@@ -344,10 +349,13 @@ private fun FirewallSection(vm: ChatViewModel, server: SshServer) {
             "허용 목록이 비어 있어, 이대로 붙여 넣으면 서버 자신과 DNS 말고는 바깥 연결이 모두 막힙니다.",
             "Your allow list is empty, so this blocks every outbound connection except the server itself and DNS.",
         ))
+        ServerSetup.firewallSkipped(vm.settings.sshWhitelist).takeIf { it.isNotEmpty() }?.let {
+            ErrorText(tr("주소로 읽을 수 없어 뺀 줄: ${it.joinToString(", ")}", "Left out because they are not addresses: ${it.joinToString(", ")}"))
+        }
         Command(ServerSetup.firewall(server.user, vm.settings.sshWhitelist), share = true)
         Hint(tr(
-            "Ubuntu·Debian(apt), IPv4 기준입니다. 도메인은 붙여 넣는 순간 한 번 해석하므로, 주소가 바뀌거나 허용 목록을 고치면 다시 붙여 넣으세요. '${server.user}'에 sudo가 있으면 우회할 수 있습니다. 재부팅해도 남습니다.",
-            "For Ubuntu/Debian (apt), IPv4. Domains are resolved once when you paste it, so paste it again if an address changes or you edit the allow list. If '${server.user}' has sudo it can be bypassed. It survives a reboot.",
+            "systemd와 iptables가 있는 서버(Ubuntu·Debian 등)용이며 IPv4와 IPv6을 모두 제한합니다. 재부팅하면 다시 걸립니다. 도메인은 붙여 넣을 때와 부팅할 때 한 번씩 해석하고 하위 도메인은 포함하지 않으므로, 필요하면 허용 목록에 따로 적고 다시 붙여 넣으세요. '${server.user}'에 sudo가 있으면 우회할 수 있습니다.",
+            "For servers with systemd and iptables (Ubuntu, Debian, and similar); limits both IPv4 and IPv6. It is applied again on every boot. Domains are resolved when you paste it and at boot, and subdomains are not included, so add them to the allow list if needed and paste it again. If '${server.user}' has sudo it can be bypassed.",
         ))
         Meta(tr("되돌리는 명령:", "To undo it:"))
         Command(ServerSetup.firewallUndo(server.user))
