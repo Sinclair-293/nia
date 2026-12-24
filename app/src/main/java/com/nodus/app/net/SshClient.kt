@@ -425,6 +425,9 @@ class SshLink internal constructor(private val session: Session, private val tim
         // 종료 코드는 출력이 끝난 뒤에 따로 온다.
         val deadline = System.nanoTime() + 5_000_000_000
         while (!channel.isClosed && System.nanoTime() < deadline) Thread.sleep(10)
+        // 연결이 끊기면 JSch는 채널을 먼저 닫고 나서 연결이 끊겼다고 표시한다. 바로 확인하면 잘린 출력을 다 받은 것으로 잘못 안다.
+        val settled = System.nanoTime() + LOST_WAIT
+        while (channel.exitStatus < 0 && channel.exitSignal == null && session.isConnected && System.nanoTime() < settled) Thread.sleep(10)
         if (channel.exitStatus < 0 && !session.isConnected) throw SshException(tr("실행 중에 연결이 끊어졌습니다.", "The connection was lost while the command was running."))
         return Done(channel.exitStatus, ready, errors.toString())
     }
@@ -441,6 +444,7 @@ class SshLink internal constructor(private val session: Session, private val tim
         const val MAX_BYTES = 1024 * 1024
         const val MAX_FREE_BYTES = 100 * 1024 * 1024
         const val STOP_WAIT = 3_000_000_000L
+        const val LOST_WAIT = 2_000_000_000L
         val readyLine = Regex("(?:^|\n)(${Ssh.READY}[^\n]*)\n")
     }
 }
