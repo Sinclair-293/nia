@@ -99,6 +99,10 @@ class SshState(
     /** 서버에 접속해 등록하거나 삭제하는 중인지 */
     var working by mutableStateOf(false)
         private set
+
+    /** [working]인 일이 서버 삭제인지. 잠금 설정에 맞춰 키를 바꾸는 일과 구분한다. */
+    var removing by mutableStateOf(false)
+        private set
     var error by mutableStateOf<String?>(null)
         private set
 
@@ -239,7 +243,7 @@ class SshState(
     /** 서버에서 공개키를 지우고 이 기기의 정보도 지운다. 서버에 닿지 않아도 기기에서는 지운다. */
     fun remove() {
         val server = config.settings.ssh ?: return
-        work {
+        work(isRemoval = true) {
             val failure = try {
                 val opened = connected(server)
                 keyStore { load(registered(server).keySlot) }?.let { opened.link.revoke(it) }
@@ -271,9 +275,10 @@ class SshState(
         }
     }
 
-    private fun work(action: suspend () -> Unit) {
+    private fun work(isRemoval: Boolean = false, action: suspend () -> Unit) {
         if (job?.isActive == true) return
         working = true
+        removing = isRemoval
         error = null
         val id = ++works
         job = scope.launch {
@@ -282,7 +287,10 @@ class SshState(
             } catch (e: IOException) {
                 if (id == works) error = e.message
             } finally {
-                if (id == works) working = false
+                if (id == works) {
+                    working = false
+                    removing = false
+                }
             }
         }
     }

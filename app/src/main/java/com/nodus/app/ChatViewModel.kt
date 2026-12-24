@@ -938,6 +938,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun attachArtifactToChat() {
         val state = artifact ?: return
         if (state.code.length > MAX_INLINE_CODE) {
+            if (attaching) {
+                alert = Alert(tr("다른 파일을 읽는 중입니다. 잠시 후 다시 첨부하세요.", "Another file is still being read. Attach it again in a moment."))
+                return
+            }
             val name = state.link?.path ?: artifactFileName(state.language, LocalDateTime.now())
             return composer.attachText(name, state.code, state.link, ::closeArtifact)
         }

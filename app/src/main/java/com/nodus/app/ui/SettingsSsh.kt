@@ -236,7 +236,11 @@ private fun RegisteredServer(vm: ChatViewModel, server: SshServer) {
         "Ask for debugging help in a chat and the AI proposes a command to run. To run one yourself, type /ssh <command>. Commands start in ~/${Ssh.FOLDER} and run for at most ${Ssh.TIME_LIMIT} seconds. Commands that run automatically have no time limit.",
     ))
     SoftButton({ deleting = true }, enabled = !vm.busy && !vm.ssh.working) {
-        Text(if (vm.ssh.working) tr("삭제 중", "Deleting") else tr("서버 삭제", "Delete server"))
+        Text(when {
+            vm.ssh.removing -> tr("삭제 중", "Deleting")
+            vm.ssh.working -> tr("SSH 키 처리 중", "Updating the SSH key")
+            else -> tr("서버 삭제", "Delete server")
+        })
     }
     if (deleting && !vm.covered) AlertDialog(
         onDismissRequest = { deleting = false },

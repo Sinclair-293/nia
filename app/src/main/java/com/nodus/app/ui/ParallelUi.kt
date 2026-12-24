@@ -317,11 +317,11 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
         }
         Column(Modifier.padding(horizontal = 12.dp)) {
             Choices {
-                if (work.planned) SoftButton({ vm.retryParallel(message) }) { Text(
+                if (work.planned) SoftButton({ vm.retryParallel(message) }, enabled = !vm.preparing) { Text(
                     if (failed > 0) tr("못 끝낸 조각 ${failed}개부터 이어서 하기", "Continue with $failed unfinished part(s)") else tr("이어서 계획하기", "Keep planning"),
                 ) }
-                else if (failed > 0) SoftButton({ vm.retryParallel(message) }) { Text(tr("실패한 조각 ${failed}개 다시 실행", "Run $failed failed part(s) again")) }
-                if (!work.merged && good >= 2) SoftButton({ vm.mergeParallel(message, merger) }) { Text(
+                else if (failed > 0) SoftButton({ vm.retryParallel(message) }, enabled = !vm.preparing) { Text(tr("실패한 조각 ${failed}개 다시 실행", "Run $failed failed part(s) again")) }
+                if (!work.merged && good >= 2) SoftButton({ vm.mergeParallel(message, merger) }, enabled = !vm.preparing) { Text(
                     if (failed > 0) tr("있는 결과로 합치기 (호출 1~2개)", "Merge what is there (1–2 calls)") else tr("합치기 (호출 1~2개)", "Merge (1–2 calls)"),
                 ) }
             }
