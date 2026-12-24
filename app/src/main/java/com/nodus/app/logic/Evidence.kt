@@ -193,7 +193,7 @@ object Evidence {
     const val SEEN = "seen in real output, not re-checked"
     const val REPORTED = "reported by a worker, not checked"
 
-    /** [old]에 [new]를 더한다. 종류와 이름이 같으면 나중 것으로 바꾼다. 최근 것이 앞이다. [max]를 넘으면 오래된 사실, 발견, 자산의 순서로 버린다. */
+    /** [old]에 [new]를 더한다. 종류와 이름이 같으면 나중 것으로 바꾼다. 최근 것이 앞이다. [max]를 넘으면 [fit]으로 남길 것을 고른다. */
     fun merge(old: List<Asset>, new: List<Asset>, max: Int): List<Asset> {
         fun key(asset: Asset) = asset.kind.lowercase() to asset.name.lowercase()
         val before = old.associateBy(::key)
@@ -203,9 +203,37 @@ object Evidence {
         }
         val all = (fresh + old).distinctBy(::key)
         if (all.size <= max) return all
-        val kept = all.sortedBy(::rank).take(max).toSet()
+        val kept = fit(all, max, max / KEPT_SHARE) { 1 }
         return all.filter(kept::contains)
     }
+
+    /**
+     * [max] 안에 들어갈 것을 고른다. 자산, 발견, 사실의 순서로, 저마다 최근 것부터 담는다.
+     * 자산이 많아도 알아낸 것이 밀려나지 않게 발견과 사실에는 저마다 [reserved]만큼을 먼저 준다. 남은 자리는 자산이 쓴다.
+     */
+    private fun fit(assets: List<Asset>, max: Int, reserved: Int, size: (Asset) -> Int): Set<Asset> {
+        val kept = mutableSetOf<Asset>()
+        var left = max
+        fun fill(from: List<Asset>, limit: Int) {
+            var room = minOf(limit, left)
+            from.forEach {
+                if (it in kept || size(it) > room) return@forEach
+                kept += it
+                room -= size(it)
+                left -= size(it)
+            }
+        }
+        listOf(FINDING, FACT).forEach { kind -> fill(assets.filter { it.kind == kind }, reserved) }
+        fill(assets.sortedBy(::rank), left)
+        return kept
+    }
+
+    /** 지도에 남길 때와 Planner에게 보일 때, 발견과 사실에 저마다 먼저 주는 몫 */
+    private const val KEPT_SHARE = 6
+    private const val SHOWN_SHARE = 4
+
+    /** 다 보이지 못했다고 알리는 줄에 남겨 두는 글자 수. 지도가 아주 짧으면 알리지 않는다. */
+    private const val OMITTED_ROOM = 100
 
     private fun rank(asset: Asset) = when (asset.kind) {
         FACT -> 2
@@ -310,13 +338,20 @@ object Evidence {
     /** Planner가 지도의 것을 가리킬 때 쓰는 이름 */
     fun label(asset: Asset) = "${asset.kind} ${asset.name}"
 
-    /** Planner에게 보여 줄 지도. 자산, 발견, 사실의 순서로, 저마다 최근 것부터 [max]자까지 담는다. */
+    /** Planner에게 보여 줄 지도. 자산, 발견, 사실의 순서로 [max]자까지 담고, 다 담지 못하면 빠진 수를 알린다. */
     fun map(assets: List<Asset>, max: Int): String {
-        var left = max
-        return assets.sortedBy(::rank).map { asset ->
-            "- ${label(asset)}" + (if (asset.parent.isEmpty()) "" else " (in ${asset.parent})") + (if (asset.note.isEmpty()) "" else ": ${asset.note}") + "\n"
-        }.takeWhile { line -> (left - line.length).also { left = it } >= 0 }.joinToString("")
+        val sorted = assets.sortedBy(::rank)
+        if (sorted.sumOf { mapLine(it).length } <= max) return sorted.joinToString("", transform = ::mapLine)
+        val room = if (max < OMITTED_ROOM * 10) 0 else OMITTED_ROOM
+        val shown = fit(assets, max - room, (max - room) / SHOWN_SHARE) { mapLine(it).length }
+        val (kept, omitted) = sorted.partition(shown::contains)
+        val counts = omitted.groupingBy(::rank).eachCount()
+        val note = if (room == 0) "" else "(not shown, no room: ${counts[0] ?: 0} parts, ${counts[1] ?: 0} findings, ${counts[2] ?: 0} facts)\n"
+        return kept.joinToString("", transform = ::mapLine) + note
     }
+
+    private fun mapLine(asset: Asset) =
+        "- ${label(asset)}" + (if (asset.parent.isEmpty()) "" else " (in ${asset.parent})") + (if (asset.note.isEmpty()) "" else ": ${asset.note}") + "\n"
 
     /** 속한 것의 아래로 들여 쓴 순서. 속한 것이 목록에 없거나 서로를 가리키면 맨 위에 둔다. */
     fun tree(assets: List<Asset>): List<Pair<Int, Asset>> {

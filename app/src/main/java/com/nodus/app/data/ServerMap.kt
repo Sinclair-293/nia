@@ -63,7 +63,7 @@ class ServerMap(context: Context, scope: CoroutineScope) {
     }
 
     companion object {
-        /** 서버 하나에 남기는 수. 넘으면 오래전에 안 것부터 버린다. */
+        /** 서버 하나에 남기는 수. 넘으면 종류마다 오래전에 안 것부터 버린다. */
         const val MAX = 300
     }
 }
