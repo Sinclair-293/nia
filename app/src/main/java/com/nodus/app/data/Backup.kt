@@ -164,9 +164,15 @@ object Backup {
                 Fact(f.int("piece") ?: 0, f.str("text").orEmpty())
             },
             todo = o.strings("todo"),
+            hints = o.strings("hints").take(Parallel.MAX_HINTS),
+            tokens = o.long("tokens"),
+            earlierTokens = o.long("earlierTokens"),
+            capped = o.str("capped") == "true",
             plans = o.items("plans").filter { it.isJsonObject }.map { decodeAnswer(it.asJsonObject) },
         )
     }
+
+    private fun JsonObject.long(key: String) = str(key)?.toLongOrNull()?.coerceAtLeast(0) ?: 0
 
     private fun JsonObject.numbers(key: String) = strings(key).mapNotNull(String::toIntOrNull)
 

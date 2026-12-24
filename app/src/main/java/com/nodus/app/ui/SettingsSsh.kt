@@ -17,6 +17,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -27,7 +28,9 @@ import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.data.SshServer
+import com.nodus.app.logic.ServerSetup
 import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.Tailnet
 import com.nodus.app.tr
 import java.util.Base64
 
@@ -188,12 +191,23 @@ private fun ServerForm(vm: ChatViewModel) {
     var port by remember { mutableStateOf("22") }
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var guide by rememberSaveable { mutableStateOf(false) }
     val copy = rememberCopy()
+    SoftButton({ guide = !guide }) { Text(if (guide) tr("준비 도우미 접기", "Hide setup help") else tr("서버 준비 도우미", "Help me set up the server")) }
+    if (guide) ServerGuide()
     // 주소와 아이디가 키보드의 추천 단어로 남지 않게 한다.
     val plain = KeyboardOptions(keyboardType = KeyboardType.Password)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Field(
-            host, { host = it }, Modifier.weight(1f), label = { Text(tr("서버 주소", "Server address")) },
+            host, { typed ->
+                // 하나씩 치는 중에는 나누지 않는다.
+                val parts = if (typed.length > host.length + 1) ServerSetup.address(typed) else null
+                host = parts?.host ?: typed
+                parts?.let {
+                    user = it.user
+                    port = it.port ?: port
+                }
+            }, Modifier.weight(1f), label = { Text(tr("서버 주소", "Server address")) },
             placeholder = { Text("192.168.0.10") }, singleLine = true, keyboardOptions = plain,
         )
         Field(
@@ -222,8 +236,8 @@ private fun ServerForm(vm: ChatViewModel) {
         SoftButton({ copy(line) }) { Text(tr("복사", "Copy")) }
     }
     Hint(tr(
-        "서버에 sshd와 gdb가 필요합니다. 밖에서 집 서버에 접속하려면 양쪽에 Tailscale 같은 VPN을 켜고 그 주소를 입력하세요.",
-        "The server needs sshd and gdb. To reach a home server from outside, turn on a VPN such as Tailscale on both sides and enter that address.",
+        "서버에 sshd와 gdb가 필요합니다. 처음이라면 위의 도우미로 준비하세요.",
+        "The server needs sshd and gdb. If this is your first time, use the setup help above.",
     ))
 }
 
@@ -235,12 +249,17 @@ private fun RegisteredServer(vm: ChatViewModel, server: SshServer) {
         "채팅에서 디버깅을 부탁하면 AI가 실행할 명령을 제안합니다. 직접 실행하려면 /ssh <명령>을 입력하세요. ~/${Ssh.FOLDER} 폴더에서 시작하고 최대 ${Ssh.TIME_LIMIT}초입니다. 명령 자동 실행으로 실행한 것은 시간 제한이 없습니다.",
         "Ask for debugging help in a chat and the AI proposes a command to run. To run one yourself, type /ssh <command>. Commands start in ~/${Ssh.FOLDER} and run for at most ${Ssh.TIME_LIMIT} seconds. Commands that run automatically have no time limit.",
     ))
-    SoftButton({ deleting = true }, enabled = !vm.busy && !vm.ssh.working) {
-        Text(when {
-            vm.ssh.removing -> tr("삭제 중", "Deleting")
-            vm.ssh.working -> tr("SSH 키 처리 중", "Updating the SSH key")
-            else -> tr("서버 삭제", "Delete server")
-        })
+    if (Tailnet.isAddress(server.host)) TailscaleStatus()
+    vm.ssh.checkup?.let { CheckupResult(it) }
+    Choices {
+        SoftButton(vm.ssh::checkServer, enabled = !vm.busy && !vm.ssh.working) { Text(tr("서버 점검", "Check the server")) }
+        SoftButton({ deleting = true }, enabled = !vm.busy && !vm.ssh.working) {
+            Text(when {
+                vm.ssh.removing -> tr("삭제 중", "Deleting")
+                vm.ssh.working -> tr("서버와 통신 중", "Working")
+                else -> tr("서버 삭제", "Delete server")
+            })
+        }
     }
     if (deleting && !vm.covered) AlertDialog(
         onDismissRequest = { deleting = false },

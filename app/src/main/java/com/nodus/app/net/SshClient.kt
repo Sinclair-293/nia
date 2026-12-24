@@ -15,7 +15,9 @@ import com.jcraft.jsch.terminate
 import com.jcraft.jsch.UserInfo
 import com.nodus.app.data.SshKey
 import com.nodus.app.data.SshServer
+import com.nodus.app.logic.ServerSetup
 import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.Tailnet
 import com.nodus.app.tr
 import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
@@ -113,7 +115,7 @@ class SshClient(private val connectTimeout: Int = 10_000) {
                 result.resume(Unit)
             } catch (e: Exception) {
                 session.disconnect()
-                result.resumeWithException(explain(e))
+                result.resumeWithException(explain(e, session.host))
             }
         }
         result.invokeOnCancellation { io.launch { session.disconnect() } }
@@ -224,7 +226,18 @@ class SshClient(private val connectTimeout: Int = 10_000) {
         private const val MAX_ASKS = 2
         private const val RSA = "rsa-sha2-512,rsa-sha2-256"
 
-        fun explain(e: Exception): SshException = e as? SshException ?: SshException(describe(e), loginFailed = isLoginFailure(e))
+        /** @param host 접속하려던 서버. Tailscale 주소인데 이 기기에서 꺼져 있으면 그렇게 알린다. */
+        fun explain(e: Exception, host: String? = null): SshException = e as? SshException ?: SshException(
+            if (host != null && Tailnet.isAddress(host) && isUnreachable(e) && TailnetState.connected() == false) Tailnet.offMessage() else describe(e),
+            loginFailed = isLoginFailure(e),
+        )
+
+        /** 서버의 답을 받지 못한 오류인지 */
+        private fun isUnreachable(e: Exception): Boolean {
+            val causes = generateSequence<Throwable>(e) { it.cause }.take(5).toList()
+            val message = causes.joinToString(" ") { it.message.orEmpty() }.lowercase()
+            return causes.any { it is UnknownHostException } || listOf("unreach", "timeout", "timed out").any { it in message }
+        }
 
         private fun isLoginFailure(e: Exception) = e is JSchException && e.message.orEmpty().startsWith("Auth ")
 
@@ -307,6 +320,12 @@ class SshLink internal constructor(private val session: Session, private val tim
         return SshEnrollment(root = " uid=0 " in answer, gdb = "gdb=yes" in answer)
     }
 
+    /** 서버에 무엇이 준비되어 있는지 본다. 아무것도 바꾸지 않는다. */
+    suspend fun checkup(): ServerSetup.Checkup {
+        val done = execute(ServerSetup.CHECK_SCRIPT, "")
+        return ServerSetup.checkup(done.ready ?: throw SshException(tr("서버를 점검하지 못했습니다.", "Could not check the server.") + done.reason))
+    }
+
     /** 서버에서 공개키를 지운다. */
     suspend fun revoke(key: SshKey) {
         val done = execute(Ssh.REMOVE_SCRIPT, key.encoded)
@@ -317,13 +336,17 @@ class SshLink internal constructor(private val session: Session, private val tim
      * ~/nodus에서 명령 하나를 실행하고 종료 코드를 돌려준다. 취소하면 서버의 프로그램도 멈춘다.
      * @param onOutput 받는 대로 부른다. 화면 스레드가 아니다.
      */
-    suspend fun run(command: String, onOutput: (ByteArray) -> Unit): Int = run(command, Ssh.TIME_LIMIT, MAX_BYTES, onOutput)
+    suspend fun run(command: String, onOutput: (ByteArray) -> Unit): Int = run(command, Ssh.runScript(Ssh.TIME_LIMIT), MAX_BYTES, onOutput)
 
-    /** [run]과 같지만 시간 제한이 없다. 출력도 끝없이 쏟아져 모바일 데이터를 다 쓰는 일만 막는다. */
-    suspend fun runFreely(command: String, onOutput: (ByteArray) -> Unit): Int = run(command, Ssh.NO_LIMIT, MAX_FREE_BYTES, onOutput)
+    /**
+     * [run]과 같지만 시간 제한이 없다. 출력도 끝없이 쏟아져 모바일 데이터를 다 쓰는 일만 막는다.
+     * @param part 있으면 ~/nodus가 아니라 그 안의 이 폴더에서 시작한다. 없으면 만든다.
+     */
+    suspend fun runFreely(command: String, part: String? = null, onOutput: (ByteArray) -> Unit): Int =
+        run(command, Ssh.runScript(Ssh.NO_LIMIT, part), MAX_FREE_BYTES, onOutput)
 
-    private suspend fun run(command: String, seconds: Int, bytes: Int, onOutput: (ByteArray) -> Unit): Int {
-        val done = execute(Ssh.runScript(seconds), command, bytes, onOutput)
+    private suspend fun run(command: String, script: String, bytes: Int, onOutput: (ByteArray) -> Unit): Int {
+        val done = execute(script, command, bytes, onOutput)
         return when {
             done.ready != null -> done.code
             done.code == Ssh.NO_FOLDER -> throw SshException(tr(
@@ -331,6 +354,10 @@ class SshLink internal constructor(private val session: Session, private val tim
                 "There is no ~/${Ssh.FOLDER} folder on the server. Create it or register the server again.",
             ))
             done.code == Ssh.UNSAFE_FOLDER -> throw unsafeFolder()
+            done.code == Ssh.NO_PART -> throw SshException(tr(
+                "~/${Ssh.FOLDER} 안에 조각이 쓸 폴더를 만들지 못했습니다. 디스크 공간과 권한을 확인하세요.",
+                "Could not create a folder for this part inside ~/${Ssh.FOLDER}. Check the disk space and permissions.",
+            ))
             else -> throw SshException(tr("서버에서 명령을 시작하지 못했습니다.", "Could not start the command on the server.") + done.reason)
         }
     }

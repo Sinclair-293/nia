@@ -18,6 +18,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +35,7 @@ import com.nodus.app.data.Role
 import com.nodus.app.data.SshServer
 import com.nodus.app.logic.Netcat
 import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.contextLabel
 import com.nodus.app.logic.find
 import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.isFree
@@ -98,6 +100,26 @@ fun ParallelSection(vm: ChatViewModel) {
         Hint(tr(
             "합치는 AI에게는 채팅 페르소나 대신 원본과 대조하며 합치는 검수자 역할을 줍니다.",
             "The merging AI gets the role of a reviewer who checks against the originals, instead of your chat persona.",
+        ))
+        Text(tr("작업 하나에 쓸 토큰", "Tokens for one job"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Choices {
+            Parallel.TOKEN_LIMITS.forEach { n ->
+                Choice(s.parallelTokens == n, { vm.updateSettings { it.copy(parallelTokens = n) } }, if (n == 0) tr("제한 없음", "No limit") else contextLabel(n))
+            }
+        }
+        Hint(tr(
+            "보낸 것과 받은 것을 합친 수입니다. 한도에 가까워지면 실행 중인 명령은 끝까지 두고, 새 일을 시작하지 않은 채 지금까지의 결과를 정리해 합칩니다. 마무리하면서 조금 넘을 수 있습니다. 이어서 하면 처음부터 다시 셉니다.",
+            "Counts both what is sent and what is received. Near the limit, running commands are left to finish, no new work starts, and the results so far are merged. Finishing up can go slightly over. Continuing a job starts a new count.",
+        ))
+        Text(tr("요청 하나에 보낼 과정", "History sent with each request"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Choices {
+            Parallel.REQUEST_SIZES.forEach { n ->
+                Choice(s.parallelRequest == n, { vm.updateSettings { it.copy(parallelRequest = n) } }, if (n == 0) tr("모델 한도까지", "Up to the model's limit") else contextLabel(n))
+            }
+        }
+        Hint(tr(
+            "명령을 실행하는 조각은 요청마다 앞의 과정을 다시 보냅니다. 이 토큰 수를 넘으면 오래된 출력부터 줄입니다. 작을수록 싸지만 앞의 내용을 잊기 쉽습니다.",
+            "Parts that run commands resend their earlier steps with every request. Above this many tokens, the oldest output is shortened first. Smaller is cheaper but forgets more.",
         ))
         OtherCompanies(vm, (0..<s.modelSlots).map(s::pieceModel) + s.judgeModel + s.mergeModel)
     }
@@ -204,6 +226,8 @@ fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
                     "호출 ${draft.calls - 1}개${if (draft.server != null) " 이상이" else "가"} 나갑니다 (조각 ${draft.pieces.size} + 합치기 1). 합친 글이 원본과 다르면 고치는 호출이 1개 더 나갑니다. 동시에 ${limit}개까지, 호출마다 최대 ${minutes(Parallel.TIME_LIMIT)}입니다.",
                     "This makes ${if (draft.server != null) "at least " else ""}${draft.calls - 1} calls (${draft.pieces.size} for parts + 1 to merge), and 1 more to correct the merged answer if it differs from the originals. Up to $limit at a time, at most ${minutes(Parallel.TIME_LIMIT)} each.",
                 ), fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+                val tokens = vm.settings.parallelTokens
+                if (tokens > 0) Meta(tr("토큰 한도 ${contextLabel(tokens)} · 가까워지면 새 일을 멈추고 마무리", "Token limit ${contextLabel(tokens)} · wraps up when close"), maxLines = 2)
                 if (draft.pieces.any { vm.catalog.find(it.model)?.isFree == true }) Hint(tr(
                     "OpenRouter의 무료 모델은 분당 20번, 하루 50번(크레딧을 10달러 이상 샀으면 1,000번)까지 부를 수 있어 일부 조각이 거절될 수 있습니다.",
                     "OpenRouter limits free models to 20 calls a minute and 50 a day (1,000 if you have bought at least \$10 of credits), so some parts may be turned down.",
@@ -286,6 +310,7 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
         work.pieces.forEachIndexed { i, piece -> PieceRow(vm, i, piece) }
     }
     val inset = Modifier.padding(horizontal = 16.dp)
+    work.hints.forEach { Hint(tr("더한 지시: $it", "Added: $it"), inset) }
     if (work.facts.isNotEmpty()) Facts(vm, work, inset)
     if (streaming) {
         val state = if (work.report != null) tr("원본과 다른 곳을 고치는 중", "Correcting what differs from the originals")
@@ -296,10 +321,15 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
         )
         return Column(inset, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             PlannerNote(work)
+            if (vm.canHint(message)) HintField(vm, message, work)
             Meta(state, strong = true)
         }
     }
     Column(inset) { PlannerNote(work) }
+    if (work.capped) Hint(tr(
+        "토큰 한도에 닿아 하던 일을 정리했습니다. 이어서 하면 한도만큼 더 씁니다. 한도는 설정의 병렬 작업에서 바꿉니다.",
+        "The token limit was reached, so the work was wrapped up. Continuing uses up to that many more. Change the limit under Parallel work in Settings.",
+    ), inset)
     work.merge?.error?.let {
         if (it == ChatMessage.STOPPED) Hint(tr("합치기를 중단해 결과를 이어 붙였습니다.", "Merging was stopped, so the results are joined as they are."), inset)
         else ErrorText(tr("합치지 못해 결과를 그대로 이어 붙였습니다. $it", "Merging failed, so the results are joined as they are. $it"), inset)
@@ -328,6 +358,16 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
         }
     }
     Meta(summary(work), inset, maxLines = 4)
+}
+
+/** 도는 작업에 지시를 더하는 칸 */
+@Composable
+private fun HintField(vm: ChatViewModel, message: ChatMessage, work: Parallel) {
+    var text by rememberSaveable(message.id) { mutableStateOf("") }
+    if (work.hints.size < Parallel.MAX_HINTS) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Field(text, { text = it.take(Parallel.MAX_HINT) }, Modifier.weight(1f), placeholder = { Text(tr("도는 중에 지시 더하기", "Add an instruction")) })
+        SoftButton({ if (vm.hintParallel(message, text)) text = "" }, enabled = text.isNotBlank()) { Text(tr("보내기", "Send")) }
+    }
 }
 
 /** 조각들이 일하는 도중에 서로 알린 사실. 명령의 출력에서 나온 것이라 SSH가 잠기면 가린다. */
@@ -383,9 +423,10 @@ private fun listed(items: List<String>) = items.take(8).joinToString() + if (ite
 
 private fun summary(work: Parallel): String {
     val pieceTime = work.pieces.sumOf { it.seconds }
+    val tokens = contextLabel(work.tokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
     return tr(
-        "요청 ${work.requests}번${if (work.plans.isEmpty()) "" else " (다시 계획 ${work.plans.size}번)"} · 동시 ${if (work.limit >= Parallel.MAX_PLANNED) "제한 없음" else "${work.limit}개까지"} · 걸린 시간 ${time(work.seconds)} (조각 시간의 합 ${time(pieceTime)}) · ${formatUsd(work.cost)}",
-        "${work.requests} requests${if (work.plans.isEmpty()) "" else " (${work.plans.size} for planning)"} · ${if (work.limit >= Parallel.MAX_PLANNED) "no limit" else "up to ${work.limit}"} at a time · took ${time(work.seconds)} (parts add up to ${time(pieceTime)}) · ${formatUsd(work.cost)}",
+        "요청 ${work.requests}번${if (work.plans.isEmpty()) "" else " (다시 계획 ${work.plans.size}번)"} · 동시 ${if (work.limit >= Parallel.MAX_PLANNED) "제한 없음" else "${work.limit}개까지"} · 걸린 시간 ${time(work.seconds)} (조각 시간의 합 ${time(pieceTime)}) · 토큰 $tokens · ${formatUsd(work.cost)}",
+        "${work.requests} requests${if (work.plans.isEmpty()) "" else " (${work.plans.size} for planning)"} · ${if (work.limit >= Parallel.MAX_PLANNED) "no limit" else "up to ${work.limit}"} at a time · took ${time(work.seconds)} (parts add up to ${time(pieceTime)}) · $tokens tokens · ${formatUsd(work.cost)}",
     )
 }
 

@@ -14,6 +14,7 @@ import com.nodus.app.data.SshServer
 import com.nodus.app.logic.Excerpt
 import com.nodus.app.logic.Netcat
 import com.nodus.app.logic.Secrets
+import com.nodus.app.logic.ServerSetup
 import com.nodus.app.logic.Ssh
 import com.nodus.app.net.SshClient
 import com.nodus.app.net.SshEnrollment
@@ -231,6 +232,7 @@ class SshState(
         cancel()
         error = null
         manualLine = null
+        checkup = null
     }
 
     /** 등록하던 일을 멈추고 연결을 끊는다. */
@@ -257,6 +259,7 @@ class SshState(
             close()
             keyStore { SshKeys.SLOTS.forEach(::delete) }
             config.update { it.copy(ssh = null) }
+            checkup = null
             lock.change { it.copy(autoRun = false) } // 다음에 등록할 서버에서 묻지 않고 실행되지 않게 한다.
             if (failure != null) show(Alert(tr(
                 "기기에서는 삭제했지만 서버의 공개키는 지우지 못했습니다. 개인키가 없어져 더는 쓸 수 없는 키입니다. 지우려면 서버의 ~/.ssh/authorized_keys에서 nodus로 끝나는 줄을 삭제하세요.\n\n$failure",
@@ -437,6 +440,26 @@ class SshState(
         if (used != null && (line !== used || used.users == 0 && (lock.locked || lock.rules.sshNever))) drop(used)
     }
 
+    /** 마지막으로 점검한 결과. 설정을 벗어나면 지운다. */
+    var checkup by mutableStateOf<ServerSetup.Checkup?>(null)
+        private set
+
+    /** 서버에 도구가 있는지, 공간이 남았는지 본다. 사용자가 누를 때만 하고 아무것도 바꾸지 않는다. */
+    fun checkServer() {
+        val server = config.settings.activeSsh ?: return
+        work {
+            checkup = null
+            val opened = connected(server)
+            opened.users++
+            try {
+                checkup = opened.link.checkup()
+            } finally {
+                opened.users--
+                release(opened)
+            }
+        }
+    }
+
     // ---- 명령 실행 ----
 
     /**
@@ -445,7 +468,7 @@ class SshState(
      * @param auto 묻지 않고 자동으로 실행하는 것인지. 시간 제한을 두지 않는다.
      * @param onChange 화면에 보일 지금까지의 결과. 끝났을 때도 부른다.
      */
-    suspend fun run(server: SshServer, command: String, record: Boolean, auto: Boolean, onChange: (String) -> Unit): Boolean = coroutineScope {
+    suspend fun run(server: SshServer, command: String, record: Boolean, auto: Boolean, part: String? = null, onChange: (String) -> Unit): Boolean = coroutineScope {
         val output = Excerpt()
         var status = Netcat.RUNNING
         var shown = 0L
@@ -473,7 +496,7 @@ class SshState(
             }
             val entry = if (record) log.start(Ssh.target(server), Secrets.mask(command), auto) else null
             val start = System.nanoTime()
-            val code = if (auto) opened.link.runFreely(command, output::add) else opened.link.run(command, output::add)
+            val code = if (auto) opened.link.runFreely(command, part, output::add) else opened.link.run(command, output::add)
             if (entry != null) log.finish(entry, code)
             status = Ssh.exitStatus(code, String.format(Locale.US, "%.1f", (System.nanoTime() - start) / 1e9), if (auto) Ssh.NO_LIMIT else Ssh.TIME_LIMIT)
             true

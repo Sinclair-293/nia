@@ -170,6 +170,10 @@ data class Fact(val piece: Int = 0, val text: String = "")
  * @property planning 지금 다시 계획하는 중인지
  * @property facts 조각들이 일하는 도중에 알린 사실. 알린 순서대로 뒤에만 더한다.
  * @property todo Planner가 다음 계획 때 볼 할 일. 계획할 때마다 새로 부르는 모델이 앞의 생각을 이어 가게 한다.
+ * @property hints 도는 동안 사용자가 더한 지시
+ * @property tokens 지금까지 보내고 받은 토큰. 캐시에서 읽은 것도 센다.
+ * @property earlierTokens 마지막으로 시작하거나 이어서 하기 전까지 쓴 토큰. 한도는 그 뒤에 쓴 것만 센다.
+ * @property capped 토큰 한도에 닿아 새 일을 시작하지 않고 마무리했는지
  */
 data class Parallel(
     val pieces: List<Piece> = emptyList(),
@@ -187,6 +191,10 @@ data class Parallel(
     val planning: Boolean = false,
     val facts: List<Fact> = emptyList(),
     val todo: List<String> = emptyList(),
+    val hints: List<String> = emptyList(),
+    val tokens: Long = 0,
+    val earlierTokens: Long = 0,
+    val capped: Boolean = false,
 ) {
     /** Planner가 결과를 보며 이어서 계획하는 작업인지 */
     val planned: Boolean get() = goals.isNotEmpty()
@@ -223,6 +231,16 @@ data class Parallel(
 
         /** 작업 하나에 모으는 사실의 수 */
         const val MAX_FACTS = 200
+
+        /** 도는 동안 사용자가 더할 수 있는 지시의 수와 길이 */
+        const val MAX_HINTS = 20
+        const val MAX_HINT = 2000
+
+        /** 고를 수 있는 작업 하나의 토큰 한도. 0이면 제한이 없다. */
+        val TOKEN_LIMITS = listOf(0, 100_000, 300_000, 1_000_000, 3_000_000)
+
+        /** 고를 수 있는 요청 하나의 길이. 0이면 모델이 읽을 수 있는 만큼이다. */
+        val REQUEST_SIZES = listOf(40_000, 80_000, 200_000, 0)
 
         /** 조각 하나와 합치기에 주는 시간(초) */
         const val TIME_LIMIT = 600
@@ -303,6 +321,10 @@ data class AppSettings(
     val parallelJudge: String = "",
     /** 결과를 합칠 모델. 비어 있으면 판단하는 모델과 같다. */
     val parallelMerge: String = "",
+    /** 병렬 작업 하나에 쓸 토큰. 넘기 전에 새 일을 멈추고 마무리한다. 0이면 제한이 없다. */
+    val parallelTokens: Int = 0,
+    /** 명령을 스스로 실행하는 조각이 요청 하나에 담아 보낼 토큰. 넘으면 오래된 과정을 줄인다. 0이면 모델이 읽을 수 있는 만큼이다. */
+    val parallelRequest: Int = 80_000,
 ) {
     /** 할 수 있는 조각을 모두 동시에 실행하는지 */
     val unlimited: Boolean get() = parallelPlan && parallelAll

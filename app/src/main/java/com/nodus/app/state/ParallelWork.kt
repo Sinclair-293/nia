@@ -21,6 +21,7 @@ import com.nodus.app.logic.Secrets
 import com.nodus.app.logic.Splitter
 import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.TokenBudget
 import com.nodus.app.logic.quickEffort
 import com.nodus.app.tr
 import java.io.IOException
@@ -59,9 +60,14 @@ private const val MAX_MISSES = 2
 /** 실행할 수 없는 명령이 이만큼 이어지면 그 조각을 그만둔다. */
 private const val MAX_FAILURES = 3
 
-/** 보낼 내용이 모델이 읽을 수 있는 길이의 [FULL]을 넘으면, 오래된 실행 결과를 줄여 [ROOM] 아래로 만든다. */
+/** 보낼 내용은 모델이 읽을 수 있는 길이의 이만큼까지 채운다. 설정한 길이가 더 짧으면 그만큼만 채운다. */
 private const val FULL = 0.7
-private const val ROOM = 0.4
+
+/** 줄일 때는 넉넉히 줄여, 매번 앞부분이 바뀌어 캐시를 못 쓰는 일을 막는다. */
+private const val ROOM = 0.57
+
+/** 처음으로 다시 계획할 때 드는 토큰의 어림값. 그 뒤로는 바로 앞의 계획에 든 만큼으로 본다. */
+private const val PLAN_TOKENS = 8000
 
 /**
  * 실행하기 전에 사용자에게 보여 주는 계획. 확인하기 전에는 조각을 하나도 보내지 않는다.
@@ -142,7 +148,7 @@ class ParallelWork(
         var requests = 0
         val began = System.nanoTime()
         val answer = call.run(UUID.randomUUID().toString(), request, onSend = { requests++ }, onLate = {})
-        val record = Parallel(judge = answer.copy(content = "", reasoning = ""), requests = requests, seconds = secondsSince(began))
+        val record = Parallel(judge = answer.copy(content = "", reasoning = ""), requests = requests, seconds = secondsSince(began), tokens = spent(answer, request))
         val error = answer.error
         if (error != null) return Splitter.Verdict.Single(tr("판단하지 못했습니다. $error", "The decision failed. $error")) to record
         if (!planned) return withContext(Dispatchers.Default) { Splitter.parse(answer.content, messages) } to record
@@ -197,7 +203,14 @@ class ParallelWork(
                 // Main.immediate면 중단할 때 먼저 취소된 조각이 그 자리에서 끝나며 차례를 넘겨, 아직 취소되지 않은 다음 조각이 요청을 보낸다.
                 // Main은 이어 실행하는 일을 뒤로 미루므로 그 전에 모든 조각이 취소된다.
                 indexes.forEachIndexed { i, index ->
-                    launch(Dispatchers.Main) { gate.withPermit { runPiece(sessionId, messageId, index, ready.requests[i], shell) } }
+                    launch(Dispatchers.Main) {
+                        gate.withPermit {
+                            if (tight(sessionId, messageId, ready.requests[i].history.sumOf(::messageTokens))) {
+                                cap(sessionId, messageId)
+                                refuse(sessionId, messageId, index, TokenBudget.stopped())
+                            } else runPiece(sessionId, messageId, index, ready.requests[i], shell)
+                        }
+                    }
                 }
             }
         } finally {
@@ -241,12 +254,25 @@ class ParallelWork(
             var facts = false
             var gap = FACT_GAP_MS
             var timer: Job? = null
+            var hinted = false // 계획을 묻는 사이에 새 지시가 왔는지
+            var held = false // 토큰 한도 때문에 할 일을 두고 기다리는지
+            takeHints(messageId) {
+                news = true
+                hinted = true
+                ended = false
+                changed.trySend(Unit)
+            }
             // 아래의 코루틴은 모두 Main에서만 돌아 값을 동시에 바꾸지 않는다. run()과 같은 이유로 immediate는 쓰지 않는다.
             while (true) {
                 val pieces = work(sessionId, messageId)?.pieces ?: break
+                held = false
                 val open = shell?.closed == null // 사용자가 명령 실행을 막았으면 새로 시작하지 않는다.
                 val ready = pieces.indices.filter { i -> !pieces[i].done && i !in running && pieces[i].after.all { pieces[it].ok } }
                 if (open) ready.take(limit - running.size).forEach { index ->
+                    if (tight(sessionId, messageId, 0, running + index)) {
+                        held = true // 도는 조각이 생각보다 적게 쓰고 끝나면 다시 본다.
+                        return@forEach
+                    }
                     running += index
                     launch(Dispatchers.Main) {
                         runPlannedPiece(sessionId, messageId, index, shell, limit + 1) {
@@ -265,7 +291,10 @@ class ParallelWork(
                     changed.trySend(Unit)
                 }
                 // 빈자리가 없으면 계획해도 바로 시작할 수 없으므로, 그동안 나온 결과를 모아 한 번에 묻는다.
-                if (open && news && !planning && !ended && running.size < limit) {
+                val planTokens = work(sessionId, messageId)?.plans?.lastOrNull { it.promptTokens != null }?.promptTokens ?: PLAN_TOKENS
+                val wanted = open && news && !planning && !ended && running.size < limit
+                if (wanted && tight(sessionId, messageId, planTokens, running)) held = true
+                else if (wanted) {
                     planning = true
                     timer?.cancel()
                     timer = null
@@ -273,6 +302,7 @@ class ParallelWork(
                         if (running.isNotEmpty()) delay(GATHER_MS)
                         news = false
                         facts = false
+                        hinted = false
                         when (planNext(sessionId, messageId, running, shell != null)) {
                             Next.ADDED -> {
                                 misses = 0
@@ -282,7 +312,7 @@ class ParallelWork(
                                 misses = 0
                                 gap = (gap * 2).coerceAtMost(MAX_FACT_GAP_MS)
                             }
-                            Next.END -> ended = true
+                            Next.END -> ended = !hinted
                             Next.MISSED -> if (++misses < MAX_MISSES) news = true else ended = true
                         }
                         planning = false
@@ -293,9 +323,11 @@ class ParallelWork(
                 changed.receive()
             }
             timer?.cancel()
+            if (held) cap(sessionId, messageId)
         }
-        // 앞 일이 실패했거나 명령을 실행할 수 없게 되어 시작하지 못한 조각
-        val reason = shell?.closed ?: tr("앞 일이 끝나지 않아 시작하지 않았습니다.", "Not started because an earlier task did not finish.")
+        takeHints(null, null)
+        // 앞 일이 실패했거나, 토큰 한도에 닿았거나, 명령을 실행할 수 없게 되어 시작하지 못한 조각
+        val reason = shell?.closed ?: if (work(sessionId, messageId)?.capped == true) TokenBudget.stopped() else tr("앞 일이 끝나지 않아 시작하지 않았습니다.", "Not started because an earlier task did not finish.")
         changeWork(sessionId, messageId) { work ->
             work.copy(pieces = work.pieces.map {
                 if (it.done) it else it.copy(done = true, answer = it.answer.copy(error = reason))
@@ -306,9 +338,7 @@ class ParallelWork(
 
     /** 조각 하나가 받을 글을 지금까지의 결과로 만들어 실행한다. 다른 Worker의 결과에 든 비밀은 묻지 않고 가린다. */
     private suspend fun runPlannedPiece(sessionId: String, messageId: String, index: Int, shell: WorkerShell?, share: Int, onFact: () -> Unit) {
-        fun fail(reason: String) = changeWork(sessionId, messageId) { work ->
-            work.copy(pieces = work.pieces.mapIndexed { i, piece -> if (i == index) piece.copy(done = true, answer = piece.answer.copy(error = reason)) else piece })
-        }
+        fun fail(reason: String) = refuse(sessionId, messageId, index, reason)
         val now = work(sessionId, messageId) ?: return
         val piece = now.pieces[index]
         val messages = asked(sessionId, messageId)
@@ -334,6 +364,7 @@ class ParallelWork(
      */
     private inner class Board(private val sessionId: String, private val messageId: String, private val index: Int, start: Parallel, private val onFact: () -> Unit) {
         private var seen = start.facts.size
+        private var heard = start.hints.size
         private val told = start.pieces.indices.filterTo(mutableSetOf()) { start.pieces[it].done }
 
         fun post(answer: String) {
@@ -346,8 +377,9 @@ class ParallelWork(
         /** 지난번에 알린 뒤로 생긴 일 */
         fun news(): String? {
             val now = work(sessionId, messageId) ?: return null
-            return Planner.news(now, index, seen, told)?.let(Secrets::mask).also {
+            return Planner.news(now, index, seen, told, heard)?.let(Secrets::mask).also {
                 seen = now.facts.size
+                heard = now.hints.size
                 told += now.pieces.indices.filter { now.pieces[it].done }
             }
         }
@@ -379,6 +411,7 @@ class ParallelWork(
         changeWork(sessionId, messageId) { it.copy(planning = true, plans = it.plans + ChatMessage(id = id, role = Role.ASSISTANT, model = model)) }
         try {
             val answer = call.run(id, request, { countRequest(sessionId, messageId) }, { late(id, it) }) { note(it) }
+            countTokens(sessionId, messageId, answer, request)
             if (answer.error != null) return Next.MISSED
             val latest = work(sessionId, messageId) ?: return Next.END
             val step = withContext(Dispatchers.Default) { Planner.step(answer.content, latest, running.toSet(), messages) }
@@ -408,6 +441,54 @@ class ParallelWork(
         }
     }
 
+    /** 도는 작업의 Planner를 깨운다. 새 지시를 받을 수 있는 동안에만 있다. */
+    private var onHint: (() -> Unit)? = null
+
+    /** 지금 지시를 더할 수 있는 답변의 ID */
+    var hintable by mutableStateOf<String?>(null)
+        private set
+
+    private fun takeHints(messageId: String?, wake: (() -> Unit)?) {
+        hintable = messageId
+        onHint = wake
+    }
+
+    /**
+     * 도는 작업에 사용자의 지시를 더한다. Planner는 다음 계획 때, 명령을 실행하는 조각은 다음 출력과 함께 받는다.
+     * 여러 AI에게 가므로 비밀로 보이는 값은 가린다.
+     * @return 더했는지. 이미 합치고 있거나 끝났으면 false다.
+     */
+    fun addHint(sessionId: String, messageId: String, text: String): Boolean {
+        val wake = onHint ?: return false
+        val now = work(sessionId, messageId)?.takeIf { it.planned && it.hints.size < Parallel.MAX_HINTS } ?: return false
+        val hint = Secrets.mask(text).replace(Regex("\\s+"), " ").trim().take(Parallel.MAX_HINT).ifEmpty { return false }
+        changeWork(sessionId, messageId) { it.copy(hints = now.hints + hint) }
+        chats.persist(sessionId)
+        wake()
+        return true
+    }
+
+    // ---- 토큰 한도 ----
+
+    private fun spent(answer: ChatMessage, request: ModelCall.Request) = TokenBudget.of(answer) { request.history.sumOf(::messageTokens) }
+
+    private fun countTokens(sessionId: String, messageId: String, answer: ChatMessage, request: ModelCall.Request) =
+        changeWork(sessionId, messageId) { it.copy(tokens = it.tokens + spent(answer, request)) }
+
+    /** 요청을 하나 더 보내면 마무리할 몫이 모자라는지. 도는 동안 설정에서 한도를 바꾸면 그때부터 바꾼 값으로 본다. */
+    private fun tight(sessionId: String, messageId: String, next: Int, running: Collection<Int>? = null): Boolean {
+        val work = work(sessionId, messageId) ?: return false
+        return TokenBudget.isTight(work, config.settings.parallelTokens, next, running ?: work.pieces.indices.filter { work.pieces[it].started && !work.pieces[it].done })
+    }
+
+    /** 토큰 한도 때문에 하지 못한 일이 있다고 적는다. */
+    private fun cap(sessionId: String, messageId: String) = changeWork(sessionId, messageId) { it.copy(capped = true) }
+
+    /** 조각을 시작하지 않고 이유를 적는다. */
+    private fun refuse(sessionId: String, messageId: String, index: Int, reason: String) = changeWork(sessionId, messageId) { work ->
+        work.copy(pieces = work.pieces.mapIndexed { i, piece -> if (i == index) piece.copy(done = true, answer = piece.answer.copy(error = reason)) else piece })
+    }
+
     /** 병렬 작업을 시킨 요청까지의 대화 */
     private fun asked(sessionId: String, messageId: String): List<ChatMessage> {
         val messages = chats.messages(sessionId)
@@ -425,10 +506,11 @@ class ParallelWork(
         suspend fun ask(request: ModelCall.Request): ChatMessage {
             val id = UUID.randomUUID().toString()
             return call.run(id, request, { countRequest(sessionId, messageId) }, { late(id, it) }) { received -> change { it.copy(answer = received) } }
+                .also { countTokens(sessionId, messageId, it, request) }
         }
         change { it.copy(started = true) }
         val answer = if (shell == null) ask(request) else {
-            val worker = Worker(request, index, messageId, shell, board, ::ask, ::change)
+            val worker = Worker(request, index, messageId, shell, board, ::ask, ::change) { next -> tight(sessionId, messageId, next).also { if (it) cap(sessionId, messageId) } }
             coroutineScope {
                 // 출력이 없는 명령을 기다리는 동안에도 걸린 시간이 멈춰 보이지 않게 한다.
                 val clock = launch {
@@ -458,6 +540,7 @@ class ParallelWork(
      * 명령을 스스로 실행하며 조각 하나를 끝내는 AI. 명령을 요청하지 않는 답변이 나올 때까지 횟수 제한 없이 되풀이한다.
      * @param ask 모델에 보내고 답변을 받는다. 화면에 적는 일까지 한다.
      * @param change 대화에 적힌 조각을 바꾼다.
+     * @param tight 이만큼 드는 요청을 보내면 토큰 한도에 닿는지. 닿으면 마무리해야 한다.
      */
     private inner class Worker(
         private val request: ModelCall.Request,
@@ -467,6 +550,7 @@ class ParallelWork(
         private val board: Board?,
         private val ask: suspend (ModelCall.Request) -> ChatMessage,
         private val change: ((Piece) -> Piece) -> Unit,
+        private val tight: (next: Int) -> Boolean,
     ) {
         /** 지금까지의 과정. 보낸 것과 같다. */
         private var turns = emptyList<ChatMessage>()
@@ -483,16 +567,23 @@ class ParallelWork(
             turns = earlier
             // 지난번에 보내지 않기로 한 출력이 들어 있을 수 있다.
             if (!checkOutputs(earlier.filter { it.role == Role.NOTICE })) return stopped(unsent())
-            // 폴더 이름은 다시 실행해도 같고, 다른 병렬 작업의 폴더와는 겹치지 않는다.
-            val system = request.system + "\n\n" + Pieces.shellRule("part${index + 1}-${messageId.take(4)}", board != null)
+            val folder = Pieces.folder(index, messageId)
+            val system = request.system + "\n\n" + Pieces.shellRule(folder, board != null)
             var failures = 0
             var asked = "" // 바로 앞에서 찾아본 말
             while (true) {
-                val history = history()
+                var history = history()
+                val last = turns.isNotEmpty() && tight(history.sumOf(::messageTokens))
+                // 대화에 남기면 이어서 할 때도 명령을 실행하지 않으므로 이번 요청에만 넣는다.
+                if (last) history = history.dropLast(1) + history.last().let { it.copy(content = it.content + "\n\n" + Pieces.WRAP_UP) }
                 val plan = check.plan(history, listOf(request.model), request.settings, request.share)
                     ?: return stopped(tr("잔액이나 사용 한도 때문에 다음 요청을 보내지 못했습니다.", "The next request could not be sent because of your balance or usage limit."))
                 val answer = ask(request.copy(system = system, history = history, plan = plan, cacheSession = "$messageId-$index"))
                 if (answer.error != null) return answer
+                if (last) {
+                    val unfinished = Ssh.asks(answer.content) || board != null && Planner.traceQuery(answer.content) != null
+                    return if (unfinished) answer.copy(error = tr("토큰 한도에 닿아 끝내지 못했습니다.", "Could not finish before the token limit was reached.")) else answer
+                }
                 if (!Ssh.asks(answer.content)) {
                     val query = board?.let { Planner.traceQuery(answer.content) } ?: return answer
                     board.post(answer.content)
@@ -510,7 +601,7 @@ class ParallelWork(
                 val output = ChatMessage(role = Role.NOTICE, content = if (command == null) Pieces.notRun() else Ssh.started(command))
                 add(answer, output)
                 val finished = try {
-                    command != null && shell.run(command) { shown -> replace(output.copy(content = shown)) }
+                    command != null && shell.run(command, folder) { shown -> replace(output.copy(content = shown)) }
                 } catch (e: IOException) {
                     // 시작도 못 했으면 과정에서 빼서, 다시 실행할 때 명령부터 다시 받는다. 실행했으면 출력을 보내지 않고 남겨 둔다.
                     if (turns.last().content != output.content) return stopped(e.message.orEmpty())
@@ -552,19 +643,22 @@ class ParallelWork(
             change { it.copy(turns = swap(it.turns)) }
         }
 
-        /** 보낼 대화. 모델이 읽을 수 있는 길이에 가까워지면 오래된 실행 결과부터 줄인다. */
+        /** 보낼 대화. 요청마다 처음부터 다시 보내므로, 정한 길이를 넘으면 오래된 과정부터 줄인다. */
         private fun history(): List<ChatMessage> {
             val sent = turns.map { if (it.role == Role.NOTICE) it.copy(role = Role.USER) else it }
             // 출력 뒤에 온 다른 조각의 소식은 출력과 한 메시지로 보낸다. 사용자와 AI가 번갈아 말해야만 받는 모델이 있다.
-            fun build() = request.history + sent.mapIndexed { i, turn -> if (i < shortened && turn.role == Role.USER) Pieces.shortened(turn) else turn }
+            fun build() = request.history + sent.mapIndexed { i, turn -> if (i < shortened) Pieces.shortened(turn) else turn }
                 .fold(emptyList<ChatMessage>()) { done, turn ->
                     val last = done.lastOrNull()
                     if (last?.role == Role.USER && turn.role == Role.USER) done.dropLast(1) + last.copy(content = last.content + "\n\n" + turn.content) else done + turn
                 }
-            val limit = catalog.find(request.model)?.contextLength?.takeIf { it > 0 } ?: return build()
-            if (build().sumOf(::messageTokens) <= limit * FULL) return build()
-            // 한 번에 넉넉히 줄여, 매번 앞부분이 바뀌어 캐시를 못 쓰는 일을 막는다. 마지막 결과는 그대로 둔다.
-            while (shortened < sent.size - 1 && build().sumOf(::messageTokens) > limit * ROOM) shortened++
+            // 처음에 받은 글은 줄일 수 없으므로, 그것이 길면 과정을 담을 자리를 따로 준다.
+            val chosen = config.settings.parallelRequest.takeIf { it > 0 }?.let { maxOf(it, request.history.sumOf(::messageTokens) + it / 2) }
+            val readable = catalog.find(request.model)?.contextLength?.takeIf { it > 0 }?.let { (it * FULL).toInt() }
+            val full = listOfNotNull(chosen, readable).minOrNull() ?: return build()
+            if (build().sumOf(::messageTokens) <= full) return build()
+            // 마지막 결과는 그대로 둔다.
+            while (shortened < sent.size - 1 && build().sumOf(::messageTokens) > full * ROOM) shortened++
             return build()
         }
     }
@@ -578,10 +672,12 @@ class ParallelWork(
     private suspend fun mergeResults(sessionId: String, messageId: String) {
         val work = work(sessionId, messageId) ?: return
         val question = asked(sessionId, messageId).lastOrNull() ?: return
-        val message = ChatMessage(role = Role.USER, content = Pieces.mergeRequest(question.content, work.pieces, work.goals))
+        // 도는 동안 더한 지시도 요청의 일부다. 이미 가린 글이다.
+        val asked = question.content + if (work.hints.isEmpty()) "" else work.hints.joinToString("\n", "\n\n[Added later by the user]\n") { "- $it" }
+        val message = ChatMessage(role = Role.USER, content = Pieces.mergeRequest(asked, work.pieces, work.goals))
         // 긴 요청은 잘라서 보내므로, 자르기 전에 가린 것으로 다시 만든다.
         suspend fun masked() = withContext(Dispatchers.Default) {
-            message.copy(content = Secrets.mask(Pieces.mergeRequest(Secrets.mask(question.content), work.pieces, work.goals)))
+            message.copy(content = Secrets.mask(Pieces.mergeRequest(Secrets.mask(asked), work.pieces, work.goals)))
         }
         // Planner가 이끄는 작업은 조각끼리 주고받을 때처럼 묻지 않고 가린다.
         val safe = if (work.planned) masked() else {
@@ -599,12 +695,13 @@ class ParallelWork(
             it.copy(content = answer.content, parallel = it.parallel?.copy(merge = answer))
         }
         val first = call.run(id, request, { countRequest(sessionId, messageId) }, { late(id, it) }, ::keep)
+        countTokens(sessionId, messageId, first, request)
         keep(first)
         if (work(sessionId, messageId)?.merged != true) return
 
         // 결과를 가리고 보냈으면 가린 글과 대조한다. 가린 값을 빠진 것으로 보고 되살리면 안 된다.
         val pieces = if (safe == message) work.pieces else work.pieces.map { it.copy(answer = it.answer.copy(content = Secrets.mask(it.answer.content))) }
-        suspend fun compare(answer: ChatMessage) = withContext(Dispatchers.Default) { MergeCheck.check(answer.content, pieces, question.content, all = !work.planned) }
+        suspend fun compare(answer: ChatMessage) = withContext(Dispatchers.Default) { MergeCheck.check(answer.content, pieces, asked, all = !work.planned) }
         fun accept(answer: ChatMessage, result: MergeCheck.Result, unused: ChatMessage?) = chats.replaceMessage(sessionId, messageId) {
             // 대조하는 사이 뒤늦게 확인된 비용을 잃지 않게 적어 둔 것을 쓴다.
             fun cost(of: ChatMessage) = listOfNotNull(it.parallel?.merge, it.parallel?.repair).firstOrNull { saved -> saved.id == of.id }?.cost ?: of.cost
@@ -622,9 +719,11 @@ class ParallelWork(
         if (Secrets.find(first.content).any { it !in Secrets.find(safe.content) }) return
         val fixPlan = check.plan(listOf(fix), listOf(model), settings) ?: return
         val fixId = UUID.randomUUID().toString()
-        val fixed = call.run(fixId, request.copy(history = listOf(fix), plan = fixPlan), { countRequest(sessionId, messageId) }, { late(fixId, it) }) { received ->
+        val fixing = request.copy(history = listOf(fix), plan = fixPlan)
+        val fixed = call.run(fixId, fixing, { countRequest(sessionId, messageId) }, { late(fixId, it) }) { received ->
             changeWork(sessionId, messageId) { it.copy(repair = received.copy(content = "", reasoning = "")) }
         }
+        countTokens(sessionId, messageId, fixed, fixing)
         // 고친 곳만 짧게 답한 글을 전체 대신 쓰지 않는다.
         val whole = fixed.error == null && fixed.content.length * 2 >= first.content.length
         val after = if (whole) compare(fixed) else null
@@ -648,6 +747,7 @@ class ParallelWork(
         try {
             action()
         } finally {
+            takeHints(null, null)
             changeWork(sessionId, messageId) { it.copy(seconds = it.seconds + secondsSince(start)) }
             chats.replaceMessage(sessionId, messageId) { Pieces.settle(it, ChatMessage.STOPPED) }
         }

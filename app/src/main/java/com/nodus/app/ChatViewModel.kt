@@ -91,6 +91,8 @@ import com.nodus.app.tr
 import java.io.IOException
 import java.time.LocalDateTime
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -524,6 +526,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         job?.cancel()
     }
 
+    /**
+     * 중단 버튼으로 멈출 일을 시작한다. 시작하기 전에 [job]에 넣는다. [work]가 한 번도 멈추지 않고 다음 일까지 시작하면,
+     * 나중에 넣을 때 이미 끝난 앞의 일이 돌고 있는 다음 일을 덮어써 중단할 수 없게 된다.
+     */
+    private fun begin(work: suspend CoroutineScope.() -> Unit) {
+        val next = viewModelScope.launch(start = CoroutineStart.LAZY, block = work)
+        job = next
+        next.start()
+    }
+
     private fun stopIfIn(sessionId: String) {
         if (sessionId in listOf(streamingSessionId, ncSessionId, sshSessionId)) stop()
     }
@@ -577,7 +589,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val message = netcat.placeholder(command)
         chats.append(sessionId, message)
         ncSessionId = sessionId
-        job = viewModelScope.launch {
+        begin {
             try {
                 netcat.run(sessionId, message.id, command, request)
             } finally {
@@ -646,7 +658,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val question = current.messages + message
         check.plan(question, routeFor(question)) ?: return
         compressing = true
-        job = viewModelScope.launch {
+        begin {
             val result = try {
                 compressor.compress(message.content)
             } finally {
@@ -656,7 +668,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (current.id != sessionId) {
                 val kept = if (input.trim().startsWith(typed)) tr(" 입력한 내용은 그대로 유지됩니다.", " Your text is still in the input box.") else ""
                 alert = Alert(tr("압축 중 다른 대화로 이동해 전송을 취소했습니다.$kept", "Sending was canceled because you switched chats during compression.$kept"))
-                return@launch
+                return@begin
             }
             val original = if (result.text == message.content) "" else message.content
             if (submit(message.copy(content = result.text, original = original), result.notice)) sent(typed, files)
@@ -667,7 +679,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val notify = settings.notifyDone
         streamingSessionId = sessionId
         chats.update(sessionId) { it.copy(model = route.first()) }
-        job = viewModelScope.launch {
+        begin {
             val received = try {
                 generator.answer(sessionId, route, plan, turn)
             } finally {
@@ -714,9 +726,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         check.plan(messages, routeFor(messages)) ?: return
         val server = workerServer
         judging = true
-        job = viewModelScope.launch {
+        begin {
             val (verdict, record) = try {
-                parallel.judge(messages, parallel.judgeRequest(messages, shell = server != null, planned) ?: return@launch discardCopies(message), planned)
+                parallel.judge(messages, parallel.judgeRequest(messages, shell = server != null, planned) ?: return@begin discardCopies(message), planned)
             } catch (e: CancellationException) {
                 discardCopies(message)
                 throw e
@@ -728,7 +740,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (current.id != sessionId) {
                 alert = Alert(tr("판단하는 중 다른 대화로 이동해 전송을 취소했습니다.", "Sending was canceled because you switched chats while the request was being checked."))
                 discardCopies(message)
-                return@launch
+                return@begin
             }
             when (verdict) {
                 is Splitter.Verdict.Single -> oneByOne(verdict.reason)
@@ -808,6 +820,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 pieces = old.pieces.mapIndexed { i, piece -> pieces.getOrNull(draft.indexes.indexOf(i)) ?: piece },
                 limit = limit,
                 merger = draft.merger,
+                earlierTokens = kept.tokens,
+                capped = false,
                 earlierCost = kept.earlierCost + draft.indexes.sumOf { old.pieces[it].cost } - pieces.sumOf { it.cost },
             ))
         }
@@ -817,7 +831,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun receiveParallel(sessionId: String, work: suspend () -> Unit) {
         val notify = settings.notifyDone
         streamingSessionId = sessionId
-        job = viewModelScope.launch {
+        begin {
             try {
                 work()
                 if (notify && !visible) {
@@ -851,6 +865,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
         parallelDraft = ParallelDraft(current.id, "", pieces, failed, messageId = message.id, server = server, goals = work.goals, merger = work.merger)
     }
+
+    /** 이 답변의 병렬 작업이 지시를 더 받을 수 있는지. 합치기 시작하면 받지 않는다. */
+    fun canHint(message: ChatMessage): Boolean = parallel.hintable == message.id
+
+    /** 도는 병렬 작업에 지시를 더한다. 비밀로 보이는 값은 가려서 보낸다. 더했으면 true다. */
+    fun hintParallel(message: ChatMessage, text: String): Boolean = streamingSessionId == current.id && parallel.addHint(current.id, message.id, text)
 
     /** 성공한 결과만으로 [model]이 합친다. */
     fun mergeParallel(message: ChatMessage, model: String) {
@@ -1036,12 +1056,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val sessionId = current.id
         val temporary = current.temporary
         sshSessionId = sessionId
-        job = viewModelScope.launch {
+        begin {
             var started = false
             val finished = try {
                 ssh.prepare(approved.server)
                 // 인증하고 접속하는 사이 설정을 껐거나 다시 잠겼으면 실행하지 않는다.
-                if (current.id != sessionId || approved.auto && !mayAutoRun) return@launch
+                if (current.id != sessionId || approved.auto && !mayAutoRun) return@begin
                 started = true
                 // 그사이 새로 쓴 글은 지우지 않는다.
                 if (approved.typed && Ssh.parse(input) == approved.command) input = ""
@@ -1072,7 +1092,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (finished == null && approved.auto && settings.notifyDone && started && !visible) AnswerNotice.show(getApplication(), failed = true)
             // 그사이 다른 대화로 옮겼으면 보내지 않는다. 결과는 대화에 남아 있어 나중에 보낼 수 있고, 자동 실행이면 돌아왔을 때 이어서 보낸다.
             // 자동 실행을 껐을 때도 묻지 않고 보내지 않는다.
-            if (finished == null || !approved.ask || approved.auto && !lock.rules.autoRun) return@launch
+            if (finished == null || !approved.ask || approved.auto && !lock.rules.autoRun) return@begin
             if (current.id == sessionId) sendSshResult(finished)
             else if (approved.auto) held = Held(sessionId) { sendSshResult(finished) }
         }

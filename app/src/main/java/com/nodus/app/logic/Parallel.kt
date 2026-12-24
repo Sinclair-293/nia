@@ -49,7 +49,8 @@ If you do not split, use {"split":false,"reason":"one short sentence","parts":[]
     const val SHELL_NOTE =
         "Each assistant can also run shell commands on the user's Linux server on its own, as many as it needs, and all of them share that server at the same time. " +
             "Split by goal, not by command: say what to find out or build and what to report. " +
-            "Do not split when two parts would change the same files, processes, ports, or settings."
+            "Do not split when two parts would change the same files, processes, ports, or settings. " +
+            "Each assistant works in its own folder and finds the user's files in the folder above it."
 
     private const val MAX_SHOWN = 30
     private const val OLD_CHARS = 1500
@@ -189,11 +190,21 @@ object Pieces {
         "[Independent part]\nYour task is one independent part of a larger request. The other parts are handled separately and you cannot see them. " +
             "Do only this task, completely. If something you need is missing, say exactly what instead of guessing."
 
-    /** 명령을 스스로 실행하는 조각의 규칙. [folder]는 조각끼리 파일이 섞이지 않게 나눠 준 이름이다. */
+    /**
+     * 조각 하나만 쓰는 폴더의 이름. 다시 실행해도 같고, 다른 병렬 작업의 폴더와는 겹치지 않는다.
+     * 셸 문장에 들어가고 [messageId]는 가져온 백업에서 왔을 수 있으므로 영문자와 숫자만 남긴다.
+     */
+    fun folder(index: Int, messageId: String): String =
+        "part${index + 1}-" + messageId.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }.take(8)
+
+    /** 명령을 스스로 실행하는 조각의 규칙. [folder]는 앱이 명령을 시작하는 곳이다. */
     fun shellRule(folder: String, planned: Boolean = false): String =
         "[Autonomous worker]\nYour commands run at once without anyone checking them, and the output comes back as the next message. " +
             "Work step by step on your own: one command per message, read the output, then decide the next. Never ask the user anything. " +
-            "Other workers use the same server at the same time. Create ./$folder for your own files, change anything else only when your task needs it, and leave other workers' files and processes alone. " +
+            "Other workers use the same server at the same time. Every command of yours starts in your own folder, ~/${Ssh.FOLDER}/$folder, not in ~/${Ssh.FOLDER}. Keep your files there, not in /tmp. " +
+            "The user's files are in the parent folder (..): read them freely, but copy what you want to change and work on the copy. " +
+            "Change anything outside your folder, or install packages, only when your task needs it, and then with flock -w 600 -o ../.nodus.lock before the command, so that two workers never do it at once. " +
+            "Leave other workers' folders as they are. Stop only processes you started, by their PID, never by name, and use a free port for a server. Report files with their full path. " +
             (if (planned) "You may read the files that the results you build on mention. " + Planner.SHARE_RULE else "") +
             "Stay on this server: checking or scanning it (127.0.0.1) is fine, but never scan, probe, or log in to any other host. " +
             "When the task is done or cannot be done, answer without a ```$SSH_BLOCK block. Only that last message is passed on, " +
@@ -207,8 +218,17 @@ object Pieces {
 
     private const val SHORT_OUTPUT = 600
 
-    /** 오래된 실행 결과를 줄인다. 앞부분과 끝부분만 남긴다. */
-    fun shortened(message: ChatMessage): ChatMessage = message.copy(content = excerpt(message.content, SHORT_OUTPUT))
+    /** 스크립트를 통째로 써 넣은 명령도 요청마다 다시 보내므로 줄인다. 무엇을 했는지는 알아볼 만큼 남긴다. */
+    private const val SHORT_STEP = 2000
+
+    /** 오래된 실행 결과와 답변을 줄인다. 앞부분과 끝부분만 남긴다. */
+    fun shortened(message: ChatMessage): ChatMessage =
+        message.copy(content = excerpt(message.content, if (message.role == Role.ASSISTANT) SHORT_STEP else SHORT_OUTPUT))
+
+    /** 토큰 한도에 가까워졌을 때 조각에게 주는 말 */
+    const val WRAP_UP =
+        "[Token limit] The token budget of this job is almost used up. Do not run any more commands. " +
+            "Give your final answer now from what you have: every finding with the exact values and output lines that prove it, and what is unfinished or unconfirmed."
 
     /**
      * 조각 하나에 보낼 메시지. 대화 전체가 아니라 그 조각이 고른 메시지와 파일만 담는다.
@@ -302,4 +322,37 @@ The tasks ran in stages, and later tasks may correct earlier ones.
         val settled = work.copy(pieces = pieces, planning = false)
         return message.copy(parallel = settled, content = if (settled.merged) settled.merge!!.content else join(pieces))
     }
+}
+
+/** 병렬 작업 하나의 토큰 한도. 다 쓴 뒤에 끊으면 한 일을 잃으므로, 마무리할 몫을 남기고 멈추게 한다. */
+object TokenBudget {
+    /** 아직 한 번도 답하지 않은 조각이 마무리하는 데 드는 토큰 */
+    private const val FIRST = 3000
+
+    /** 합칠 때 결과 말고 드는 토큰 */
+    private const val MERGE = 10_000
+
+    /** 호출 하나가 쓴 토큰. 입력을 알려 주기 전에 끊긴 호출은 [sent]로 어림한다. */
+    fun of(answer: ChatMessage, sent: () -> Int): Long {
+        val output = answer.outputTokens ?: 0
+        return (answer.promptTokens ?: if (output > 0) sent() else 0).toLong() + output
+    }
+
+    /**
+     * 요청을 하나 더 보내면, 도는 조각들을 마무리하고 합칠 몫이 모자라는지
+     * @param limit 한도. 0이면 제한이 없다.
+     * @param next 더 보낼 요청에 드는 토큰
+     * @param running 도는 조각들의 자리
+     */
+    fun isTight(work: Parallel, limit: Int, next: Int, running: Collection<Int>): Boolean {
+        if (limit <= 0) return false
+        val finishing = running.sumOf { i ->
+            val last = work.pieces.getOrNull(i)?.turns?.lastOrNull { it.role == Role.ASSISTANT }
+            maxOf(FIRST, (last?.promptTokens ?: 0) + (last?.outputTokens ?: 0)).toLong()
+        }
+        val merging = MERGE + 2L * work.pieces.sumOf { if (it.ok) it.answer.outputTokens ?: 0 else 0 }
+        return work.tokens - work.earlierTokens + next + finishing + merging >= limit
+    }
+
+    fun stopped(): String = tr("토큰 한도에 닿아 시작하지 않았습니다.", "Not started because the token limit was reached.")
 }
