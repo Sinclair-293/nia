@@ -987,17 +987,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         closeArtifact()
     }
 
-    fun analyzeArtifactError(log: String) {
-        val state = artifact ?: return
-        if (busy) {
-            alert = Alert(tr("다른 답변을 생성 중입니다. 완료 후 다시 시도하세요.", "Another answer is being generated. Try again when it finishes."))
-            return
-        }
-        secrets.check(ChatMessage(role = Role.USER, content = ErrorAnalysis.fromCode(state.language, state.code, log))) { message ->
-            if (message != null && submit(message)) closeArtifact()
-        }
-    }
-
     // ---- SSH ----
 
     /** 끄면 실행 중인 명령도 멈춘다. 등록한 서버는 남는다. */

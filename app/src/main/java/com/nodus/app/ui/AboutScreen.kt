@@ -50,16 +50,16 @@ private val privacy get() = listOf(
         ),
     "OCR" to tr("사진은 기기 안에서만 처리합니다.", "Photos are processed only on your device."),
     tr("진단 정보", "Diagnostics") to tr(
-        "앱에 넣은 Google ML Kit의 진단 정보 전송과 WebView의 사용 통계 수집을 꺼 두었습니다. 웹 미리보기나 콘솔이 비정상 종료됐을 때의 보고는 ",
-        "Diagnostics from the built-in Google ML Kit and WebView usage statistics are turned off. Reports about a crash of the web preview or console ",
+        "앱에 넣은 Google ML Kit의 진단 정보 전송과 WebView의 사용 통계 수집을 꺼 두었습니다. 웹 미리보기가 비정상 종료됐을 때의 보고는 ",
+        "Diagnostics from the built-in Google ML Kit and WebView usage statistics are turned off. Reports about a crash of the web preview ",
     ) +
         tr(
             "앱이 끌 수 없으며, 기기 설정에서 진단 데이터 공유에 동의한 경우에만 Google에 전송됩니다.",
             "cannot be turned off by the app, and are sent to Google only if you agreed to share diagnostic data in your device settings.",
         ),
     tr("유해 사이트 검사", "Safe Browsing") to tr(
-        "웹 미리보기와 콘솔은 Android WebView의 세이프 브라우징으로 접속하는 주소가 위험한지 검사합니다. 이때 주소에서 계산한 해시값의 일부가 Google에 전송될 수 있습니다.",
-        "The web preview and console use Android WebView's Safe Browsing to check whether an address is dangerous. Part of a hash of the address may be sent to Google.",
+        "웹 미리보기는 Android WebView의 세이프 브라우징으로 접속하는 주소가 위험한지 검사합니다. 이때 주소에서 계산한 해시값의 일부가 Google에 전송될 수 있습니다.",
+        "The web preview uses Android WebView's Safe Browsing to check whether an address is dangerous. Part of a hash of the address may be sent to Google.",
     ),
     tr("병렬 작업", "Parallel work") to tr(
         "켜고 병렬 버튼을 눌렀을 때만, 대화의 일부와 첨부 파일을 조각을 맡은 모델들에 나눠 보냅니다. 나눌 수 있는지 판단하는 모델에는 최근 대화의 앞부분도 보냅니다. 조각마다 다른 회사의 모델을 고르면 그 회사에도 전달됩니다. '명령 자동 실행'도 켜져 있으면 조각을 맡은 AI들이 본인 서버에서 명령을 스스로 실행하고 그 출력을 각자의 모델에 보냅니다. ",
@@ -93,8 +93,8 @@ private val privacy get() = listOf(
         "Messages, command output, and text attachments going to the AI are checked on this device for private keys, API keys, and password assignments, and you are asked if any are found. The check cannot find every secret and does not cover images, memory, or the system prompt.",
     ),
     tr("/nc와 미리보기", "/nc and previews") to tr(
-        "/nc는 입력한 주소로 암호화 없이 연결합니다. 웹 미리보기와 콘솔의 코드는 인터넷에 접속할 수 있으므로 실행하기 전에 확인하세요.",
-        "/nc connects to the address you enter without encryption. Code in the web preview and console can access the internet, so check it before you run it.",
+        "/nc는 입력한 주소로 암호화 없이 연결합니다. 웹 미리보기의 코드는 인터넷에 접속할 수 있으므로 실행하기 전에 확인하세요.",
+        "/nc connects to the address you enter without encryption. Code in the web preview can access the internet, so check it before you run it.",
     ),
     tr("기기에 저장하는 정보", "Information stored on the device") to tr(
         "대화, 첨부 파일, 설정은 다른 앱이 읽을 수 없는 앱 전용 공간에 저장합니다. API 키, GitHub 토큰, SSH 서버 정보는 암호화합니다. ",

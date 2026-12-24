@@ -68,13 +68,6 @@ fun EditSnapshot.insert(insertion: String): EditSnapshot {
 
 fun lineNumbers(text: String): String = (1..text.count { it == '\n' } + 1).joinToString("\n")
 
-/** 콘솔에서 실행할 수 있으면 실행기 이름, 아니면 null. */
-fun consoleRuntime(language: String): String? = when (language) {
-    "python", "py", "python3" -> "python"
-    "javascript", "js", "mjs", "node" -> "javascript"
-    else -> null
-}
-
 fun artifactFileName(language: String, now: LocalDateTime): String {
     return "artifact_${now.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))}.${extensionFor(language)}"
 }

@@ -71,8 +71,7 @@ import kotlinx.coroutines.withContext
 private enum class ArtifactTab(private val ko: String, private val en: String) {
     VIEW("코드 보기", "View"),
     EDIT("직접 편집", "Edit"),
-    PREVIEW("웹/3D 미리보기", "Web/3D preview"),
-    CONSOLE("콘솔 실행", "Console");
+    PREVIEW("웹/3D 미리보기", "Web/3D preview");
 
     val label: String get() = tr(ko, en)
 }
@@ -81,18 +80,16 @@ private enum class ArtifactTab(private val ko: String, private val en: String) {
 fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
     BackHandler(onBack = vm::closeArtifact)
     val document = remember(state.code) { ArtifactPreview.document(state.language, state.code) }
-    // AI가 쓴 코드는 인터넷에 연결할 수 있으므로 사용자가 미리보기나 콘솔을 누르기 전에는 실행하지 않는다.
+    // AI가 쓴 코드는 인터넷에 연결할 수 있으므로 사용자가 미리보기를 누르기 전에는 실행하지 않는다.
     var tab by remember(state) { mutableStateOf(ArtifactTab.VIEW) }
     var reload by remember(state) { mutableIntStateOf(0) }
     var hideMachineCode by rememberSaveable { mutableStateOf(false) }
-    val context = LocalContext.current
-    val runner = remember(state) { ConsoleRunner(context, state.storageKey) }
     val copy = rememberCopy()
     val save = rememberSave()
     val focus = LocalFocusManager.current
     LaunchedEffect(tab) {
         if (tab != ArtifactTab.EDIT) focus.clearFocus()
-        if (tab == ArtifactTab.PREVIEW || tab == ArtifactTab.CONSOLE) vm.onSandboxUsed()
+        if (tab == ArtifactTab.PREVIEW) vm.onSandboxUsed()
     }
 
     Surface(Modifier.fillMaxSize()) {
@@ -148,7 +145,6 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
             val hidden = remember(state.code) { hiddenCount(state.code) }
             if (hidden > 0) HiddenWarning(hidden, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
             Box(Modifier.weight(1f)) {
-                ConsoleHost(runner)
                 when (tab) {
                     ArtifactTab.VIEW -> CodeView(state, hideMachineCode) { hideMachineCode = it }
                     ArtifactTab.EDIT -> CodeEditor(state)
@@ -164,7 +160,6 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                             )
                         }
                     }
-                    ArtifactTab.CONSOLE -> ConsoleTab(state, runner, vm::analyzeArtifactError)
                 }
             }
         }
