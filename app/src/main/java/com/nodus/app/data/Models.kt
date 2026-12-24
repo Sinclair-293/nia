@@ -412,6 +412,10 @@ data class AppSettings(
     val parallelMap: Boolean = true,
     /** 명령을 스스로 실행하는 조각이 요청 하나에 담아 보낼 토큰. 넘으면 오래된 과정을 줄인다. 0이면 모델이 읽을 수 있는 만큼이다. */
     val parallelRequest: Int = 80_000,
+    /** SSH 네트워크 명령이 건드릴 수 있는 대상을 제한하는 방식. WhitelistMode 이름. 기본은 OFF(제한 없음). */
+    val sshWhitelistMode: String = WhitelistMode.OFF.name,
+    /** 허용할 IP·도메인·CIDR 목록. 등록한 서버와 localhost는 목록과 상관없이 늘 허용한다. */
+    val sshWhitelist: List<String> = emptyList(),
 ) {
     /** 할 수 있는 조각을 모두 동시에 실행하는지 */
     val unlimited: Boolean get() = parallelPlan && parallelAll
@@ -435,6 +439,9 @@ data class AppSettings(
 
     /** 켜져 있고 등록한 서버도 있으면 그 서버 */
     val activeSsh: SshServer? get() = ssh?.takeIf { sshEnabled }
+
+    /** 허용 목록을 적용하는 방식. 저장된 이름이 깨졌으면 OFF로 본다. */
+    val whitelistMode: WhitelistMode get() = runCatching { WhitelistMode.valueOf(sshWhitelistMode) }.getOrDefault(WhitelistMode.OFF)
 }
 
 /** SSH로 접속할 본인 서버. 호스트 키는 처음에 사용자가 확인한 것이고, 달라지면 접속하지 않는다. */
@@ -503,6 +510,18 @@ enum class PdfEngine(val slug: String, private val ko: String, private val en: S
     companion object {
         fun of(name: String): PdfEngine = entries.firstOrNull { it.name == name } ?: AUTO
     }
+}
+
+/**
+ * SSH 네트워크 명령(nmap, curl 등)이 건드릴 수 있는 대상을 허용 목록으로 제한하는 방식.
+ * 앱이 강제로 막는 벽이 아니라 사용자가 켜고 끄는 설정이다. 기본은 OFF.
+ */
+enum class WhitelistMode(private val ko: String, private val en: String) {
+    OFF("끄기", "Off"),
+    WARN("경고만", "Warn only"),
+    BLOCK("전체 차단", "Block");
+
+    val label: String get() = tr(ko, en)
 }
 
 /** 조건에 맞을 때 기본 가격을 대신하는 가격. 입력이 minTokens를 넘어야 적용된다. 시각은 UTC 기준 HHMM이고, 조건이 없으면 0이나 null, 빈 목록이다. */
