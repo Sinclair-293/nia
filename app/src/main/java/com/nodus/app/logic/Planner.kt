@@ -69,7 +69,7 @@ New tasks are numbered on from the last task shown. messages and files: only num
         "Each worker can run shell commands on the user's own Linux server on its own, as many as it needs, and all of them share that server. Split by goal, not by command. " +
             "Each worker starts in its own folder and finds the user's files in the folder above it. Tasks that change the same file, service, port, or package run one after another: use \"after\". " +
             "When a task needs a file that another one makes, tell the first to report its full path. " +
-            "The work covers this server only. Checking or scanning the server itself is fine; never plan to scan, probe, or log in to any other host."
+            "The work covers this server only, which includes every address of its own, public ones too, and the containers on it. Checking or scanning those is fine; never plan to scan, probe, or log in to any other host."
 
     /** 명령을 실행하는 Worker가 일하는 도중에 다른 Worker, Planner와 주고받는 법 */
     const val SHARE_RULE =

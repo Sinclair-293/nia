@@ -207,7 +207,7 @@ object Pieces {
             "Change anything outside your folder, or install packages, only when your task needs it, and then with flock -w 600 -o ../.nodus.lock before the command, so that two workers never do it at once. " +
             "Leave other workers' folders as they are. Stop only processes you started, by their PID, never by name, and use a free port for a server. Report files with their full path. " +
             (if (planned) "You may read the files that the results you build on mention. " + Planner.SHARE_RULE + Evidence.RULE else "") +
-            "Stay on this server: checking or scanning it (127.0.0.1) is fine, but never scan, probe, or log in to any other host. " +
+            "Stay on this server: checking or scanning it is fine, by 127.0.0.1 or any address of its own, public ones too, and so are the containers on it, but never scan, probe, or log in to any other host. " +
             "When the task is done or cannot be done, answer without a ```$SSH_BLOCK block. Only that last message is passed on, " +
             "so give every finding in it with the exact values, commands, and output lines that prove it, and say what you could not confirm."
 
