@@ -30,16 +30,19 @@ object Netcat {
     private const val MAX_HEX = 1024
     private const val COLUMNS = 8 // S24+ 세로 화면에서 스크롤 없이 한 줄에 들어간다.
 
-    private val command = Regex("""^/nc(?:\s+(.*))?$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val arguments = Regex("""^(\S+)\s+(\S+)(?:\s(.*))?$""", RegexOption.DOT_MATCHES_ALL)
+    private val command = Regex("""^/nc(?:\s(.*))?$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
     /** /nc 명령이 아니면 null. */
     fun parse(input: String): NcCommand? {
-        val rest = (command.matchEntire(input.trim()) ?: return null).groupValues[1]
-        val (host, portText, payload) = (arguments.matchEntire(rest) ?: return NcCommand.Invalid(tr(
+        val rest = (command.matchEntire(input.trim()) ?: return null).groupValues[1].trimStart()
+        val host = rest.takeWhile { !it.isWhitespace() }
+        val more = rest.drop(host.length).trimStart()
+        val portText = more.takeWhile { !it.isWhitespace() }
+        if (host.isEmpty() || portText.isEmpty()) return NcCommand.Invalid(tr(
             "오류: 주소와 포트를 입력하세요.\n$USAGE",
             "Error: Enter an address and a port.\n$USAGE",
-        ))).destructured
+        ))
+        val payload = more.drop(portText.length + 1)
         val port = portText.toIntOrNull()?.takeIf { it in 1..65535 }
             ?: return NcCommand.Invalid(tr("오류: 포트는 1~65535 사이의 숫자여야 합니다.\n$USAGE", "Error: The port must be a number from 1 to 65535.\n$USAGE"))
         val bytes = try {

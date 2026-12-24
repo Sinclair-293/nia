@@ -5,7 +5,7 @@ import com.nodus.app.tr
 import java.math.BigInteger
 import java.util.Locale
 
-private val command = Regex("""^/(hex|offset)(?:\s+(.*))?$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val command = Regex("""^/(hex|offset)(?:\s(.*))?$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val decimal = Regex("""[+-]?[0-9]+""")
 private val prefixedHex = Regex("""([+-]?)0[xX]([0-9a-fA-F]+)""")
 private val hexadecimal = Regex("""(?:0[xX])?[0-9a-fA-F]{1,16}""")

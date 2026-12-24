@@ -94,6 +94,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -213,6 +215,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         config.autoRun = { lock.rules.autoRun }
         viewModelScope.launch { resumeHeld() }
         viewModelScope.launch {
+            // 창이 떠 있으면 자동 실행이 이어지지 않으므로 하던 일이 모두 끝난 뒤에 알린다.
+            combine(chats.unsaved, snapshotFlow { !busy && held == null }) { unsaved, idle -> unsaved && idle }.distinctUntilChanged().collectLatest {
+                if (!it) return@collectLatest
+                delay(2000)
+                alert = Alert(tr(
+                    "대화를 저장하지 못했습니다. 앱이 종료되면 저장하지 못한 내용이 사라집니다. 기기의 저장 공간을 확인하고 앱으로 돌아오면 다시 저장합니다.",
+                    "Your chat could not be saved. Anything unsaved is lost if the app closes. Check your device's free storage; the app saves again when you return to it.",
+                ))
+            }
+        }
+        viewModelScope.launch {
             var active = false
             snapshotFlow { busy }.collectLatest {
                 // 자동 실행은 답변과 명령 사이에 잠깐 쉰다. 그 틈에 서비스를 끄면, 앱이 화면에 없을 때는 다시 켤 수 없어 작업이 얼어붙는다.
@@ -235,8 +248,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         GenerationService.setActive(getApplication(), false)
     }
 
-    /** 충전하고 돌아왔을 때 잔액이 바로 바뀌게 한다. */
+    /** 충전하고 돌아왔을 때 잔액이 바로 바뀌게 하고, 저장 공간을 비우고 돌아왔을 때 대화를 다시 저장한다. */
     fun onResume() {
+        chats.retrySaving()
         spending.refreshBalance()
         models.refreshIfStale()
     }

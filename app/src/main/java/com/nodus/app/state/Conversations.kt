@@ -13,6 +13,7 @@ import com.nodus.app.logic.Pieces
 import com.nodus.app.logic.find
 import com.nodus.app.logic.makeTitle
 import com.nodus.app.tr
+import kotlinx.coroutines.flow.StateFlow
 
 /** 갈라진 대화의 제목 뒤에 붙는 표시. 제목은 만들 때의 언어로 남는다. */
 private val branchSuffixes = listOf(" (분기)", " (branch)")
@@ -31,6 +32,11 @@ class Conversations(private val store: SessionStore, private val defaultModel: (
 
     /** 읽지 못한 대화 파일이 있었는지 */
     val damaged: Boolean get() = store.damaged
+
+    /** 저장하지 못한 대화가 있는지 */
+    val unsaved: StateFlow<Boolean> get() = store.unsaved
+
+    fun retrySaving() = store.retry()
 
     /** 어느 대화에든 붙어 있는 첨부 파일의 ID */
     val attachmentIds: Set<String>

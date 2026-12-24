@@ -23,12 +23,13 @@ object FollowUp {
         "Your answer was cut off. Continue from the very next character in the same language. Do not repeat what you already wrote or add any remarks, " +
             "and if it was cut off inside a code block, continue the code without writing the opening fence again."
 
-    private val reopened = Regex("""^\s*```[A-Za-z][\w+#-]*[ \t]*\n""")
+    private val reopened = Regex("""^```[A-Za-z][\w+#-]*[ \t]*\n""")
 
     /** 지시를 어기고 코드 블록을 다시 연 모델이 많다. 이미 열려 있는 블록이면 그 줄을 빼고 잇는다. */
     fun join(before: String, more: String): String {
         val open = (parseSegments(before).lastOrNull() as? Segment.Code)?.closed == false
-        return before + if (open) reopened.replace(more, "") else more
+        val again = if (open) reopened.find(more.trimStart()) else null
+        return before + if (again != null) more.trimStart().removePrefix(again.value) else more
     }
 }
 

@@ -21,7 +21,9 @@ object Compression {
     private val fence =
         Regex("""(?s)(?<![^\n])[ \t]*(`{3,1000}+|~{3,1000}+)[^\n]*\n.*?(?:(?<![^\n])[ \t]*\1[`~]*[ \t\r]*(?![^\n])|\z)""")
     private val inlineCode = Regex("""`[^`\n]+`""")
-    private val literal = Regex("""0[xX][0-9a-fA-F]+|\d+(?:[.:]\d+)+|\d{2,}""")
+
+    /** 기기의 정규식 엔진(ICU)은 {2,}처럼 세면서 되풀이하면 수십만 자에서 예외를 던진다. */
+    private val literal = Regex("""0[xX][0-9a-fA-F]+|\d+(?:[.:]\d+)+|\d\d+""")
     private val marker = Regex("""\[\[\d+]]""")
 
     /** 무료 정리: 줄 끝 공백, 연속된 빈 줄, 세 번 이상 이어지는 같은 줄. */

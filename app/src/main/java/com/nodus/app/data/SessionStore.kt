@@ -6,6 +6,8 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -21,6 +23,13 @@ class SessionStore(context: Context) {
     @Volatile
     var damaged = false
         private set
+
+    /** 저장하지 못한 대화. 다음에 저장할 때 함께 다시 해 본다. [io]에서만 쓴다. */
+    private val unwritten = mutableMapOf<String, ChatSession>()
+    private val _unsaved = MutableStateFlow(false)
+
+    /** 저장 공간이 없는 것처럼, 저장하지 못한 대화가 남아 있는지 */
+    val unsaved: StateFlow<Boolean> get() = _unsaved
 
     suspend fun loadAll(): List<ChatSession> = withContext(io) {
         // 쓰는 도중 종료되면 .bak/.new만 남을 수 있어 원래 이름으로 되돌린 뒤 AtomicFile로 읽는다.
@@ -38,11 +47,27 @@ class SessionStore(context: Context) {
 
     fun save(session: ChatSession) {
         scope.launch {
-            AtomicFile(File(dir.apply { mkdirs() }, "${session.id}.json")).replaceWith("대화") { Backup.encodeSession(session) }
+            unwritten[session.id] = session
+            write()
         }
     }
 
+    /** 저장하지 못한 대화가 있으면 다시 저장해 본다. */
+    fun retry() {
+        scope.launch { write() }
+    }
+
+    private fun write() {
+        dir.mkdirs()
+        unwritten.values.removeAll { session -> AtomicFile(File(dir, "${session.id}.json")).replaceWith("대화") { Backup.encodeSession(session) } }
+        _unsaved.value = unwritten.isNotEmpty()
+    }
+
     fun delete(id: String) {
-        scope.launch { AtomicFile(File(dir, "$id.json")).delete() }
+        scope.launch {
+            unwritten.remove(id)
+            _unsaved.value = unwritten.isNotEmpty()
+            AtomicFile(File(dir, "$id.json")).delete()
+        }
     }
 }

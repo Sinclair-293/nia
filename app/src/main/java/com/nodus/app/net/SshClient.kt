@@ -10,6 +10,7 @@ import com.jcraft.jsch.JSchChangedHostKeyException
 import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.JSchUnknownHostKeyException
 import com.jcraft.jsch.Session
+import com.jcraft.jsch.SocketFactory
 import com.jcraft.jsch.terminate
 import com.jcraft.jsch.UserInfo
 import com.nodus.app.data.SshKey
@@ -17,8 +18,14 @@ import com.nodus.app.data.SshServer
 import com.nodus.app.logic.Ssh
 import com.nodus.app.tr
 import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.ConnectException
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.security.GeneralSecurityException
 import java.security.ProviderException
@@ -82,8 +89,11 @@ class SshClient(private val connectTimeout: Int = 10_000) {
         val session = session(server, Pin(Base64.getDecoder().decode(server.hostKey)), identity)
         session.setConfig("server_host_key", if (server.hostKeyType == "ssh-rsa") RSA else server.hostKeyType)
         session.credentials()
+        val sockets = PatientSockets(connectTimeout)
+        session.setSocketFactory(sockets)
         try {
             connect(session) { session.connect(connectTimeout) }
+            sockets.session = session
         } catch (e: CancellationException) {
             // 로그인이 끝나는 순간에 취소됐으면 이미 연결돼 있을 수 있다. 아무도 쓰지 않을 연결을 남기지 않는다.
             withContext(NonCancellable + Dispatchers.IO) { session.disconnect() }
@@ -126,9 +136,47 @@ class SshClient(private val connectTimeout: Int = 10_000) {
             setConfig("mac.$way", "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha2-512")
             setConfig("compression.$way", "none")
         }
-        // 출력이 없는 동안에도 연결이 살아 있는지 확인한다.
+        // 이만큼 조용하면 읽기가 멈춘다. 연결이 살아 있는지는 PatientSockets가 확인하므로 JSch는 확인하지 않는다.
         serverAliveInterval = 10_000
-        serverAliveCountMax = 2
+        serverAliveCountMax = 0
+    }
+
+    /**
+     * 조용한 연결이 살아 있는지 확인하며 기다린다. JSch도 같은 일을 하지만 패킷을 받는 도중이었으면 이미 받은 앞부분을 버리고
+     * 처음부터 다시 읽어서, 통신이 잠깐 멈췄다 이어진 멀쩡한 연결을 끊는다. 여기서는 읽던 자리에서 그대로 기다린다.
+     */
+    private class PatientSockets(private val timeout: Int) : SocketFactory {
+        /** 로그인을 마친 연결. 그 전에는 기다리지 않고 실패한다. */
+        @Volatile
+        var session: Session? = null
+
+        override fun createSocket(host: String, port: Int) = Socket().apply {
+            try {
+                connect(InetSocketAddress(host, port), timeout)
+            } catch (e: IOException) {
+                close()
+                throw e
+            }
+        }
+
+        override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
+
+        override fun getInputStream(socket: Socket): InputStream = object : FilterInputStream(socket.getInputStream()) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                var asked = 0
+                while (true) {
+                    try {
+                        return super.read(b, off, len)
+                    } catch (e: SocketTimeoutException) {
+                        val opened = session
+                        if (opened == null || asked == MAX_ASKS) throw e
+                        asked++
+                        // 키를 다시 교환하는 중이면 보내는 쪽이 기다린다. 그 응답을 읽어야 하는 이 스레드가 함께 기다리면 안 된다.
+                        thread(isDaemon = true) { runCatching { opened.sendKeepAliveMsg() } }
+                    }
+                }
+            }
+        }
     }
 
     /** 등록한 호스트 키 하나만 받아들인다. 등록한 것이 없으면 받은 키를 적어 두고 거절한다. */
@@ -172,6 +220,8 @@ class SshClient(private val connectTimeout: Int = 10_000) {
     }
 
     companion object {
+        /** 응답 없는 연결을 끊기 전에 확인하는 횟수 */
+        private const val MAX_ASKS = 2
         private const val RSA = "rsa-sha2-512,rsa-sha2-256"
 
         fun explain(e: Exception): SshException = e as? SshException ?: SshException(describe(e), loginFailed = isLoginFailure(e))

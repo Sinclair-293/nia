@@ -4,10 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -44,9 +43,7 @@ private sealed interface Block {
 }
 
 // 화면을 그릴 때 돌아가므로, 비정상적으로 긴 답변에도 시간이 제곱으로 늘지 않게 쓴다.
-private val heading = Regex("""^\s{0,3}(#{1,6})\s+(\S.*)$""")
-private val listItem = Regex("""^(\s*)([-*+]|\d+[.)])\s+(.*)$""")
-private val rule = Regex("""^\s*(?:-{3,}|\*{3,}|_{3,})\s*$""")
+// 고장 난 모델은 '-'나 공백을 끝없이 쓰기도 한다. 기기의 정규식 엔진(ICU)은 수십만 번 되풀이하는 글에서 예외를 던지므로 줄의 종류는 직접 가린다.
 private val separatorCell = Regex(""":?-+:?""")
 private val inline =
     Regex(
@@ -59,6 +56,30 @@ private fun cells(line: String) = line.trim().removePrefix("|").removeSuffix("|"
 
 internal fun isTableSeparator(line: String) =
     line.trim().removePrefix("|").removeSuffix("|").split('|').all { separatorCell.matches(it.trim()) }
+
+/** 제목이면 단계와 글 */
+internal fun headingOf(line: String): Pair<Int, String>? {
+    val content = line.trimStart()
+    val level = content.takeWhile { it == '#' }.length
+    if (line.length - content.length > 3 || level !in 1..6 || content.getOrNull(level)?.isWhitespace() != true) return null
+    return content.drop(level).trim().ifEmpty { return null }.let { level to headingText(it) }
+}
+
+/** 목록의 한 줄이면 앞의 기호나 번호와 글 */
+internal fun listItemOf(line: String): Pair<String, String>? {
+    val content = line.trimStart()
+    val digits = content.takeWhile { it in '0'..'9' }.length
+    val length = digits + 1
+    if (digits > 9) return null // 표준 Markdown(CommonMark)의 한도
+    if (content.getOrNull(digits)?.let { it in if (digits == 0) "-*+" else ".)" } != true || content.getOrNull(length)?.isWhitespace() != true) return null
+    return content.take(length) to content.drop(length).trimStart()
+}
+
+/** 같은 기호만 세 개 이상 있는 가로줄인지 */
+internal fun isRule(line: String): Boolean {
+    val mark = line.trim()
+    return mark.length >= 3 && mark[0] in "-*_" && mark.all { it == mark[0] }
+}
 
 /** 제목 뒤에 붙은 닫는 #을 뺀다. */
 internal fun headingText(text: String): String {
@@ -81,8 +102,9 @@ private fun parseBlocks(text: String): List<Block> {
     while (i < lines.size) {
         val line = lines[i]
         val next = lines.getOrNull(i + 1)
-        val head = heading.matchEntire(line.trimEnd())
-        val item = listItem.matchEntire(line)
+        val content = line.trimStart()
+        val head = headingOf(line)
+        val item = listItemOf(line)
         when {
             line.isBlank() -> flush()
             line.contains('|') && next != null && next.contains('|') && isTableSeparator(next) -> {
@@ -96,20 +118,20 @@ private fun parseBlocks(text: String): List<Block> {
             }
             head != null -> {
                 flush()
-                out += Block.Heading(head.groupValues[1].length, headingText(head.groupValues[2]))
+                out += Block.Heading(head.first, head.second)
             }
-            rule.matches(line) -> {
+            isRule(line) -> {
                 flush()
                 out += Block.Rule
             }
             item != null -> {
                 flush()
-                val (indent, marker, body) = item.destructured
-                out += Block.Item(indent.length / 2, if (marker[0].isDigit()) marker else "•", body)
+                val (marker, body) = item
+                out += Block.Item((line.length - content.length) / 2, if (marker[0].isDigit()) marker else "•", body)
             }
-            line.trimStart().startsWith(">") -> {
+            content.startsWith(">") -> {
                 flush()
-                out += Block.Quote(line.trimStart().removePrefix(">").trim())
+                out += Block.Quote(content.removePrefix(">").trim())
             }
             else -> paragraph += line
         }
@@ -176,9 +198,9 @@ fun MarkdownText(text: String) {
                     Text(block.marker, Modifier.padding(end = 8.dp), fontSize = 14.sp, lineHeight = 22.sp, color = Palette.Highlight)
                     Body(block.text)
                 }
-                is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-                    Column(Modifier.width(3.dp).fillMaxHeight().background(Palette.Disabled)) {}
-                    Column(Modifier.padding(start = 12.dp)) { Body(block.text) }
+                // 세로줄의 높이를 글에 맞춰 정하면(IntrinsicSize) 약 26만 px보다 긴 인용문에서 Compose가 앱을 끝내므로 뒤에 그린다.
+                is Block.Quote -> Column(Modifier.drawBehind { drawRect(Palette.Disabled, size = Size(3.dp.toPx(), size.height)) }.padding(start = 15.dp)) {
+                    Body(block.text)
                 }
                 is Block.Paragraph -> Body(block.text)
                 is Block.Table -> MarkdownTable(block.rows)
@@ -188,10 +210,36 @@ fun MarkdownText(text: String) {
     }
 }
 
+/** 띄어쓰기 없이 이어지는 글은 길이의 제곱에 비례해 줄을 나누므로, 이보다 긴 글은 나눠 그린다. */
+private const val MAX_TEXT = 8000
+
+/** 되도록 줄이나 낱말이 끝나는 곳에서 나눈다. 이어 붙이면 원래 글이다. */
+internal fun textChunks(text: String): List<String> {
+    if (text.length <= MAX_TEXT) return listOf(text)
+    val chunks = mutableListOf<String>()
+    var start = 0
+    while (text.length - start > MAX_TEXT) {
+        val limit = start + MAX_TEXT
+        val line = text.lastIndexOf('\n', limit - 1)
+        val space = text.lastIndexOf(' ', limit - 1)
+        val end = when {
+            line > start + MAX_TEXT / 2 -> line + 1
+            space > start + MAX_TEXT / 2 -> space + 1
+            text[limit - 1].isHighSurrogate() -> limit - 1
+            else -> limit
+        }
+        chunks += text.substring(start, end)
+        start = end
+    }
+    return chunks + text.substring(start)
+}
+
 @Composable
 private fun Body(text: String, size: Int = 14, weight: FontWeight? = null) {
-    val styled = remember(text) { inlineText(text) }
-    Text(styled, fontSize = size.sp, lineHeight = (size * 1.55).sp, fontWeight = weight)
+    val styled = remember(text) { textChunks(text).map { inlineText(it.removeSuffix("\n")) } }
+    Column {
+        styled.forEach { Text(it, fontSize = size.sp, lineHeight = (size * 1.55).sp, fontWeight = weight) }
+    }
 }
 
 @Composable
