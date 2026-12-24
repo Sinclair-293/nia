@@ -99,6 +99,8 @@ data class ChatMessage(
  * @property seconds 요청을 보내고 끝날 때까지 걸린 시간. 차례를 기다린 시간은 넣지 않는다.
  * @property after 먼저 끝나야 하는 조각이 몇 번째인지(0부터). 그 결과를 받아서 시작한다. Planner가 이끄는 작업에만 있다.
  * @property skipped 할 필요가 없어져 시작하지 않고 뺐는지
+ * @property from 이 일을 하게 만든 사실이 몇 번째인지(0부터). Planner가 밝힌 것이다.
+ * @property retest 다른 조각의 발견을 재검증하는 조각이면 그 발견들이 몇 번째인지(0부터). 앱이 만든다.
  */
 data class Piece(
     val title: String = "",
@@ -113,6 +115,8 @@ data class Piece(
     val seconds: Double = 0.0,
     val after: List<Int> = emptyList(),
     val skipped: Boolean = false,
+    val from: List<Int> = emptyList(),
+    val retest: List<Int> = emptyList(),
 ) {
     val ok: Boolean get() = done && !skipped && answer.error == null && answer.content.isNotBlank()
 
@@ -154,6 +158,31 @@ data class Goal(val text: String = "", val met: Boolean = false, val evidence: L
 /** 조각이 일하는 도중에 확인해 다른 조각과 Planner에게 바로 알린 사실. [piece]는 알린 조각의 자리(0부터)다. */
 data class Fact(val piece: Int = 0, val text: String = "")
 
+/** 다른 AI가 같은 것을 직접 다시 확인한 결과. [NONE]이면 아직 확인하지 않았거나 판정하지 못했다. */
+enum class Verdict { NONE, CONFIRMED, REFUTED }
+
+/**
+ * 조각이 찾아낸 것 하나
+ * @property piece 찾은 조각의 자리(0부터)
+ * @property quote 근거로 옮겨 적은 출력
+ * @property proven [quote]가 그 조각이 실행한 명령의 출력에 그대로 있는지. 모델의 말이 아니라 앱이 대조한 것이다.
+ * @property verdict 재검증한 결과. 이것도 근거가 재검증한 조각의 출력에 있을 때만 적는다.
+ */
+data class Finding(
+    val piece: Int = 0,
+    val text: String = "",
+    val quote: String = "",
+    val proven: Boolean = false,
+    val verdict: Verdict = Verdict.NONE,
+)
+
+/**
+ * 서버에 있는 것 하나. 작업이 끝나도 남아 다음 작업의 Planner가 본다.
+ * @property kind 종류. 서비스, 포트, 파일처럼 모델이 정한 말이다.
+ * @property parent 이것이 속한 것의 이름. 없으면 비어 있다.
+ */
+data class Asset(val kind: String = "", val name: String = "", val parent: String = "", val note: String = "", val time: Long = 0)
+
 /**
  * 병렬 작업 한 번의 기록
  * @property limit 동시에 실행한 최대 개수
@@ -169,6 +198,7 @@ data class Fact(val piece: Int = 0, val text: String = "")
  * @property plans 결과를 보고 다시 계획한 호출들. content에는 Planner가 밝힌 이유만 남긴다.
  * @property planning 지금 다시 계획하는 중인지
  * @property facts 조각들이 일하는 도중에 알린 사실. 알린 순서대로 뒤에만 더한다.
+ * @property findings 조각들이 근거와 함께 찾아낸 것. 알린 순서대로 뒤에만 더한다.
  * @property todo Planner가 다음 계획 때 볼 할 일. 계획할 때마다 새로 부르는 모델이 앞의 생각을 이어 가게 한다.
  * @property hints 도는 동안 사용자가 더한 지시
  * @property tokens 지금까지 보내고 받은 토큰. 캐시에서 읽은 것도 센다.
@@ -190,6 +220,7 @@ data class Parallel(
     val plans: List<ChatMessage> = emptyList(),
     val planning: Boolean = false,
     val facts: List<Fact> = emptyList(),
+    val findings: List<Finding> = emptyList(),
     val todo: List<String> = emptyList(),
     val hints: List<String> = emptyList(),
     val tokens: Long = 0,
@@ -229,8 +260,14 @@ data class Parallel(
         /** Planner가 이끄는 작업 하나에 담을 수 있는 조각 수. 합칠 때 모두 모델 하나에 보낼 수 있어야 한다. */
         const val MAX_PLANNED = 40
 
+        /** 재검증하는 조각까지 더한 수 */
+        const val MAX_PIECES = 80
+
         /** 작업 하나에 모으는 사실의 수 */
         const val MAX_FACTS = 200
+
+        /** 작업 하나에 모으는 발견의 수 */
+        const val MAX_FINDINGS = 100
 
         /** 도는 동안 사용자가 더할 수 있는 지시의 수와 길이 */
         const val MAX_HINTS = 20
@@ -238,6 +275,9 @@ data class Parallel(
 
         /** 고를 수 있는 작업 하나의 토큰 한도. 0이면 제한이 없다. */
         val TOKEN_LIMITS = listOf(0, 100_000, 300_000, 1_000_000, 3_000_000)
+
+        /** 고를 수 있는 조각 하나의 토큰 한도. 0이면 제한이 없다. */
+        val PIECE_LIMITS = listOf(0, 50_000, 100_000, 300_000, 1_000_000)
 
         /** 고를 수 있는 요청 하나의 길이. 0이면 모델이 읽을 수 있는 만큼이다. */
         val REQUEST_SIZES = listOf(40_000, 80_000, 200_000, 0)
@@ -323,6 +363,12 @@ data class AppSettings(
     val parallelMerge: String = "",
     /** 병렬 작업 하나에 쓸 토큰. 넘기 전에 새 일을 멈추고 마무리한다. 0이면 제한이 없다. */
     val parallelTokens: Int = 0,
+    /** 명령을 스스로 실행하는 조각 하나에 쓸 토큰. 넘기 전에 명령을 그만두고 답하게 한다. 0이면 제한이 없다. */
+    val parallelPiece: Int = 0,
+    /** 이어서 계획하는 작업에서, 조각이 찾은 것을 다른 조각이 직접 다시 확인할지 */
+    val parallelRetest: Boolean = true,
+    /** 조각들이 알아낸 서버의 구성을 기기에 남겨 다음 작업에 쓸지 */
+    val parallelMap: Boolean = true,
     /** 명령을 스스로 실행하는 조각이 요청 하나에 담아 보낼 토큰. 넘으면 오래된 과정을 줄인다. 0이면 모델이 읽을 수 있는 만큼이다. */
     val parallelRequest: Int = 80_000,
 ) {

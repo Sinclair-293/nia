@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.data.SshServer
+import com.nodus.app.logic.Evidence
 import com.nodus.app.logic.ServerSetup
 import com.nodus.app.logic.Ssh
 import com.nodus.app.logic.Tailnet
@@ -261,6 +263,7 @@ private fun RegisteredServer(vm: ChatViewModel, server: SshServer) {
             })
         }
     }
+    ServerMapView(vm, server)
     if (deleting && !vm.covered) AlertDialog(
         onDismissRequest = { deleting = false },
         modifier = Modifier.dialogBorder(),
@@ -278,6 +281,27 @@ private fun RegisteredServer(vm: ChatViewModel, server: SshServer) {
         },
         dismissButton = { TextButton({ deleting = false }) { Text(tr("취소", "Cancel")) } },
     )
+}
+
+/** 병렬 작업이 알아낸 서버의 구성. SSH가 잠기면 가린다. */
+@Composable
+private fun ServerMapView(vm: ChatViewModel, server: SshServer) {
+    val assets = vm.serverMap.of(server)
+    if (assets.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    TextAction(tr("서버 지도 ${assets.size}개 ${if (open) "접기" else "펼치기"}", "${if (open) "Hide" else "Show"} the server map (${assets.size})")) { open = !open }
+    if (!open) return
+    if (vm.sshCovered) return LockedBlock(vm)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        remember(assets) { Evidence.tree(assets) }.forEach { (depth, asset) ->
+            Column(Modifier.padding(start = (12 * depth).dp)) {
+                Text("${asset.kind} ${asset.name}", fontFamily = JetBrainsMono, fontSize = 12.sp, lineHeight = 18.sp, color = Palette.Text)
+                if (asset.note.isNotEmpty()) Text(asset.note, fontSize = 12.sp, lineHeight = 18.sp, color = Palette.Muted)
+            }
+        }
+    }
+    Hint(tr("AI가 적은 것이라 틀리거나 오래됐을 수 있습니다.", "Written by the AI, so it can be wrong or out of date."))
+    SoftButton({ vm.serverMap.clear() }, enabled = !vm.busy) { Text(tr("지도 지우기", "Erase the map")) }
 }
 
 /** 로그인하기 전에 서버가 진짜인지 사용자가 확인한다. */

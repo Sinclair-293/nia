@@ -20,7 +20,7 @@ import kotlinx.coroutines.sync.withPermit
 class WorkerShell(
     val server: SshServer,
     private val ssh: SshState,
-    private val record: Boolean,
+    val record: Boolean,
     private val allowed: () -> Boolean?,
 ) {
     /**

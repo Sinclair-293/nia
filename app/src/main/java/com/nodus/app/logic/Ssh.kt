@@ -140,6 +140,14 @@ object Ssh {
         append(status)
     }
 
+    private val outputMark = Regex("(?m)^(?:--- 출력 ---|--- OUTPUT ---)\n")
+
+    /** [report]를 명령과, 끝난 이유를 뺀 출력으로 나눈다. */
+    fun split(report: String): Pair<String, String> {
+        val mark = outputMark.find(report) ?: return report.removePrefix(PREFIX) to ""
+        return report.substring(0, mark.range.first).removePrefix(PREFIX).removeSuffix("\n") to report.substring(mark.range.last + 1).substringBeforeLast('\n', "")
+    }
+
     fun errorStatus(message: String): String = tr("오류: ", "Error: ") + message.replace("\n", " ")
 
     /** 저장된 뒤에 앱의 언어를 바꿨을 수 있어 둘 다 확인한다. */

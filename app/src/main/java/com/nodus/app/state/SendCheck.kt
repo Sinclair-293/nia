@@ -47,6 +47,12 @@ class SendCheck(
         return !plan.limited || (plan.maxTokens ?: output) >= output
     }
 
+    /** [plan]과 같지만 보낼 수 없어도 알리지 않는다. 다른 모델이 이어받을 수 있는지 볼 때 쓴다. */
+    fun quietPlan(history: List<ChatMessage>, model: String, settings: AppSettings, share: Int): SpendPlanner.Plan.Send? {
+        if (setupProblem(model, settings) != null || contentProblem(history, model) != null || limitProblem(model) != null) return null
+        return spend(history, listOf(model), settings, share) as? SpendPlanner.Plan.Send
+    }
+
     private fun setupProblem(model: String, settings: AppSettings): Alert? {
         val direct = catalog.directProvider(model)
         return when {

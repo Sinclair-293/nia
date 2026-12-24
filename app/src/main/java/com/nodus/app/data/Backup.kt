@@ -124,7 +124,7 @@ object Backup {
     private fun decodeVersion(o: JsonObject) = decodeAnswer(o).copy(parallel = o.obj("parallel")?.let(::decodeParallel))
 
     private fun decodeParallel(o: JsonObject): Parallel? {
-        val pieces = o.items("pieces").filter { it.isJsonObject }.take(Parallel.MAX_PLANNED).map {
+        val pieces = o.items("pieces").filter { it.isJsonObject }.take(Parallel.MAX_PIECES).map {
             val p = it.asJsonObject
             Piece(
                 title = p.str("title").orEmpty(),
@@ -139,6 +139,8 @@ object Backup {
                 seconds = p.money("seconds") ?: 0.0,
                 after = p.numbers("after"),
                 skipped = p.str("skipped") == "true",
+                from = p.numbers("from"),
+                retest = p.numbers("retest"),
             )
         }
         if (pieces.isEmpty()) return null
@@ -162,6 +164,13 @@ object Backup {
             facts = o.items("facts").filter { it.isJsonObject }.take(Parallel.MAX_FACTS).map {
                 val f = it.asJsonObject
                 Fact(f.int("piece") ?: 0, f.str("text").orEmpty())
+            },
+            findings = o.items("findings").filter { it.isJsonObject }.take(Parallel.MAX_FINDINGS).map {
+                val f = it.asJsonObject
+                Finding(
+                    f.int("piece") ?: 0, f.str("text").orEmpty(), f.str("quote").orEmpty(),
+                    proven = f.str("proven") == "true", verdict = Verdict.entries.firstOrNull { v -> v.name == f.str("verdict") } ?: Verdict.NONE,
+                )
             },
             todo = o.strings("todo"),
             hints = o.strings("hints").take(Parallel.MAX_HINTS),

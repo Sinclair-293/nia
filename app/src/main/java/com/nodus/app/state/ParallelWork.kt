@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.nodus.app.data.Asset
 import com.nodus.app.data.Attachment
 import com.nodus.app.data.AttachmentStore
 import com.nodus.app.data.ChatMessage
@@ -11,7 +12,10 @@ import com.nodus.app.data.Goal
 import com.nodus.app.data.Parallel
 import com.nodus.app.data.Piece
 import com.nodus.app.data.Role
+import com.nodus.app.data.ServerMap
 import com.nodus.app.data.SshServer
+import com.nodus.app.data.Verdict
+import com.nodus.app.logic.Evidence
 import com.nodus.app.logic.MergeCheck
 import com.nodus.app.logic.Pieces
 import com.nodus.app.logic.Planner
@@ -22,6 +26,7 @@ import com.nodus.app.logic.Splitter
 import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.Ssh
 import com.nodus.app.logic.TokenBudget
+import com.nodus.app.logic.isFree
 import com.nodus.app.logic.quickEffort
 import com.nodus.app.tr
 import java.io.IOException
@@ -68,6 +73,12 @@ private const val ROOM = 0.57
 
 /** 처음으로 다시 계획할 때 드는 토큰의 어림값. 그 뒤로는 바로 앞의 계획에 든 만큼으로 본다. */
 private const val PLAN_TOKENS = 8000
+
+/** 처음 계획할 때 보내는 서버 지도의 길이 */
+private const val START_MAP_CHARS = 8000
+
+/** 같은 명령이 같은 결과를 이만큼 되풀이할 때마다 조각에게 알린다. */
+private const val REPEATED = 3
 
 /**
  * 실행하기 전에 사용자에게 보여 주는 계획. 확인하기 전에는 조각을 하나도 보내지 않는다.
@@ -116,6 +127,7 @@ class ParallelWork(
     private val secrets: SecretGuard,
     private val catalog: ModelCatalog,
     private val call: ModelCall,
+    private val maps: ServerMap,
 ) {
     // ---- 판단 ----
 
@@ -129,12 +141,14 @@ class ParallelWork(
 
     /**
      * 판단할 요청. 보낼 수 없으면 이유를 알리고 null을 돌려준다.
-     * @param shell 조각이 명령을 스스로 실행하는지
+     * @param server 조각이 명령을 스스로 실행할 서버. 실행하지 않으면 null이다.
      * @param planned 한 번 나누고 끝내지 않고 Planner가 이끌게 할지
      */
-    suspend fun judgeRequest(messages: List<ChatMessage>, shell: Boolean, planned: Boolean): ModelCall.Request? {
+    suspend fun judgeRequest(messages: List<ChatMessage>, server: SshServer?, planned: Boolean): ModelCall.Request? {
         val settings = judgeSettings(careful = planned)
-        val message = ChatMessage(role = Role.USER, content = withContext(Dispatchers.IO) { Splitter.transcript(messages, files::read) })
+        val shell = server != null
+        val known = if (planned && server != null && config.settings.parallelMap) Planner.mapNote(maps.of(server), START_MAP_CHARS) else ""
+        val message = ChatMessage(role = Role.USER, content = known.ifEmpty { null }?.plus("\n").orEmpty() + withContext(Dispatchers.IO) { Splitter.transcript(messages, files::read) })
         val plan = check.plan(listOf(message), listOf(settings.judgeModel), settings) ?: return null
         val prompt = when {
             planned -> Planner.START_PROMPT + "\n\n" + Planner.room(settings.workers) + if (shell) "\n\n" + Planner.SHELL_NOTE else ""
@@ -241,6 +255,7 @@ class ParallelWork(
      * 이미 시작한 조각은 사용자가 중단하지 않는 한 끝까지 둔다.
      */
     suspend fun runPlanned(sessionId: String, messageId: String, shell: WorkerShell?) = timed(sessionId, messageId) {
+        scratch = emptyList()
         coroutineScope {
             val limit = work(sessionId, messageId)?.limit ?: 1
             val running = mutableSetOf<Int>()
@@ -264,6 +279,8 @@ class ParallelWork(
             }
             // 아래의 코루틴은 모두 Main에서만 돌아 값을 동시에 바꾸지 않는다. run()과 같은 이유로 immediate는 쓰지 않는다.
             while (true) {
+                // 계획하는 사이에 조각을 더하면 Planner가 센 번호와 어긋난다.
+                if (shell != null && shell.closed == null && !planning && config.settings.parallelRetest) addRetests(sessionId, messageId)
                 val pieces = work(sessionId, messageId)?.pieces ?: break
                 held = false
                 val open = shell?.closed == null // 사용자가 명령 실행을 막았으면 새로 시작하지 않는다.
@@ -281,6 +298,9 @@ class ParallelWork(
                         }
                         running -= index
                         news = true
+                        // 이룬 줄 알고 끝냈어도 근거가 틀렸으면 다시 계획한다.
+                        val now = work(sessionId, messageId)
+                        if (now?.pieces?.get(index)?.retest?.any { now.findings.getOrNull(it)?.verdict == Verdict.REFUTED } == true) ended = false
                         changed.trySend(Unit)
                     }
                 }
@@ -303,7 +323,7 @@ class ParallelWork(
                         news = false
                         facts = false
                         hinted = false
-                        when (planNext(sessionId, messageId, running, shell != null)) {
+                        when (planNext(sessionId, messageId, running, shell)) {
                             Next.ADDED -> {
                                 misses = 0
                                 gap = FACT_GAP_MS
@@ -351,7 +371,7 @@ class ParallelWork(
             val plan = check.plan(listOf(safe), listOf(piece.model), settings, share)
                 ?: return fail(tr("잔액이나 사용 한도 또는 모델의 문제로 보내지 못했습니다.", "Could not be sent because of your balance, usage limit, or the model."))
             val system = PromptBuilder.build(settings, config.personalization, autoRun = shell != null) + "\n\n" + Planner.RULE
-            runPiece(sessionId, messageId, index, ModelCall.Request(piece.model, system, listOf(safe), settings, plan, Parallel.TIME_LIMIT, share, retries = RETRIES), shell, Board(sessionId, messageId, index, now, onFact))
+            runPiece(sessionId, messageId, index, ModelCall.Request(piece.model, system, listOf(safe), settings, plan, Parallel.TIME_LIMIT, share, retries = RETRIES), shell, Board(sessionId, messageId, index, now, shell, onFact))
         } finally {
             composer.deleteUnused(safe.attachments - message.attachments.toSet())
         }
@@ -362,24 +382,43 @@ class ParallelWork(
      * @param start 조각에게 보낸 글을 만들 때의 상태. 거기 든 것은 다시 알리지 않는다.
      * @param onFact 새 사실을 알렸을 때 부른다.
      */
-    private inner class Board(private val sessionId: String, private val messageId: String, private val index: Int, start: Parallel, private val onFact: () -> Unit) {
+    private inner class Board(private val sessionId: String, private val messageId: String, private val index: Int, start: Parallel, private val shell: WorkerShell?, private val onFact: () -> Unit) {
         private var seen = start.facts.size
         private var heard = start.hints.size
+        private var found = start.findings.size
         private val told = start.pieces.indices.filterTo(mutableSetOf()) { start.pieces[it].done }
 
-        fun post(answer: String) {
-            val found = Planner.facts(answer, index, work(sessionId, messageId) ?: return)
-            if (found.isEmpty()) return
-            changeWork(sessionId, messageId) { it.copy(facts = it.facts + found) }
-            onFact()
+        /**
+         * 답변에 적힌 사실, 발견, 서버의 구성을 모두가 보게 적는다.
+         * @param turns 지금까지의 과정. 발견의 근거를 여기 있는 출력과 대조한다.
+         * @param last 마지막 답변인지. 결과로 전해지므로 사실은 따로 알리지 않는다.
+         */
+        suspend fun post(answer: String, turns: List<ChatMessage>, last: Boolean = false) {
+            val now = work(sessionId, messageId) ?: return
+            val piece = now.pieces[index]
+            val facts = if (last) emptyList() else Planner.facts(answer, index, now)
+            // 출력이 길 수 있어 대조는 화면 스레드에서 하지 않는다. 그사이 목록이 바뀔 수 있으므로 읽은 것만 가져와 지금 목록에 더한다.
+            val read = withContext(Dispatchers.Default) {
+                if (piece.retest.isEmpty()) Evidence.findings(answer, index, turns) else Evidence.verdicts(answer, piece, turns, now.findings)
+            }
+            changeWork(sessionId, messageId) { work ->
+                if (piece.retest.isEmpty()) work.copy(facts = work.facts + facts, findings = Evidence.join(work.findings, read))
+                else Evidence.recheckGoals(work.copy(facts = work.facts + facts, findings = Evidence.judge(work.findings, read, piece.retest)))
+            }
+            val assets = withContext(Dispatchers.Default) { Evidence.assets(answer, System.currentTimeMillis()) }
+            if (assets.isNotEmpty() && shell != null) {
+                if (shell.record && config.settings.parallelMap) maps.add(shell.server, assets) else scratch = Evidence.merge(scratch, assets, ServerMap.MAX)
+            }
+            if (facts.isNotEmpty() || read.isNotEmpty() && piece.retest.isEmpty()) onFact()
         }
 
         /** 지난번에 알린 뒤로 생긴 일 */
         fun news(): String? {
             val now = work(sessionId, messageId) ?: return null
-            return Planner.news(now, index, seen, told, heard)?.let(Secrets::mask).also {
+            return Planner.news(now, index, seen, told, heard, if (now.pieces[index].retest.isEmpty()) found else now.findings.size)?.let(Secrets::mask).also {
                 seen = now.facts.size
                 heard = now.hints.size
+                found = now.findings.size
                 told += now.pieces.indices.filter { now.pieces[it].done }
             }
         }
@@ -390,19 +429,44 @@ class ParallelWork(
         }
     }
 
+    /** 저장하지 않는 작업에서 알아낸 서버의 구성. 작업이 끝나면 쓰지 않는다. */
+    private var scratch = emptyList<Asset>()
+
+    /** 끝난 조각들이 찾은 것을 다시 확인할 조각을 더한다. 고른 모델이 여럿이면 찾은 것과 다른 모델에 맡긴다. */
+    private fun addRetests(sessionId: String, messageId: String) {
+        val now = work(sessionId, messageId) ?: return
+        val room = Parallel.MAX_PIECES - now.pieces.size
+        val added = Evidence.waiting(now).take(room.coerceAtLeast(0)).map { ids ->
+            val finder = now.findings[ids.first()].piece
+            val model = now.pieces[finder].model
+            Evidence.retest(now, ids, tr("조각 ${finder + 1}의 발견 재검증", "Re-check of part ${finder + 1}"), alternatives(model).firstOrNull() ?: model)
+        }
+        if (added.isNotEmpty()) changeWork(sessionId, messageId) { it.copy(pieces = it.pieces + added) }
+    }
+
+    /** [model] 대신 쓸 수 있는, 사용자가 조각에 고른 다른 모델. 무료 모델을 유료 모델로 바꿔 돈이 들게 하지는 않는다. */
+    private fun alternatives(model: String): List<String> {
+        val settings = config.settings
+        val free = catalog.find(model)?.isFree == true
+        return (0..<settings.modelSlots).map(settings::pieceModel).distinct().filter { other ->
+            other != model && !call.isResting(other) && catalog.find(other)?.chat != false && (!free || catalog.find(other)?.isFree == true)
+        }
+    }
+
     /** 다시 계획한 뒤에 할 일. [MISSED]는 답을 받지 못했거나 읽을 수 없는 경우다. */
     private enum class Next { ADDED, NOTHING, END, MISSED }
 
     /** 지금까지의 결과를 보내 다음 일을 받고, 대화에 적는다. */
-    private suspend fun planNext(sessionId: String, messageId: String, running: Set<Int>, shell: Boolean): Next {
+    private suspend fun planNext(sessionId: String, messageId: String, running: Set<Int>, shell: WorkerShell?): Next {
         val now = work(sessionId, messageId) ?: return Next.END
         val messages = asked(sessionId, messageId)
         val started = running.toSet()
-        val message = ChatMessage(role = Role.USER, content = withContext(Dispatchers.Default) { Secrets.mask(Planner.report(messages, now, started)) })
+        val assets = if (shell == null) emptyList() else Evidence.merge(if (config.settings.parallelMap) maps.of(shell.server) else emptyList(), scratch.reversed(), ServerMap.MAX)
+        val message = ChatMessage(role = Role.USER, content = withContext(Dispatchers.Default) { Secrets.mask(Planner.report(messages, now, started, assets)) })
         val settings = judgeSettings(careful = true)
         val model = settings.judgeModel
         val plan = check.plan(listOf(message), listOf(model), settings) ?: return Next.END
-        val prompt = if (shell) Planner.STEP_PROMPT + "\n\n" + Planner.SHELL_NOTE else Planner.STEP_PROMPT
+        val prompt = if (shell != null) Planner.STEP_PROMPT + "\n\n" + Planner.SHELL_NOTE else Planner.STEP_PROMPT
         val request = ModelCall.Request(model, PromptBuilder.withLanguage(prompt), listOf(message), settings, plan, JUDGE_SECONDS, retries = RETRIES)
         val id = UUID.randomUUID().toString()
         fun note(call: ChatMessage, reason: String = "") = changeWork(sessionId, messageId) { work ->
@@ -422,7 +486,7 @@ class ParallelWork(
             note(answer, step.reason)
             changeWork(sessionId, messageId) { work ->
                 // 계획을 읽는 사이 시작한 조각은 빼지 않는다. 뺀 조각의 결과를 기다리던 것도 함께 뺀다.
-                fun waiting(i: Int) = i !in running && !work.pieces[i].done
+                fun waiting(i: Int) = i !in running && !work.pieces[i].done && work.pieces[i].retest.isEmpty()
                 val gone = work.pieces.indices.filterTo(mutableSetOf()) { waiting(it) && (step.done || it in step.dropped) }
                 do {
                     val more = gone.addAll(work.pieces.indices.filter { waiting(it) && work.pieces[it].after.any(gone::contains) })
@@ -503,10 +567,23 @@ class ParallelWork(
         fun change(edit: (Piece) -> Piece) = changeWork(sessionId, messageId) { work ->
             work.copy(pieces = work.pieces.mapIndexed { i, piece -> if (i == index) edit(piece).copy(seconds = secondsSince(start)) else piece })
         }
-        suspend fun ask(request: ModelCall.Request): ChatMessage {
+        suspend fun send(request: ModelCall.Request): ChatMessage {
             val id = UUID.randomUUID().toString()
             return call.run(id, request, { countRequest(sessionId, messageId) }, { late(id, it) }) { received -> change { it.copy(answer = received) } }
                 .also { countTokens(sessionId, messageId, it, request) }
+        }
+        /** 요청이 몰려 거절당하면, 사용자가 조각에 고른 다른 모델이 이어받는다. 이어서 계획하는 작업에서만 한다. */
+        suspend fun ask(request: ModelCall.Request): ChatMessage {
+            if (board == null) return send(request)
+            fun next(tried: Set<String>): ModelCall.Request? = alternatives(request.model).filter { it !in tried }.firstNotNullOfOrNull { standIn(request, it) }
+            var now = if (call.isResting(request.model)) next(setOf(request.model)) ?: request else request
+            val tried = mutableSetOf(now.model)
+            while (true) {
+                val answer = send(now.copy(others = { next(tried) != null }))
+                if (answer.error == null || answer.content.isNotBlank() || !call.isResting(now.model)) return answer
+                now = next(tried) ?: return answer
+                tried += now.model
+            }
         }
         change { it.copy(started = true) }
         val answer = if (shell == null) ask(request) else {
@@ -531,6 +608,13 @@ class ParallelWork(
         change { it.copy(answer = answer, done = true) }
         // 앱이 종료돼도 끝난 조각은 남긴다.
         chats.persist(sessionId)
+    }
+
+    /** [request]를 [model]이 대신 받을 수 있으면 그 요청. 읽지 못하는 첨부가 있거나 길이나 돈이 모자라면 null이다. */
+    private fun standIn(request: ModelCall.Request, model: String): ModelCall.Request? {
+        val room = catalog.find(model)?.contextLength?.takeIf { it > 0 }
+        if (room != null && request.history.sumOf(::messageTokens) > room * FULL) return null
+        return check.quietPlan(request.history, model, request.settings, request.share)?.let { request.copy(model = model, plan = it) }
     }
 
     /** 한 번에 한 조각의 출력만 검사하고 묻는다. 창이 겹치면 나중 것은 묻지도 못하고 취소된다. */
@@ -571,22 +655,30 @@ class ParallelWork(
             val system = request.system + "\n\n" + Pieces.shellRule(folder, board != null)
             var failures = 0
             var asked = "" // 바로 앞에서 찾아본 말
+            var repeated = 1 // 같은 명령이 같은 결과를 몇 번 이어서 냈는지
+            var before: Pair<String, String>? = null
+            val used = turns.sumOf(::ownTokens) // 이어서 하면 한도를 새로 센다.
             while (true) {
                 var history = history()
-                val last = turns.isNotEmpty() && tight(history.sumOf(::messageTokens))
+                val next = history.sumOf(::messageTokens)
+                val share = config.settings.parallelPiece
+                val full = share > 0 && turns.sumOf(::ownTokens) - used + next * 2 >= share // 이번 것과 마무리할 것
+                val capped = turns.isNotEmpty() && tight(next)
+                val last = capped || turns.isNotEmpty() && full
                 // 대화에 남기면 이어서 할 때도 명령을 실행하지 않으므로 이번 요청에만 넣는다.
-                if (last) history = history.dropLast(1) + history.last().let { it.copy(content = it.content + "\n\n" + Pieces.WRAP_UP) }
+                if (last) history = history.dropLast(1) + history.last().let { it.copy(content = it.content + "\n\n" + if (capped) Pieces.WRAP_UP else Pieces.WRAP_UP_PIECE) }
                 val plan = check.plan(history, listOf(request.model), request.settings, request.share)
                     ?: return stopped(tr("잔액이나 사용 한도 때문에 다음 요청을 보내지 못했습니다.", "The next request could not be sent because of your balance or usage limit."))
                 val answer = ask(request.copy(system = system, history = history, plan = plan, cacheSession = "$messageId-$index"))
                 if (answer.error != null) return answer
+                if (last || !Ssh.asks(answer.content) && (board == null || Planner.traceQuery(answer.content) == null)) board?.post(answer.content, turns, last = true)
                 if (last) {
                     val unfinished = Ssh.asks(answer.content) || board != null && Planner.traceQuery(answer.content) != null
                     return if (unfinished) answer.copy(error = tr("토큰 한도에 닿아 끝내지 못했습니다.", "Could not finish before the token limit was reached.")) else answer
                 }
                 if (!Ssh.asks(answer.content)) {
                     val query = board?.let { Planner.traceQuery(answer.content) } ?: return answer
-                    board.post(answer.content)
+                    board.post(answer.content, turns)
                     val found = board.trace(query)
                     add(answer, ChatMessage(role = Role.NOTICE, content = found ?: "Nothing about \"$query\" in the other workers' logs."))
                     onStep()
@@ -595,7 +687,7 @@ class ParallelWork(
                     if (failures >= MAX_FAILURES) return stopped(tr("다른 조각의 기록만 되풀이해 찾아 멈췄습니다.", "Stopped because it kept searching the other parts' logs without getting anywhere."))
                     continue
                 }
-                board?.post(answer.content)
+                board?.post(answer.content, turns)
                 asked = ""
                 val command = Ssh.requested(answer.content, auto = true)
                 val output = ChatMessage(role = Role.NOTICE, content = if (command == null) Pieces.notRun() else Ssh.started(command))
@@ -613,9 +705,15 @@ class ParallelWork(
                 failures = if (finished) 0 else failures + 1
                 if (failures >= MAX_FAILURES) return stopped(tr("명령을 ${MAX_FAILURES}번 이어서 실행하지 못했습니다.", "$MAX_FAILURES commands in a row could not be run."))
                 if (!checkOutputs(turns.takeLast(1))) return stopped(unsent())
+                val result = Ssh.split(turns.last().content)
+                repeated = if (result == before) repeated + 1 else 1
+                before = result
+                if (repeated % REPEATED == 0) add(ChatMessage(role = Role.NOTICE, content = Pieces.repeated(repeated)))
                 board?.news()?.let { add(ChatMessage(role = Role.NOTICE, content = it)) }
             }
         }
+
+        private fun ownTokens(turn: ChatMessage): Long = if (turn.role == Role.ASSISTANT) (turn.promptTokens ?: 0).toLong() + (turn.outputTokens ?: 0) else 0
 
         private fun add(vararg messages: ChatMessage) {
             turns = turns + messages
@@ -674,10 +772,10 @@ class ParallelWork(
         val question = asked(sessionId, messageId).lastOrNull() ?: return
         // 도는 동안 더한 지시도 요청의 일부다. 이미 가린 글이다.
         val asked = question.content + if (work.hints.isEmpty()) "" else work.hints.joinToString("\n", "\n\n[Added later by the user]\n") { "- $it" }
-        val message = ChatMessage(role = Role.USER, content = Pieces.mergeRequest(asked, work.pieces, work.goals))
+        val message = ChatMessage(role = Role.USER, content = Pieces.mergeRequest(asked, work.pieces, work.goals, work.findings))
         // 긴 요청은 잘라서 보내므로, 자르기 전에 가린 것으로 다시 만든다.
         suspend fun masked() = withContext(Dispatchers.Default) {
-            message.copy(content = Secrets.mask(Pieces.mergeRequest(Secrets.mask(asked), work.pieces, work.goals)))
+            message.copy(content = Secrets.mask(Pieces.mergeRequest(Secrets.mask(asked), work.pieces, work.goals, work.findings)))
         }
         // Planner가 이끄는 작업은 조각끼리 주고받을 때처럼 묻지 않고 가린다.
         val safe = if (work.planned) masked() else {

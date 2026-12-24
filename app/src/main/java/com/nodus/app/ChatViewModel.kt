@@ -34,6 +34,7 @@ import com.nodus.app.data.Piece
 import com.nodus.app.data.PrefsStore
 import com.nodus.app.data.Role
 import com.nodus.app.data.SessionStore
+import com.nodus.app.data.ServerMap
 import com.nodus.app.data.SshLog
 import com.nodus.app.data.SshServer
 import com.nodus.app.data.SystemAuth
@@ -186,7 +187,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val netcat = NetcatRunner(chats)
     private val backup = BackupTool(viewModelScope, app.contentResolver, config, chats, composer, show)
     private val secrets = SecretGuard(viewModelScope, files, chats, composer, show)
-    private val parallel = ParallelWork(config, chats, files, composer, check, secrets, models, ModelCall(client, config, models, files, tokens, spending))
+    val serverMap = ServerMap(app, viewModelScope)
+    private val parallel = ParallelWork(config, chats, files, composer, check, secrets, models, ModelCall(client, config, models, files, tokens, spending), serverMap)
     val auth = SystemAuth(app)
     val lock = AppLock(viewModelScope, prefs, auth)
     val sshLog = SshLog(app, viewModelScope)
@@ -203,6 +205,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             approval = null
             ssh.close()
         }
+        ssh.onRemove = serverMap::clear
         ContextCompat.registerReceiver(app, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         config.reportProblem(AlertAction.SETTINGS)
         sandbox.finishLeftover()
@@ -728,7 +731,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         judging = true
         begin {
             val (verdict, record) = try {
-                parallel.judge(messages, parallel.judgeRequest(messages, shell = server != null, planned) ?: return@begin discardCopies(message), planned)
+                parallel.judge(messages, parallel.judgeRequest(messages, server, planned) ?: return@begin discardCopies(message), planned)
             } catch (e: CancellationException) {
                 discardCopies(message)
                 throw e
@@ -861,7 +864,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (failed.isEmpty() && !work.planned) return
         val server = workerServer
         val pieces = failed.map { i ->
-            work.pieces[i].let { Piece(it.title, it.task, it.messages, it.files, it.model, if (server != null) it.turns else emptyList(), after = it.after) }
+            work.pieces[i].let { Piece(it.title, it.task, it.messages, it.files, it.model, if (server != null) it.turns else emptyList(), after = it.after, from = it.from, retest = it.retest) }
         }
         parallelDraft = ParallelDraft(current.id, "", pieces, failed, messageId = message.id, server = server, goals = work.goals, merger = work.merger)
     }

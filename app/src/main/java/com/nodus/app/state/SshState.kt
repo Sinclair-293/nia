@@ -242,6 +242,9 @@ class SshState(
         close()
     }
 
+    /** 서버를 삭제할 때 함께 지울 것 */
+    var onRemove: () -> Unit = {}
+
     /** 서버에서 공개키를 지우고 이 기기의 정보도 지운다. 서버에 닿지 않아도 기기에서는 지운다. */
     fun remove() {
         val server = config.settings.ssh ?: return
@@ -260,6 +263,7 @@ class SshState(
             keyStore { SshKeys.SLOTS.forEach(::delete) }
             config.update { it.copy(ssh = null) }
             checkup = null
+            onRemove()
             lock.change { it.copy(autoRun = false) } // 다음에 등록할 서버에서 묻지 않고 실행되지 않게 한다.
             if (failure != null) show(Alert(tr(
                 "기기에서는 삭제했지만 서버의 공개키는 지우지 못했습니다. 개인키가 없어져 더는 쓸 수 없는 키입니다. 지우려면 서버의 ~/.ssh/authorized_keys에서 nodus로 끝나는 줄을 삭제하세요.\n\n$failure",

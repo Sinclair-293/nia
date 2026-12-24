@@ -1,5 +1,6 @@
 package com.nodus.app.state
 
+import android.os.SystemClock
 import com.google.gson.JsonObject
 import com.nodus.app.data.AppSettings
 import com.nodus.app.data.AttachmentStore
@@ -47,6 +48,7 @@ class ModelCall(
      * @property seconds 제한 시간. 이만큼 지나면 연결을 끊는다.
      * @property share 남은 돈을 나눠 쓰는 요청 수
      * @property retries 요청이 몰려 거절당했을 때 기다렸다가 다시 보낼 횟수
+     * @property others 요청이 몰려 거절당했을 때 기다리지 않고 대신 맡길 모델이 있는지
      * @property cacheSession 이어서 여러 번 보낼 대화면 그 ID. 앞부분을 제공사의 캐시에 저장한다.
      */
     data class Request(
@@ -59,7 +61,14 @@ class ModelCall(
         val share: Int = 1,
         val cacheSession: String? = null,
         val retries: Int = 0,
+        val others: () -> Boolean = { false },
     )
+
+    /** 요청이 몰려 거절한 모델과, 다시 맡겨 볼 시각 */
+    private val resting = mutableMapOf<String, Long>()
+
+    /** 방금 요청이 몰려 거절한 모델이라 쉬게 두는지 */
+    fun isResting(model: String): Boolean = (resting[model] ?: 0) > SystemClock.elapsedRealtime()
 
     /**
      * 보내고 끝까지 받는다. 중단하면 받은 만큼을 [onChange]로 넘긴 뒤 취소된다.
@@ -126,7 +135,9 @@ class ModelCall(
                         break
                     } catch (e: ApiException) {
                         if (!answer.isEmpty) throw e
-                        if (e.code in BUSY && retries < request.retries && "per-day" !in e.message.orEmpty()) {
+                        val daily = "per-day" in e.message.orEmpty()
+                        if (e.code in BUSY) resting[model] = SystemClock.elapsedRealtime() + if (daily) DAILY_REST else REST
+                        if (e.code in BUSY && !daily && retries < request.retries && !request.others()) {
                             retries++
                             delay((RETRY_DELAY * retries).coerceAtMost(MAX_DELAY))
                             continue
@@ -167,6 +178,10 @@ class ModelCall(
         val BUSY = setOf(429, 502, 503)
         const val RETRY_DELAY = 15_000L
         const val MAX_DELAY = 60_000L
+
+        /** 거절한 모델을 쉬게 두는 시간. 하루 한도에 걸렸으면 길게 둔다. */
+        const val REST = 60_000L
+        const val DAILY_REST = 3_600_000L
     }
 
     private fun timeLimit(seconds: Int): String {

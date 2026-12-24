@@ -32,6 +32,7 @@ import com.nodus.app.data.MergeReport
 import com.nodus.app.data.Parallel
 import com.nodus.app.data.Piece
 import com.nodus.app.data.Role
+import com.nodus.app.data.Verdict
 import com.nodus.app.data.SshServer
 import com.nodus.app.logic.Netcat
 import com.nodus.app.logic.Ssh
@@ -59,6 +60,16 @@ fun ParallelSection(vm: ChatViewModel) {
             "AI Planner가 목표를 세워 일을 나누고, 결과가 나올 때마다 다음 일을 더하거나 뺍니다. 앞의 결과가 필요한 일도 순서를 정해 맡기고, Worker들이 알아낸 것을 서로 나눕니다. 요청이 훨씬 많이 나갑니다.",
             "An AI planner sets goals, splits the work, and adds or drops tasks as results come in. Tasks that need earlier results are run in order, and workers share what they find. This makes many more requests.",
         ), s.parallelPlan) { on -> vm.updateSettings { it.copy(parallelPlan = on) } }
+        if (s.parallelPlan) {
+            Toggle(tr("찾은 것을 다른 AI가 재검증", "Have another AI re-check findings"), tr(
+                "명령을 실행하는 조각이 찾은 것을, 끝난 뒤 다른 조각이 직접 명령을 실행해 다시 확인합니다. 모델을 여럿 고르면 찾은 것과 다른 모델에 맡깁니다. 요청이 더 듭니다.",
+                "After a part that runs commands finishes, another part checks what it found by running its own commands. If you chose several models, a different one is used. Takes more requests.",
+            ), s.parallelRetest) { on -> vm.updateSettings { it.copy(parallelRetest = on) } }
+            Toggle(tr("서버 지도 기억", "Remember the server map"), tr(
+                "조각들이 알아낸 서비스, 포트, 파일을 이 기기에 남겨 다음 작업의 Planner에게 보냅니다. 임시 대화의 것은 남기지 않습니다. 등록한 서버 아래에서 보고 지울 수 있습니다.",
+                "Keeps the services, ports, and files that parts discover on this device and sends them to the planner of the next job. Nothing is kept from temporary chats. View or erase it under your server.",
+            ), s.parallelMap) { on -> vm.updateSettings { it.copy(parallelMap = on) } }
+        }
         Text(tr("동시에 실행할 조각", "Parts at the same time"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
         Choices {
             if (s.parallelPlan) Choice(s.parallelAll, { vm.updateSettings { it.copy(parallelAll = true) } }, tr("제한 없음", "No limit"))
@@ -110,6 +121,16 @@ fun ParallelSection(vm: ChatViewModel) {
         Hint(tr(
             "보낸 것과 받은 것을 합친 수입니다. 한도에 가까워지면 실행 중인 명령은 끝까지 두고, 새 일을 시작하지 않은 채 지금까지의 결과를 정리해 합칩니다. 마무리하면서 조금 넘을 수 있습니다. 이어서 하면 처음부터 다시 셉니다.",
             "Counts both what is sent and what is received. Near the limit, running commands are left to finish, no new work starts, and the results so far are merged. Finishing up can go slightly over. Continuing a job starts a new count.",
+        ))
+        Text(tr("조각 하나에 쓸 토큰", "Tokens for one part"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Choices {
+            Parallel.PIECE_LIMITS.forEach { n ->
+                Choice(s.parallelPiece == n, { vm.updateSettings { it.copy(parallelPiece = n) } }, if (n == 0) tr("제한 없음", "No limit") else contextLabel(n))
+            }
+        }
+        Hint(tr(
+            "명령을 실행하는 조각 하나가 토큰을 혼자 다 쓰지 않게 합니다. 가까워지면 명령을 그만두고 지금까지의 결과로 답합니다.",
+            "Keeps one part that runs commands from using everything. Near the limit it stops running commands and answers with what it has.",
         ))
         Text(tr("요청 하나에 보낼 과정", "History sent with each request"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
         Choices {
@@ -312,6 +333,7 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
     val inset = Modifier.padding(horizontal = 16.dp)
     work.hints.forEach { Hint(tr("더한 지시: $it", "Added: $it"), inset) }
     if (work.facts.isNotEmpty()) Facts(vm, work, inset)
+    if (work.findings.isNotEmpty()) Findings(vm, work, inset)
     if (streaming) {
         val state = if (work.report != null) tr("원본과 다른 곳을 고치는 중", "Correcting what differs from the originals")
         else if (work.planning) tr("결과를 보고 다음 일을 계획하는 중", "Planning the next tasks from the results")
@@ -380,6 +402,32 @@ private fun Facts(vm: ChatViewModel, work: Parallel, modifier: Modifier) {
         if (!open) return@Column
         if (vm.sshCovered) return@Column LockedBlock(vm)
         work.facts.forEach { Text("[${it.piece + 1}] ${it.text}", fontSize = 13.sp, lineHeight = 20.sp) }
+    }
+}
+
+/** 조각들이 찾은 것과, 앱이 근거를 대조하고 다른 조각이 재검증한 결과. SSH가 잠기면 가린다. */
+@Composable
+private fun Findings(vm: ChatViewModel, work: Parallel, modifier: Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val confirmed = work.findings.count { it.verdict == Verdict.CONFIRMED }
+    val refuted = work.findings.count { it.verdict == Verdict.REFUTED }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextAction(tr(
+            "발견 ${work.findings.size}개 · 재검증됨 $confirmed · 틀림 $refuted ${if (open) "접기" else "펼치기"}",
+            "${if (open) "Hide" else "Show"} ${work.findings.size} finding(s) · $confirmed confirmed · $refuted refuted",
+        )) { open = !open }
+        if (!open) return@Column
+        if (vm.sshCovered) return@Column LockedBlock(vm)
+        work.findings.forEach { finding ->
+            Text("[${finding.piece + 1}] ${finding.text}", fontSize = 13.sp, lineHeight = 20.sp)
+            if (finding.quote.isNotEmpty()) Text(finding.quote, fontFamily = JetBrainsMono, fontSize = 11.sp, lineHeight = 16.sp, color = Palette.Muted)
+            when {
+                finding.verdict == Verdict.REFUTED -> ErrorText(tr("재검증에서 틀린 것으로 나옴", "Refuted by the re-check"))
+                finding.verdict == Verdict.CONFIRMED -> Meta(tr("다른 조각이 재검증함", "Confirmed by another part"), strong = true)
+                finding.proven -> Meta(tr("근거가 실제 출력에 있음 · 재검증 안 됨", "Evidence is in the real output · not re-checked"))
+                else -> ErrorText(tr("근거가 실제 출력에 없음", "Evidence is not in the real output"))
+            }
+        }
     }
 }
 
@@ -459,12 +507,13 @@ private fun PieceRow(vm: ChatViewModel, index: Int, piece: Piece) {
             Text("[${index + 1}] ${piece.title}", fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = Palette.Text)
             val used = if (!piece.started) "" else if (piece.turns.isNotEmpty()) " · " + tr("명령 ${piece.commands}개 · ${time(piece.seconds)}", "${piece.commands} command(s) · ${time(piece.seconds)}")
             else " · " + tr("${time(piece.seconds)} / 제한 ${minutes(Parallel.TIME_LIMIT)}", "${time(piece.seconds)} of ${minutes(Parallel.TIME_LIMIT)}")
-            Meta("$state$used · ${piece.model.substringAfter('/')} · ${if (open) tr("접기", "hide") else tr("펼치기", "show")}", maxLines = 2, strong = piece.ok)
+            Meta("$state$used · ${piece.answer.model.ifEmpty { piece.model }.substringAfter('/')} · ${if (open) tr("접기", "hide") else tr("펼치기", "show")}", maxLines = 2, strong = piece.ok)
             if (piece.done && error != null && !stopped) ErrorText(error)
         }
         if (open) {
             val inset = Modifier.padding(horizontal = 14.dp)
-            Hint(piece.task, inset)
+            if (piece.retest.isEmpty() || !vm.sshCovered) Hint(piece.task, inset)
+            if (piece.from.isNotEmpty()) Meta(tr("알려진 사실에서 시작한 일", "Started from a reported fact"), inset)
             if (vm.sshCovered && piece.showsSsh) return@Column Box(inset.padding(bottom = 10.dp)) { LockedBlock(vm) }
             Turns(vm, piece.turns)
             AnswerText(vm, remember(piece.answer.content) { parseSegments(piece.answer.content) }, inset, request = null)
