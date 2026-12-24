@@ -33,6 +33,7 @@ import com.nodus.app.data.Personalization
 import com.nodus.app.data.Piece
 import com.nodus.app.data.PrefsStore
 import com.nodus.app.data.Role
+import com.nodus.app.data.WhitelistMode
 import com.nodus.app.data.SessionStore
 import com.nodus.app.data.ServerMap
 import com.nodus.app.data.SshLog
@@ -53,6 +54,7 @@ import com.nodus.app.logic.Segment
 import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.Splitter
 import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.Whitelist
 import com.nodus.app.logic.artifactFileName
 import com.nodus.app.logic.fencedAs
 import com.nodus.app.logic.find
@@ -1011,7 +1013,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             alert = Alert(problem.orEmpty(), if (server == null) AlertAction.SETTINGS else AlertAction.NONE)
             return
         }
-        val wanted = SshApproval(command, Danger.reasons(command), server, ask, typed)
+        // 허용 목록: 전체 차단이면 막고, 경고만이면 창에 경고를 띄워 한 번 더 확인받는다. 끄기면 offLimits가 비어 있다.
+        val offLimits = Whitelist.offLimits(command, settings)
+        if (offLimits.isNotEmpty() && settings.whitelistMode == WhitelistMode.BLOCK) {
+            alert = Alert(Whitelist.blocked(offLimits))
+            return
+        }
+        val warn = if (offLimits.isNotEmpty()) listOf(Whitelist.warning(offLimits)) else emptyList()
+        val wanted = SshApproval(command, Danger.reasons(command) + warn, server, ask, typed)
         if (typed || wanted.dangers.isNotEmpty()) approval = wanted else runSsh(wanted)
     }
 
@@ -1044,6 +1053,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (busy || approval != null || alert != null) return
+        // 허용 목록 전체 차단이면 자동 실행도 막고, 왜 안 했는지 기록을 남긴다. 경고만/끄기면 그대로 실행한다.
+        val offLimits = Whitelist.offLimits(command, settings)
+        if (offLimits.isNotEmpty() && settings.whitelistMode == WhitelistMode.BLOCK) {
+            addNotice(Whitelist.blocked(offLimits))
+            return
+        }
         runSsh(SshApproval(command, Danger.reasons(command), server, ask = true, typed = false, auto = true))
     }
 

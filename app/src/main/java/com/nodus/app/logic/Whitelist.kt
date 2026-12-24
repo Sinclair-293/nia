@@ -2,6 +2,7 @@ package com.nodus.app.logic
 
 import com.nodus.app.data.AppSettings
 import com.nodus.app.data.WhitelistMode
+import com.nodus.app.tr
 
 /**
  * SSH로 실행하는 네트워크 명령(nmap, curl 등)이 건드릴 대상을 허용 목록과 견준다.
@@ -44,6 +45,18 @@ object Whitelist {
         if (settings.whitelistMode == WhitelistMode.OFF) return emptyList()
         return scan(command, settings.sshWhitelist, settings.activeSsh?.host)
     }
+
+    /** 경고만(WARN) 모드에서 창에 띄울 한 줄 */
+    fun warning(hosts: List<String>): String = tr(
+        "허용 목록에 없는 대상: ${hosts.joinToString(", ")}",
+        "Target not in your allow list: ${hosts.joinToString(", ")}",
+    )
+
+    /** 전체 차단(BLOCK) 모드에서 실행을 막았을 때의 안내 */
+    fun blocked(hosts: List<String>): String = tr(
+        "허용 목록 밖 대상이라 실행하지 않았습니다: ${hosts.joinToString(", ")}. 설정 > SSH > 허용 목록에서 바꿀 수 있습니다.",
+        "Not run: target outside your allow list: ${hosts.joinToString(", ")}. Change it in Settings > SSH > Allow list.",
+    )
 
     /** OFF 여부와 상관없이 순수하게 검사한다(테스트·미리보기용). 허용 목록 밖 대상들을 중복 없이 돌려준다. */
     fun scan(command: String, allowed: List<String>, serverHost: String?): List<String> {

@@ -16,11 +16,13 @@ import com.nodus.app.data.Role
 import com.nodus.app.data.ServerMap
 import com.nodus.app.data.SshServer
 import com.nodus.app.data.Verdict
+import com.nodus.app.data.WhitelistMode
 import com.nodus.app.logic.Evidence
 import com.nodus.app.logic.MergeCheck
 import com.nodus.app.logic.Pieces
 import com.nodus.app.logic.Planner
 import com.nodus.app.logic.Refiner
+import com.nodus.app.logic.Whitelist
 import com.nodus.app.logic.PromptBuilder
 import com.nodus.app.logic.ReasoningEffort
 import com.nodus.app.logic.SearchMode
@@ -843,10 +845,17 @@ class ParallelWork(
                 board?.post(answer.content, turns)
                 asked = ""
                 val command = Ssh.requested(answer.content, auto = true)
-                val output = ChatMessage(role = Role.NOTICE, content = if (command == null) Pieces.notRun() else Ssh.started(command))
+                // 허용 목록 전체 차단이면 실행하지 않고, 그 이유를 결과로 남겨 Worker가 다음 명령을 고치게 한다.
+                val blocked = command?.takeIf { request.settings.whitelistMode == WhitelistMode.BLOCK }
+                    ?.let { Whitelist.offLimits(it, request.settings) }?.takeIf { it.isNotEmpty() }
+                val output = ChatMessage(role = Role.NOTICE, content = when {
+                    command == null -> Pieces.notRun()
+                    blocked != null -> Whitelist.blocked(blocked)
+                    else -> Ssh.started(command)
+                })
                 add(answer, output)
                 val finished = try {
-                    command != null && shell.run(command, folder) { shown -> replace(output.copy(content = shown)) }
+                    command != null && blocked == null && shell.run(command, folder) { shown -> replace(output.copy(content = shown)) }
                 } catch (e: IOException) {
                     // 시작도 못 했으면 과정에서 빼서, 다시 실행할 때 명령부터 다시 받는다. 실행했으면 출력을 보내지 않고 남겨 둔다.
                     if (turns.last().content != output.content) return stopped(e.message.orEmpty())

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.data.SshServer
+import com.nodus.app.data.WhitelistMode
 import com.nodus.app.logic.Evidence
 import com.nodus.app.logic.ServerSetup
 import com.nodus.app.logic.Ssh
@@ -147,6 +148,7 @@ fun SshSection(vm: ChatViewModel) {
                 SoftButton({ vm.screen = Screen.SSH_LOG }) { Text(tr("실행 기록", "Command log")) }
                 SoftButton({ reading = true }) { Text(tr("개인정보 처리·위험 안내 보기", "Privacy & risks")) }
             }
+            WhitelistSettings(vm)
         } else if (vm.settings.ssh != null) {
             Hint(tr("꺼져 있어 접속하지 않습니다. 등록한 서버는 남아 있으며, 지우려면 켠 뒤 삭제하세요.", "Off, so no connections are made. The registered server is kept. To erase it, turn SSH on and delete it."))
         }
@@ -155,6 +157,39 @@ fun SshSection(vm: ChatViewModel) {
     if (vm.covered) return
     if (reading) Agreement(vm, on, { reading = false }) { vm.setSshEnabled(true) }
     vm.ssh.offered?.let { HostKeyDialog(vm, it) }
+}
+
+/** 네트워크 명령(nmap·curl 등)의 대상을 허용 목록으로 제한하는 설정. 앱이 막는 벽이 아니라 사용자가 켜고 끄는 보조 장치다. */
+@Composable
+private fun WhitelistSettings(vm: ChatViewModel) {
+    val s = vm.settings
+    val mode = s.whitelistMode
+    var text by remember(s.sshWhitelist) { mutableStateOf(s.sshWhitelist.joinToString("\n")) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(tr("허용 목록 (네트워크 명령 대상)", "Allow list (network command targets)"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Choices {
+            WhitelistMode.entries.forEach { m -> Choice(mode == m, { vm.updateSettings { it.copy(sshWhitelistMode = m.name) } }, m.label) }
+        }
+        if (mode == WhitelistMode.OFF) {
+            Hint(tr("끄면 대상을 제한하지 않습니다(기본값).", "Off means no target restriction (default)."))
+        } else {
+            Field(
+                value = text,
+                onValueChange = { entered ->
+                    text = entered
+                    vm.updateSettings { it.copy(sshWhitelist = entered.lines().map(String::trim).filter(String::isNotEmpty)) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(tr("허용할 IP·도메인·CIDR (한 줄에 하나)", "Allowed IPs, domains, CIDRs (one per line)")) },
+                placeholder = { Text("10.0.0.0/24\nexample.com\n203.0.113.5") },
+                minLines = 3,
+            )
+            Hint(tr(
+                "nmap·curl·ssh 같은 네트워크 명령의 대상만 검사합니다. 등록한 서버와 localhost는 늘 허용합니다. 셸을 완전히 해석하진 않는 보조 장치이며, 전체 차단은 자동 실행과 병렬 Worker에도 적용됩니다.",
+                "Checks only the target of network commands like nmap, curl, and ssh. Your registered server and localhost are always allowed. This is a best-effort helper, not a full shell parser; Block also applies to auto-run and parallel workers.",
+            ))
+        }
+    }
 }
 
 /** 모두 읽을 수 있게 스크롤되는 안내. 동의해야만 켜진다. */
