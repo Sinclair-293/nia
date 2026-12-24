@@ -7,11 +7,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nodus.app.data.AppSettings
 import com.nodus.app.data.CatalogStore
+import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.ModelInfo
 import com.nodus.app.logic.DataPolicy
 import com.nodus.app.logic.MAX_FALLBACKS
 import com.nodus.app.logic.NoRetentionModels
 import com.nodus.app.logic.SearchMode
+import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.find
 import com.nodus.app.logic.freeFallbacks
 import com.nodus.app.logic.isFree
@@ -115,6 +117,13 @@ class ModelCatalog(
 
     /** 검색할지를 모델에게 맡길 수 있는 요청인지. 도구를 모르는 모델이 하나라도 섞이면 질문마다 검색하는 방식을 쓴다. */
     fun canSearchByTool(models: List<String>): Boolean = models.all { !it.trim().endsWith(":online") && find(it)?.tools == true }
+
+    /** 질문이 아닌 것을 보낼 때 쓸 설정. 앱이 대신 검색하지 않고, 모델이 스스로 검색할 수 있으면 맡긴다. 질문이면 그대로다. */
+    fun searchSettings(settings: AppSettings, messages: List<ChatMessage>, models: List<String>, more: Boolean = false): AppSettings {
+        if (settings.searchMode == SearchMode.OFF || WebSearch.asked(messages, more)) return settings
+        val byTool = directProvider(models.first(), settings) == null && canSearchByTool(models)
+        return settings.copy(webSearch = (if (byTool) SearchMode.AUTO else SearchMode.OFF).name)
+    }
 
     /** 병렬 작업의 조각을 맡았을 때 스스로 웹을 검색하고 문서를 읽을 수 있는 모델인지 */
     fun reachesWeb(model: String): Boolean = directProvider(model) == null && canSearchByTool(listOf(model))

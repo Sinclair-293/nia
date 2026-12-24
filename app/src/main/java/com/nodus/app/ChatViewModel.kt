@@ -931,7 +931,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         isReview: Boolean = false,
     ) {
         val session = current
-        val plan = check.plan(kept + extra, route, if (isReview) FollowUp.reviewSettings(settings) else settings) ?: return
+        val wanted = models.searchSettings(if (isReview) FollowUp.reviewSettings(settings) else settings, kept, route)
+        val plan = check.plan(kept + extra, route, wanted) ?: return
         // 아직 목록에 없는 새 갈래에서도 다시 생성할 수 있다.
         chats.moveToFront(session.copy(messages = kept))
         // 내용 없이 오류로 끝난 답변은 남겨 둘 이유가 없다.
@@ -945,7 +946,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val cut = session.messages.lastOrNull()?.takeIf { it.role == Role.ASSISTANT && it.error != null && it.content.isNotBlank() && it.parallel == null } ?: return@afterCheck
         val route = listOf(models.slugOf(cut.model))
         val extra = listOf(ChatMessage(role = Role.USER, content = FollowUp.CONTINUE))
-        val plan = check.plan(session.messages + extra, route) ?: return@afterCheck
+        val plan = check.plan(session.messages + extra, route, models.searchSettings(settings, session.messages, route, more = true)) ?: return@afterCheck
         generate(session.id, route, plan, Turn(extra = extra, base = cut))
     }
 
@@ -1115,7 +1116,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (message == null || busy || result() == null) return@check
             val before = session.messages.dropLast(1)
             val route = routeFor(before + message)
-            val plan = check.plan(before + message, route) ?: return@check
+            val plan = check.plan(before + message, route, models.searchSettings(settings, before + message, route)) ?: return@check
             chats.moveToFront(session.copy(messages = before))
             chats.append(session.id, message)
             secrets.onSent()

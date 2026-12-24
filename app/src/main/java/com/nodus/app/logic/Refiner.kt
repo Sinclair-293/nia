@@ -2,7 +2,6 @@ package com.nodus.app.logic
 
 import com.google.gson.JsonObject
 import com.nodus.app.data.Asset
-import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.Correction
 import com.nodus.app.data.Criteria
 import com.nodus.app.data.Parallel

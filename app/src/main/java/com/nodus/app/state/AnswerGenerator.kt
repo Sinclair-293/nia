@@ -14,6 +14,7 @@ import com.nodus.app.logic.ReasoningEffort
 import com.nodus.app.logic.RefusalDetector
 import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.SpendPlanner
+import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.find
 import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.reasoningFor
@@ -110,7 +111,12 @@ class AnswerGenerator(
 
     /** 모델이 거절하고 [models]에 예비 모델이 있으면 첫 예비 모델로 한 번 더 받는다. */
     private suspend fun receive(sessionId: String, models: List<String>, plan: SpendPlanner.Plan.Send, turn: Turn) {
-        val settings = config.settings.let { if (turn.review) FollowUp.reviewSettings(it) else it }
+        val settings = catalog.searchSettings(
+            config.settings.let { if (turn.review) FollowUp.reviewSettings(it) else it },
+            chats.messages(sessionId),
+            models,
+            more = turn.base != null,
+        )
         val primary = models.first()
         val fallbacks = if (plan.alone) emptyList() else models.drop(1)
         val first = Attempt(settings, sessionId, primary, fallbacks, plan, turn).run()
@@ -158,6 +164,7 @@ class AnswerGenerator(
         private val info = catalog.find(model)
         private val system = PromptBuilder.build(settings, config.personalization, config.autoRun())
         private val history = chats.messages(sessionId) + turn.extra
+        private val asked = WebSearch.asked(chats.messages(sessionId), more = turn.base != null)
 
         /**
          * 서버가 이미지를 못 읽는 예비 모델로 넘기면 오류가 나므로 그런 모델은 목록에서 뺀다.
@@ -233,7 +240,8 @@ class AnswerGenerator(
 
         private fun requestBody(options: Options): JsonObject {
             val request = ChatRequest.build(
-                settings = settings,
+                // 모델이 도구를 거부했어도, 질문이 아닌 것으로는 검색하지 않는다.
+                settings = if (options.searchTool || asked) settings else settings.copy(webSearch = SearchMode.OFF.name),
                 model = model,
                 fallbacks = routed,
                 systemPrompt = system,

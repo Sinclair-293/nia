@@ -1,6 +1,8 @@
 package com.nodus.app.logic
 
 import com.nodus.app.data.AppSettings
+import com.nodus.app.data.ChatMessage
+import com.nodus.app.data.Role
 import com.nodus.app.tr
 
 /** 답변할 때 웹을 검색할지. */
@@ -21,6 +23,13 @@ enum class SearchMode(private val ko: String, private val en: String, private va
 val AppSettings.searchMode: SearchMode get() = SearchMode.of(webSearch)
 
 object WebSearch {
+    /**
+     * 사용자가 물은 것에 답하는 요청인지. 명령의 출력을 보내거나 잘린 답변을 이어 쓸 때는 질문이 없어, 질문마다 검색하면 출력이 검색어가 된다.
+     * @param more 잘린 답변을 이어 쓰는지
+     */
+    fun asked(messages: List<ChatMessage>, more: Boolean): Boolean =
+        !more && messages.lastOrNull { it.role == Role.USER }?.content?.startsWith(Ssh.PREFIX) != true
+
     /** 요청 하나에서 모델이 검색할 수 있는 횟수와 받을 수 있는 결과 수 */
     const val MAX_SEARCHES = 3
     const val MAX_RESULTS = 15
