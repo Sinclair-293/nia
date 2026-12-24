@@ -19,9 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Redo
-import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -126,8 +123,8 @@ fun CodeEditor(state: ArtifactState) {
             Modifier.fillMaxWidth().background(Palette.Raised).horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ToolIcon(Icons.AutoMirrored.Rounded.Undo, tr("실행 취소", "Undo"), state.canUndo, state::undo)
-            ToolIcon(Icons.AutoMirrored.Rounded.Redo, tr("다시 실행", "Redo"), state.canRedo, state::redo)
+            ToolIcon(Glyphs.Undo, tr("실행 취소", "Undo"), state.canUndo, state::undo)
+            ToolIcon(Glyphs.Redo, tr("다시 실행", "Redo"), state.canRedo, state::redo)
             // 384dp 폭(S24+ 기본 설정)에서 모든 키가 스크롤 없이 보이는 크기
             val key = if (LocalLayout.current == Layout.PHONE) 28 else 44
             ToolKey("Tab", key + 8) { state.insert(EDITOR_TAB) }

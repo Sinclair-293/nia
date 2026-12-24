@@ -23,10 +23,7 @@ androidx.compose.foundation:foundation-layout
 androidx.compose.foundation:foundation-layout-android
 androidx.compose.material3:material3
 androidx.compose.material3:material3-android
-androidx.compose.material:material-icons-core
-androidx.compose.material:material-icons-core-android
 androidx.compose.material:material-icons-extended
-androidx.compose.material:material-icons-extended-android
 androidx.compose.material:material-ripple
 androidx.compose.material:material-ripple-android
 androidx.compose.runtime:runtime

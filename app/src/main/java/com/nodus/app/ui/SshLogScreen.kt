@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,7 +47,7 @@ fun SshLogScreen(vm: ChatViewModel) {
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(close) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("뒤로", "Back")) }
+                IconButton(close) { Icon(Glyphs.ArrowBack, tr("뒤로", "Back")) }
                 Text(tr("SSH 실행 기록", "SSH command log"), Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
                 if (entries.isNotEmpty()) TextAction(tr("모두 지우기", "Delete all"), color = Palette.Error) { clearing = true }
             }

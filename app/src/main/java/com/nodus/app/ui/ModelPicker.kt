@@ -13,10 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -102,7 +98,7 @@ fun ModelDropdown(
                 "Search models (${results.size}/${vm.catalog.size})",
             ), Modifier.weight(1f), singleLine = true, color = Palette.Button)
             IconButton({ vm.refreshModels(manual = true) }, Modifier.size(44.dp), enabled = !vm.loadingModels) {
-                Icon(Icons.Rounded.Refresh, tr("목록 새로고침", "Refresh list"), Modifier.size(18.dp))
+                Icon(Glyphs.Refresh, tr("목록 새로고침", "Refresh list"), Modifier.size(18.dp))
             }
         }
         Row(Modifier.width(width).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -156,7 +152,7 @@ private fun ModelRow(vm: ChatViewModel, model: ModelInfo, selected: Boolean, sho
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 ModelName(model.id, Modifier.weight(1f, fill = false), enabled = usable)
                 if (!usable) {
-                    Icon(Icons.Rounded.Lock, tr("사용 불가", "Not available"), Modifier.padding(start = 6.dp).size(13.dp), tint = Palette.Faint)
+                    Icon(Glyphs.Lock, tr("사용 불가", "Not available"), Modifier.padding(start = 6.dp).size(13.dp), tint = Palette.Faint)
                 }
             }
             if (usable && model.contextLength > 0) {

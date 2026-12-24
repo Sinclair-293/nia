@@ -25,11 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -111,7 +106,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                 }
                 Column {
                     Row(Modifier.height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SmallIcon(Icons.Rounded.Close, tr("닫기", "Close"), onClick = vm::closeArtifact)
+                        SmallIcon(Glyphs.Close, tr("닫기", "Close"), onClick = vm::closeArtifact)
                         Text(
                             state.title + if (state.modified) tr(" (수정됨)", " (edited)") else "",
                             Modifier.weight(1f).padding(horizontal = 8.dp),
@@ -123,12 +118,12 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                         )
                         if (!narrow) actions()
                         if (tab == ArtifactTab.PREVIEW && document != null) {
-                            SmallIcon(Icons.Rounded.Refresh, tr("미리보기 새로고침", "Refresh preview")) { reload++ }
+                            SmallIcon(Glyphs.Refresh, tr("미리보기 새로고침", "Refresh preview")) { reload++ }
                         }
-                        SmallIcon(Icons.Rounded.Download, tr("Download 폴더에 저장", "Save to Download folder")) {
+                        SmallIcon(Glyphs.Download, tr("Download 폴더에 저장", "Save to Download folder")) {
                             save(state.link?.name ?: artifactFileName(state.language, LocalDateTime.now()), state.code)
                         }
-                        SmallIcon(Icons.Rounded.ContentCopy, tr("코드 복사", "Copy code")) { copy(state.code) }
+                        SmallIcon(Glyphs.ContentCopy, tr("코드 복사", "Copy code")) { copy(state.code) }
                     }
                     if (narrow) Row(Modifier.padding(start = 8.dp)) { actions() }
                 }

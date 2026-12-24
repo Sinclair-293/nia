@@ -19,15 +19,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.CallSplit
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.KeyboardDoubleArrowUp
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -100,7 +91,7 @@ fun UserBubble(vm: ChatViewModel, message: ChatMessage, onBranch: (() -> Unit)?)
                 Alignment.CenterEnd,
             ) {
                 Icon(
-                    Icons.AutoMirrored.Rounded.CallSplit,
+                    Glyphs.CallSplit,
                     tr("수정/분기", "Edit/branch"),
                     Modifier.padding(end = 4.dp).size(16.dp),
                     tint = if (onBranch != null) Palette.Faint else Palette.Disabled,
@@ -187,23 +178,23 @@ private fun AnswerActions(vm: ChatViewModel, message: ChatMessage, editable: Boo
     val written = message.content.isNotBlank()
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (written) {
-            SmallIcon(Icons.Rounded.ContentCopy, tr("답변 복사", "Copy answer")) { vm.revealSsh(message.showsSsh) { copy(message.content) } }
-            SmallIcon(Icons.Rounded.Share, tr("답변 공유", "Share answer")) { vm.revealSsh(message.showsSsh) { share(message.content) } }
+            SmallIcon(Glyphs.ContentCopy, tr("답변 복사", "Copy answer")) { vm.revealSsh(message.showsSsh) { copy(message.content) } }
+            SmallIcon(Glyphs.Share, tr("답변 공유", "Share answer")) { vm.revealSsh(message.showsSsh) { share(message.content) } }
         }
         if (editable) {
-            SmallIcon(Icons.Rounded.Refresh, tr("다시 생성", "Regenerate"), onClick = vm::regenerate)
+            SmallIcon(Glyphs.Refresh, tr("다시 생성", "Regenerate"), onClick = vm::regenerate)
             EscalateButton(vm)
         }
         Spacer(Modifier.weight(1f))
         val pages = message.versions.size + 1
         if (pages > 1) {
             val at = message.versionIndex
-            SmallIcon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, tr(
+            SmallIcon(Glyphs.KeyboardArrowLeft, tr(
                 "이전 답변",
                 "Previous answer",
             ), enabled = at > 0 && !vm.busy) { vm.showVersion(message, at - 1) }
             Meta("${at + 1}/$pages", strong = true)
-            SmallIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, tr("다음 답변", "Next answer"), enabled = at < pages - 1 && !vm.busy) {
+            SmallIcon(Glyphs.KeyboardArrowRight, tr("다음 답변", "Next answer"), enabled = at < pages - 1 && !vm.busy) {
                 vm.showVersion(message, at + 1)
             }
         }
@@ -219,7 +210,7 @@ private fun EscalateButton(vm: ChatViewModel) {
     var open by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     Box {
-        SmallIcon(Icons.Rounded.KeyboardDoubleArrowUp, tr("에스컬레이션", "Escalate")) { open = true }
+        SmallIcon(Glyphs.KeyboardDoubleArrowUp, tr("에스컬레이션", "Escalate")) { open = true }
         Menu(open, { open = false }) {
             val target = vm.settings.escalationModel
             if (target.isNotBlank()) {

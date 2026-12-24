@@ -3,9 +3,6 @@ package com.nodus.app.ui
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -51,10 +48,10 @@ fun MemoryScreen(vm: ChatViewModel) {
                 Surface(color = Palette.Raised, contentColor = Palette.Text, shape = ControlShape) {
                     Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(item.text, Modifier.weight(1f).padding(vertical = 10.dp), fontSize = 14.sp)
-                        IconButton({ editing = item }) { Icon(Icons.Rounded.Edit, tr("수정", "Edit")) }
+                        IconButton({ editing = item }) { Icon(Glyphs.Edit, tr("수정", "Edit")) }
                         IconButton({
                             vm.updatePersonalization { it.copy(memories = it.memories.filterNot { m -> m.id == item.id }) }
-                        }) { Icon(Icons.Rounded.Delete, tr("삭제", "Delete")) }
+                        }) { Icon(Glyphs.Delete, tr("삭제", "Delete")) }
                     }
                 }
             }

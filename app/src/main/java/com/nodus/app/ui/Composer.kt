@@ -29,15 +29,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.AltRoute
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DocumentScanner
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -114,10 +105,10 @@ fun Composer(vm: ChatViewModel) {
                 },
             )
             if (vm.busy) {
-                MainButton(Icons.Rounded.Stop, tr("중단", "Stop"), Palette.Danger, onClick = vm::stop)
+                MainButton(Glyphs.Stop, tr("중단", "Stop"), Palette.Danger, onClick = vm::stop)
             } else {
                 val ready = !vm.preparing && (vm.input.isNotBlank() || vm.pending.isNotEmpty())
-                MainButton(Icons.AutoMirrored.Rounded.Send, tr("전송", "Send"), Palette.Accent, ready, vm::send)
+                MainButton(Glyphs.Send, tr("전송", "Send"), Palette.Accent, ready, vm::send)
             }
         }
         ToolRow(vm)
@@ -162,13 +153,13 @@ private fun PendingFiles(vm: ChatViewModel) {
                     if (file.isImage) Thumbnail(vm, file, Modifier.padding(end = 8.dp).size(28.dp).clip(RoundedCornerShape(4.dp)))
                     Text(file.name, fontSize = 13.sp, maxLines = 1)
                     Meta(formatSize(file.size), Modifier.padding(start = 8.dp))
-                    SmallIcon(Icons.Rounded.Close, tr("${file.name} 첨부 삭제", "Remove ${file.name}"), enabled = !vm.sending) { vm.detach(file) }
+                    SmallIcon(Glyphs.Close, tr("${file.name} 첨부 삭제", "Remove ${file.name}"), enabled = !vm.sending) { vm.detach(file) }
                 }
             }
         }
         if (vm.attaching) {
             Text(tr("파일 읽는 중", "Reading file"), fontSize = 12.sp, color = Palette.Muted)
-            SmallIcon(Icons.Rounded.Close, tr("파일 읽기 취소", "Stop reading the file"), onClick = vm::cancelAttach)
+            SmallIcon(Glyphs.Close, tr("파일 읽기 취소", "Stop reading the file"), onClick = vm::cancelAttach)
         }
         if (vm.scanning) Text(tr("사진에서 글자 읽는 중", "Reading text from photo"), fontSize = 12.sp, color = Palette.Muted)
     }
@@ -182,7 +173,7 @@ private fun ToolRow(vm: ChatViewModel) {
         vm.attach(it)
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        SmallIcon(Icons.Rounded.AttachFile, tr("파일 첨부", "Attach file"), enabled = !vm.preparing) { picker.launch("*/*") }
+        SmallIcon(Glyphs.AttachFile, tr("파일 첨부", "Attach file"), enabled = !vm.preparing) { picker.launch("*/*") }
         ScanButton(vm)
         SearchButton(vm)
         // 폰에서는 버튼 옆에 다 들어가지 않아 입력창 위에 따로 보여 준다.
@@ -191,7 +182,7 @@ private fun ToolRow(vm: ChatViewModel) {
             val typed = vm.input.isNotBlank() && !vm.preparing
             TextAction(tr("에러 분석", "Analyze error"), typed, onClick = vm::analyzeInput)
             TextAction(tr("압축 전송", "Compress & send"), typed, onClick = vm::compressAndSend)
-            if (vm.settings.parallel) SmallIcon(Icons.AutoMirrored.Rounded.AltRoute, tr("병렬 작업", "Parallel"), enabled = typed, onClick = vm::splitAndSend)
+            if (vm.settings.parallel) SmallIcon(Glyphs.AltRoute, tr("병렬 작업", "Parallel"), enabled = typed, onClick = vm::splitAndSend)
         }
     }
 }
@@ -250,7 +241,7 @@ private fun ScanButton(vm: ChatViewModel) {
         }
     }
     Box {
-        SmallIcon(Icons.Rounded.DocumentScanner, tr("OCR 스캔", "OCR scan"), enabled = !vm.preparing && !vm.compressing) { open = true }
+        SmallIcon(Glyphs.DocumentScanner, tr("OCR 스캔", "OCR scan"), enabled = !vm.preparing && !vm.compressing) { open = true }
         Menu(open, { open = false }) {
             DropdownMenuItem({ Text(tr(
                 "카메라로 촬영",
@@ -272,7 +263,7 @@ private fun SearchButton(vm: ChatViewModel) {
     val on = mode != SearchMode.OFF
     var open by remember { mutableStateOf(false) }
     Box {
-        SmallIcon(Icons.Rounded.TravelExplore, tr(
+        SmallIcon(Glyphs.TravelExplore, tr(
             "웹 검색 ${mode.label}",
             "Web search: ${mode.label}",
         ), if (on) Palette.Highlight else Palette.Muted) { open = true }

@@ -12,11 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -75,7 +70,7 @@ fun HistoryPanel(vm: ChatViewModel, close: () -> Unit) {
                 },
                 modifier = Modifier.weight(1f),
             ) {
-                Icon(Icons.Rounded.Add, null, Modifier.size(20.dp))
+                Icon(Glyphs.Add, null, Modifier.size(20.dp))
                 Text(tr("새 대화", "New chat"), Modifier.padding(start = 8.dp))
             }
             SoftButton({
@@ -137,7 +132,7 @@ private fun SessionRow(session: ChatSession, query: String, hideSsh: Boolean, se
                     strong = selected,
                 )
             }
-            if (session.pinned) Icon(Icons.Rounded.PushPin, tr("고정됨", "Pinned"), Modifier.size(14.dp), tint = Palette.Highlight)
+            if (session.pinned) Icon(Glyphs.PushPin, tr("고정됨", "Pinned"), Modifier.size(14.dp), tint = Palette.Highlight)
             menu()
         }
     }
@@ -149,7 +144,7 @@ private fun SessionMenu(vm: ChatViewModel, session: ChatSession, onRename: () ->
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ open = true }) {
-            Icon(Icons.Rounded.MoreVert, tr("대화 메뉴", "Chat menu"), Modifier.size(20.dp), tint = Palette.Faint)
+            Icon(Glyphs.MoreVert, tr("대화 메뉴", "Chat menu"), Modifier.size(20.dp), tint = Palette.Faint)
         }
         Menu(open, { open = false }) {
             @Composable

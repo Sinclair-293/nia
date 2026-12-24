@@ -15,11 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountTree
-import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -68,7 +63,7 @@ private val ONE_LINE_WIDTH = 690.dp
 @Composable
 private fun TitleRow(vm: ChatViewModel, onMenu: () -> Unit, middle: (@Composable RowScope.() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onMenu, Modifier.size(44.dp)) { Icon(Icons.Rounded.Menu, tr("대화 목록", "Chat list"), Modifier.size(20.dp)) }
+        IconButton(onMenu, Modifier.size(44.dp)) { Icon(Glyphs.Menu, tr("대화 목록", "Chat list"), Modifier.size(20.dp)) }
         Text(
             "Nodus",
             Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
@@ -79,10 +74,10 @@ private fun TitleRow(vm: ChatViewModel, onMenu: () -> Unit, middle: (@Composable
         middle?.invoke(this)
         BalanceText(vm, if (middle == null) Modifier.weight(1f) else Modifier)
         IconButton(vm.github::openSheet, Modifier.size(44.dp)) {
-            Icon(Icons.Rounded.AccountTree, "GitHub", Modifier.size(20.dp))
+            Icon(Glyphs.AccountTree, "GitHub", Modifier.size(20.dp))
         }
         IconButton({ vm.screen = Screen.SETTINGS }, Modifier.size(44.dp)) {
-            Icon(Icons.Rounded.Settings, tr("설정", "Settings"), Modifier.size(20.dp))
+            Icon(Glyphs.Settings, tr("설정", "Settings"), Modifier.size(20.dp))
         }
     }
 }
@@ -159,7 +154,7 @@ private fun QuickChip(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Icon(Icons.Rounded.ArrowDropDown, description, Modifier.size(18.dp), tint = Palette.Faint)
+            Icon(Glyphs.ArrowDropDown, description, Modifier.size(18.dp), tint = Palette.Faint)
         }
     }
 }

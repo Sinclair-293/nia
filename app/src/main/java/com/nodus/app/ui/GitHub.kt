@@ -17,8 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -83,7 +81,7 @@ fun GitHubSheet(vm: ChatViewModel) {
                     ModelName(s.githubRepo, size = 15.sp)
                     Meta(if (github.loading) tr("불러오는 중", "Loading") else s.githubBranch)
                 }
-                SmallIcon(Icons.Rounded.Refresh, tr("파일 목록 새로고침", "Refresh file list"), enabled = !github.loading, onClick = github::refresh)
+                SmallIcon(Glyphs.Refresh, tr("파일 목록 새로고침", "Refresh file list"), enabled = !github.loading, onClick = github::refresh)
             }
             var query by remember { mutableStateOf("") }
             val results = remember(github.paths, query) { searchPaths(github.paths, query) }

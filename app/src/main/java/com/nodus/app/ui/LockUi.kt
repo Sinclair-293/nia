@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -166,7 +164,7 @@ private fun LockFace(vm: ChatViewModel) = Box(
     contentAlignment = Alignment.Center,
 ) {
     Column(Modifier.padding(24.dp), Arrangement.spacedBy(18.dp), Alignment.CenterHorizontally) {
-        Icon(Icons.Rounded.Lock, null, tint = Palette.Muted)
+        Icon(Glyphs.Lock, null, tint = Palette.Muted)
         Text(tr("Nodus 잠김", "Nodus is locked"), fontSize = 18.sp, color = Palette.Text)
         PrimaryButton(vm::unlock) { Text(tr("잠금 해제", "Unlock")) }
     }
