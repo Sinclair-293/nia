@@ -12,6 +12,10 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 
+/** 알림을 누르면 앱을 연다. */
+private fun openApp(context: Context): PendingIntent =
+    PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+
 /** 앱이 화면에 없을 때 답변이 끝났거나 멈출 수 있다고 알린다. 잠금 화면에 보일 수 있으므로 내용은 넣지 않는다. */
 object AnswerNotice {
     private const val CHANNEL = "answers"
@@ -28,13 +32,12 @@ object AnswerNotice {
     private fun post(context: Context, title: String) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, tr("답변 완료", "Answer finished"), NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         manager.notify(
             ID,
             Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
-                .setContentIntent(open)
+                .setContentIntent(openApp(context))
                 .setAutoCancel(true)
                 .build(),
         )
@@ -61,6 +64,7 @@ class GenerationService : Service() {
             val notification = Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(getString(R.string.app_name))
+                .setContentIntent(openApp(this))
                 .build()
             startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             awake.acquire(MAX_MS)

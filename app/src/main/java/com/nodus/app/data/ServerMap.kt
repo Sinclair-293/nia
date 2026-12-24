@@ -24,11 +24,15 @@ class ServerMap(context: Context, scope: CoroutineScope) {
     /** 서버마다, 최근에 안 것부터 */
     private var maps by mutableStateOf<Map<String, List<Asset>>>(emptyMap())
 
+    /** 파일을 읽는 사이에 지웠으면 읽은 것을 되살리지 않는다. */
+    private var erased = false
+
     init {
         scope.launch {
             val saved = withContext(io) {
                 runCatching { gson.fromJson(file.readFully().toString(Charsets.UTF_8), object : TypeToken<Map<String, List<Asset>>>() {}) }.getOrNull().orEmpty()
             }
+            if (erased) return@launch
             // 읽는 사이 더한 것이 있으면 함께 다시 저장한다.
             if (maps.isEmpty()) maps = saved
             else change(saved + maps.mapValues { (server, new) -> Evidence.merge(saved[server].orEmpty(), new.reversed(), MAX) })
@@ -48,7 +52,10 @@ class ServerMap(context: Context, scope: CoroutineScope) {
         if (new != old) change(maps + (Ssh.target(server) to new))
     }
 
-    fun clear() = change(emptyMap())
+    fun clear() {
+        erased = true
+        change(emptyMap())
+    }
 
     private fun change(new: Map<String, List<Asset>>) {
         maps = new
