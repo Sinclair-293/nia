@@ -149,11 +149,12 @@ class SshState(
         val secret = password
         cancel()
         work {
+            var registered = false
             try {
                 register(server, secret)
-            } catch (e: IOException) {
-                close() // 등록하지 못한 서버의 연결을 남겨 두지 않는다.
-                throw e
+                registered = true
+            } finally {
+                if (!registered) close() // 중단했을 때도, 등록하지 못한 서버의 연결을 남겨 두지 않는다.
             }
         }
     }
@@ -208,7 +209,7 @@ class SshState(
             try {
                 keep(client.open(server, pass.key, pass.signature))
             } catch (e: IOException) {
-                runCatching { first.revoke(pass.key) } // 쓰지 못할 키를 남겨 두지 않는다.
+                undo(first, pass.key)
                 if (e !is SshException || !e.loginFailed) throw e
                 throw SshException(tr(
                     "비밀번호로는 로그인했지만 SSH 키로는 할 수 없습니다. 서버의 sshd 설정에서 PubkeyAuthentication이 켜져 있는지 확인하세요.",
@@ -216,6 +217,9 @@ class SshState(
                 ))
             }
             return result
+        } catch (e: CancellationException) {
+            undo(first, pass.key)
+            throw e
         } finally {
             disconnect(first)
         }
@@ -399,18 +403,25 @@ class SshState(
         val renewed = try {
             opened.enroll(next.key)
             client.open(server, next.key, next.signature)
+        } catch (e: CancellationException) {
+            undo(opened, next.key)
+            disconnect(opened)
+            throw e
         } catch (e: IOException) {
-            runCatching { opened.revoke(next.key) }
+            undo(opened, next.key)
             disconnect(opened)
             throw e
         }
         config.update { it.copy(ssh = server.copy(keySlot = next.key.slot)) }
         freeSlot = next.key.slot.takeIf { !next.key.guarded }
         // 실패해도 개인키를 지우므로 서버에 남은 옛 줄로는 아무도 접속할 수 없다.
-        runCatching { renewed.revoke(old) }
-        runCatching { keyStore { delete(old.slot) } }
+        undo(renewed, old)
+        withContext(NonCancellable) { runCatching { keyStore { delete(old.slot) } } }
         return keep(renewed) // 옛 연결도 여기서 끊는다. 먼저 끊느라 기다리면, 그사이 중단했을 때 새 연결이 주인 없이 남는다.
     }
+
+    /** 쓰지 않을 키를 서버에서 지운다. 중단했을 때도 한다. */
+    private suspend fun undo(link: SshLink, key: SshKey) = withContext(NonCancellable) { runCatching { link.revoke(key) } }
 
     /** 새 연결을 앞으로 쓸 연결로 삼고 쓰던 연결은 끊는다. 접속하는 사이 잠겼거나 중단했으면 새 연결도 바로 끊는다. */
     private suspend fun keep(opened: SshLink): Line {

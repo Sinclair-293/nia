@@ -94,23 +94,39 @@ class Bpe(private val data: ByteArray) {
 
 /** 같은 글을 화면에 그릴 때마다 다시 세지 않도록 최근 결과를 기억한다. */
 object TokenCounter {
-    private const val CACHE_SIZE = 512
+    /** 명령을 많이 실행한 병렬 작업 여럿을 한꺼번에 담을 수 있는 수. 모자라면 요청마다 전부 다시 세게 된다. */
+    private const val CACHE_SIZE = 8192
+
+    /** 기억하는 글의 길이를 모두 더한 한도 */
+    private const val CACHE_CHARS = 16_000_000
 
     @Volatile
     private var bpe: Bpe? = null
-    private val cache = object : LinkedHashMap<String, Int>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>) = size > CACHE_SIZE
-    }
+    private val cache = LinkedHashMap<String, Int>(64, 0.75f, true)
+    private var cachedChars = 0
 
     fun install(value: Bpe?) {
         bpe = value
-        synchronized(cache) { cache.clear() }
+        synchronized(cache) {
+            cache.clear()
+            cachedChars = 0
+        }
     }
 
     fun count(text: String): Int {
         val engine = bpe ?: return approximate(text)
         synchronized(cache) { cache[text] }?.let { return it }
-        return engine.count(text).also { synchronized(cache) { cache[text] = it } }
+        return engine.count(text).also { remember(text, it) }
+    }
+
+    /** 오래 쓰지 않은 것부터 버린다. 방금 센 것은 아무리 길어도 남긴다. */
+    private fun remember(text: String, count: Int) = synchronized(cache) {
+        if (cache.put(text, count) == null) cachedChars += text.length
+        val oldest = cache.keys.iterator()
+        while (cache.size > 1 && (cache.size > CACHE_SIZE || cachedChars > CACHE_CHARS)) {
+            cachedChars -= oldest.next().length
+            oldest.remove()
+        }
     }
 
     /** 사전을 읽기 전에만 쓰는 어림값: ASCII 약 4자, 그 외 문자 약 1.25자를 1토큰으로 본다. */

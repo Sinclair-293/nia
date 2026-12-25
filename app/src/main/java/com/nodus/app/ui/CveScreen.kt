@@ -71,9 +71,8 @@ fun CveScreen(vm: ChatViewModel) {
                     SoftButton(cve::scan, enabled = !cve.scanning && cve.input.isNotBlank()) {
                         Text(if (cve.scanning) tr("조회 중…", "Scanning…") else tr("조회", "Scan"))
                     }
-                    if (cve.input.isNotBlank() || cve.findings != null) {
-                        SoftButton(cve::clear, enabled = !cve.scanning) { Text(tr("지우기", "Clear")) }
-                    }
+                    if (cve.scanning) SoftButton(cve::stop) { Text(tr("중단", "Stop")) }
+                    else if (cve.input.isNotBlank() || cve.findings != null) SoftButton(cve::clear) { Text(tr("지우기", "Clear")) }
                 }
                 cve.error?.let { ErrorText(it) }
                 if (cve.unread.isNotEmpty()) Hint(tr(

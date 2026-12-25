@@ -25,7 +25,9 @@ private const val BALANCE_LAG_MS = 60_000L
 private val COST_DELAYS_MS = longArrayOf(1500, 3000, 6000, 12000)
 private const val COST_RETRY_AFTER_MS = 25_000L
 private const val COST_MAX_AGE_MS = 24 * 60 * 60 * 1000L
-private const val MAX_UNSETTLED = 20
+
+/** 동시에 돌던 병렬 작업의 조각을 모두 중단해도 하나도 빠지지 않는 수 */
+private const val MAX_UNSETTLED = 500
 
 /** 이 앱의 사용액과 한도, OpenRouter의 잔액. */
 class Spending(

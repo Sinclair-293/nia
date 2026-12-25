@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -33,6 +34,9 @@ class SessionStore(context: Context) {
 
     private class Change(val session: ChatSession?)
 
+    /** 쓰고 나서 쉬는 중인지. 그사이 시킨 저장은 쉬고 나서 한꺼번에 한다. [io]에서만 쓴다. */
+    private var resting = false
+
     /** 저장하지 못한 대화. 다음에 저장할 때 함께 다시 해 본다. [io]에서만 쓴다. */
     private val unwritten = mutableMapOf<String, ChatSession>()
     private val _unsaved = MutableStateFlow(false)
@@ -41,6 +45,7 @@ class SessionStore(context: Context) {
     val unsaved: StateFlow<Boolean> get() = _unsaved
 
     suspend fun loadAll(): List<ChatSession> = withContext(io) {
+        follow()
         // 쓰는 도중 종료되면 .bak/.new만 남을 수 있어 원래 이름으로 되돌린 뒤 AtomicFile로 읽는다.
         dir.listFiles().orEmpty()
             .map { it.name.removeSuffix(".bak").removeSuffix(".new") }
@@ -56,6 +61,25 @@ class SessionStore(context: Context) {
 
     fun save(session: ChatSession) {
         asked[session.id] = Change(session)
+        scope.launch {
+            if (resting) return@launch
+            resting = true
+            try {
+                while (asked.isNotEmpty()) {
+                    val start = System.nanoTime()
+                    follow()
+                    // 긴 대화를 명령이 끝날 때마다 통째로 다시 쓰면 기기가 쉬지 못한다. 쓰는 데 걸린 시간에 맞춰 쉰다.
+                    val rest = ((System.nanoTime() - start) / 1_000_000 * REST_FACTOR).coerceAtMost(MAX_REST_MS)
+                    if (rest >= MIN_REST_MS) delay(rest)
+                }
+            } finally {
+                resting = false
+            }
+        }
+    }
+
+    /** 쉬느라 미뤄 둔 것을 지금 쓴다. 앱이 화면에서 사라질 때 부른다. */
+    fun flush() {
         scope.launch { follow() }
     }
 
@@ -87,5 +111,13 @@ class SessionStore(context: Context) {
     fun delete(id: String) {
         asked[id] = Change(null)
         scope.launch { follow() }
+    }
+
+    private companion object {
+        const val REST_FACTOR = 10
+        const val MIN_REST_MS = 500L
+
+        /** 앱이 갑자기 종료됐을 때 잃을 수 있는 시간의 한도 */
+        const val MAX_REST_MS = 3000L
     }
 }

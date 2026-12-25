@@ -164,6 +164,9 @@ class ParallelWork(
     /** Planner의 지침에 덧붙일, 맡긴 일을 Refiner가 다듬는다는 말 */
     private fun refineNote() = if (config.settings.parallelRefine) "\n\n" + Refiner.PLAN_NOTE else ""
 
+    /** 연결이 끊겨 다시 연결하고 있는지 */
+    val reconnecting: Boolean get() = call.reconnecting > 0
+
     /**
      * 판단할 요청. 보낼 수 없으면 이유를 알리고 null을 돌려준다.
      * @param server 조각이 명령을 스스로 실행할 서버. 실행하지 않으면 null이다.
@@ -216,6 +219,7 @@ class ParallelWork(
      * 새 일들을 Refiner에게 한 번에 보내 다듬는다. 보내지 못했거나 읽을 수 없으면 Planner가 적은 그대로 쓴다.
      * @param work 새 일을 더하기 전의 작업
      * @param tasks 새 일. 이미 있는 조각 뒤에 온다.
+     * @param retries 사용자가 보고 있지 않을 때 [ModelCall.Request.retries]
      * @param mayReturn 돌려보낼 수 있는지. 돌려보낸 바로 다음 계획은 다시 돌려보내지 않아, 둘이 끝없이 주고받지 않게 한다.
      * @return 시작할 일과, 그 호출의 기록. 기록의 content에는 돌려보낸 일을, error에는 다듬지 못한 이유를 적는다.
      */
@@ -226,6 +230,7 @@ class ParallelWork(
         assets: List<Asset>,
         shell: Boolean,
         mayReturn: Boolean,
+        retries: Int = 0,
         send: suspend (ModelCall.Request) -> ChatMessage,
     ): Pair<Refiner.Result, ChatMessage> {
         val asIs = Refiner.Result(tasks)
@@ -236,7 +241,7 @@ class ParallelWork(
         val plan = check.quietPlan(listOf(message), model, settings, share = 1)
             ?: return asIs to ChatMessage(role = Role.ASSISTANT, model = model, error = tr("다듬을 모델에 보낼 수 없습니다. 키, 잔액, 사용 한도, 모델이 읽을 수 있는 길이를 확인하세요.", "The refining model could not be used. Check its key, your balance and usage limit, and how much it can read."))
         val prompt = listOfNotNull(Refiner.PROMPT, Refiner.RETURN_RULE.takeIf { mayReturn }, if (shell) Refiner.SHELL_NOTE else Refiner.TEXT_NOTE).joinToString("\n\n")
-        val answer = send(ModelCall.Request(model, PromptBuilder.withLanguage(prompt), listOf(message), settings, plan, JUDGE_SECONDS))
+        val answer = send(ModelCall.Request(model, PromptBuilder.withLanguage(prompt), listOf(message), settings, plan, JUDGE_SECONDS, retries = retries))
         val note = answer.copy(content = "", reasoning = "")
         if (answer.error != null) return asIs to note
         val room = Planner.room(work.pieces)
@@ -273,7 +278,7 @@ class ParallelWork(
                 composer.deleteUnused(copies)
                 return null
             }
-            ModelCall.Request(piece.model, system, listOf(safe[i]), settings, plan, Parallel.TIME_LIMIT, draft.calls, web = shell && webOn)
+            ModelCall.Request(piece.model, system, listOf(safe[i]), settings, plan, Parallel.TIME_LIMIT, draft.calls, retries = if (shell) RETRIES else 0, web = shell && webOn)
         }
         return Ready(requests, pieces, copies)
     }
@@ -589,7 +594,7 @@ class ParallelWork(
         val request = ModelCall.Request(model, PromptBuilder.withLanguage(prompt), listOf(message), settings, plan, JUDGE_SECONDS, retries = RETRIES)
         val id = UUID.randomUUID().toString()
         fun note(call: ChatMessage, reason: String = "") = changeWork(sessionId, messageId) { work ->
-            work.copy(plans = work.plans.map { if (it.id == id) call.copy(content = reason, reasoning = "", cost = it.cost ?: call.cost) else it })
+            work.copy(plans = work.plans.map { if (it.id == id) call.copy(content = reason, reasoning = "", cost = fullCost(it, call)) else it })
         }
         changeWork(sessionId, messageId) { it.copy(planning = true, plans = it.plans + ChatMessage(id = id, role = Role.ASSISTANT, model = model)) }
         try {
@@ -643,10 +648,10 @@ class ParallelWork(
         if (now == null || !config.settings.parallelRefine || tight(sessionId, messageId, PLAN_TOKENS, running)) return Refiner.Result(tasks)
         val id = UUID.randomUUID().toString()
         fun note(call: ChatMessage) = changeWork(sessionId, messageId) { work ->
-            work.copy(refines = work.refines.map { if (it.id == id) call.copy(id = id, reasoning = "", cost = it.cost ?: call.cost) else it })
+            work.copy(refines = work.refines.map { if (it.id == id) call.copy(id = id, reasoning = "", cost = fullCost(it, call)) else it })
         }
         changeWork(sessionId, messageId) { it.copy(refining = true, refines = it.refines + ChatMessage(id = id, role = Role.ASSISTANT, model = config.settings.refineModel)) }
-        val (result, call) = refine(messages, now, tasks, known(shell, now), shell != null, mayReturn) { request ->
+        val (result, call) = refine(messages, now, tasks, known(shell, now), shell != null, mayReturn, RETRIES) { request ->
             call.run(id, request, { countRequest(sessionId, messageId) }, { late(id, it) }) { note(it.copy(content = "")) }.also { countTokens(sessionId, messageId, it, request) }
         }
         note(call)
@@ -815,7 +820,7 @@ class ParallelWork(
             val used = turns.sumOf(::ownTokens) // 이어서 하면 한도를 새로 센다.
             while (true) {
                 var history = history()
-                val next = history.sumOf(::messageTokens)
+                val next = withContext(Dispatchers.Default) { history.sumOf(::messageTokens) }
                 val share = config.settings.parallelPiece
                 val full = share > 0 && turns.sumOf(::ownTokens) - used + next * 2 >= share // 이번 것과 마무리할 것
                 val capped = turns.isNotEmpty() && tight(next)
@@ -904,7 +909,7 @@ class ParallelWork(
         }
 
         /** 보낼 대화. 요청마다 처음부터 다시 보내므로, 정한 길이를 넘으면 오래된 과정부터 줄인다. */
-        private fun history(): List<ChatMessage> {
+        private suspend fun history(): List<ChatMessage> {
             val sent = turns.map { if (it.role == Role.NOTICE) it.copy(role = Role.USER) else it }
             // 출력 뒤에 온 다른 조각의 소식은 출력과 한 메시지로 보낸다. 사용자와 AI가 번갈아 말해야만 받는 모델이 있다.
             fun build() = request.history + sent.mapIndexed { i, turn -> if (i < shortened) Pieces.shortened(turn) else turn }
@@ -915,11 +920,23 @@ class ParallelWork(
             // 처음에 받은 글은 줄일 수 없으므로, 그것이 길면 과정을 담을 자리를 따로 준다.
             val chosen = config.settings.parallelRequest.takeIf { it > 0 }?.let { maxOf(it, request.history.sumOf(::messageTokens) + it / 2) }
             val readable = catalog.find(request.model)?.contextLength?.takeIf { it > 0 }?.let { (it * FULL).toInt() }
-            val full = listOfNotNull(chosen, readable).minOrNull() ?: return build()
-            if (build().sumOf(::messageTokens) <= full) return build()
-            // 마지막 결과는 그대로 둔다.
-            while (shortened < sent.size - 1 && build().sumOf(::messageTokens) > full * ROOM) shortened++
-            return build()
+            val full = listOfNotNull(chosen, readable).minOrNull()
+            // 과정이 길면 세고 줄이는 데 오래 걸려 화면 스레드에서 하지 않는다.
+            return withContext(Dispatchers.Default) {
+                var built = build()
+                var size = built.sumOf(::messageTokens)
+                if (full != null && size > full) while (shortened < sent.size - 1 && size > full * ROOM) {
+                    // 하나 줄일 때마다 전부 다시 세지 않게 줄어든 만큼을 빼 나가고, 끝에 한 번 다시 확인한다. 마지막 결과는 그대로 둔다.
+                    var left = size.toDouble()
+                    while (shortened < sent.size - 1 && left > full * ROOM) {
+                        val turn = sent[shortened++]
+                        left -= messageTokens(turn) - messageTokens(Pieces.shortened(turn))
+                    }
+                    built = build()
+                    size = built.sumOf(::messageTokens)
+                }
+                built
+            }
         }
     }
 
@@ -934,7 +951,7 @@ class ParallelWork(
         val question = asked(sessionId, messageId).lastOrNull() ?: return
         // 도는 동안 더한 지시도 요청의 일부다. 이미 가린 글이다.
         val asked = question.content + if (work.hints.isEmpty()) "" else work.hints.joinToString("\n", "\n\n[Added later by the user]\n") { "- $it" }
-        val message = ChatMessage(role = Role.USER, content = Pieces.mergeRequest(asked, work.pieces, work.goals, work.findings, work.fixes))
+        val message = withContext(Dispatchers.Default) { ChatMessage(role = Role.USER, content = Pieces.mergeRequest(asked, work.pieces, work.goals, work.findings, work.fixes)) }
         // 긴 요청은 잘라서 보내므로, 자르기 전에 가린 것으로 다시 만든다.
         suspend fun masked() = withContext(Dispatchers.Default) {
             message.copy(content = Secrets.mask(Pieces.mergeRequest(Secrets.mask(asked), work.pieces, work.goals, work.findings, work.fixes)))
@@ -960,7 +977,7 @@ class ParallelWork(
         if (work(sessionId, messageId)?.merged != true) return
 
         // 결과를 가리고 보냈으면 가린 글과 대조한다. 가린 값을 빠진 것으로 보고 되살리면 안 된다.
-        val pieces = if (safe == message) work.pieces else work.pieces.map { it.copy(answer = it.answer.copy(content = Secrets.mask(it.answer.content))) }
+        val pieces = if (safe == message) work.pieces else withContext(Dispatchers.Default) { work.pieces.map { it.copy(answer = it.answer.copy(content = Secrets.mask(it.answer.content))) } }
         // 고친 값과 발견의 근거는 조각의 답변에 없고 출력에만 있을 수 있다.
         val checked = work.findings.joinToString("\n") { it.text + "\n" + it.quote } + "\n" + work.fixes.joinToString("\n") { it.text }
         suspend fun compare(answer: ChatMessage) = withContext(Dispatchers.Default) { MergeCheck.check(answer.content, pieces, asked, all = !work.planned, checked) }
@@ -977,8 +994,11 @@ class ParallelWork(
         chats.persist(sessionId)
 
         // 다른 점을 알려 주고 한 번만 고치게 한다. 나아지지 않으면 처음 글을 둔다.
-        val fix = ChatMessage(role = Role.USER, content = MergeCheck.fixRequest(safe.content, first.content, before))
-        if (Secrets.find(first.content).any { it !in Secrets.find(safe.content) }) return
+        val fix = withContext(Dispatchers.Default) {
+            val sent = Secrets.find(safe.content)
+            if (Secrets.find(first.content).any { it !in sent }) null
+            else ChatMessage(role = Role.USER, content = MergeCheck.fixRequest(safe.content, first.content, before))
+        } ?: return
         val fixPlan = check.plan(listOf(fix), listOf(model), settings) ?: return
         val fixId = UUID.randomUUID().toString()
         val fixing = request.copy(history = listOf(fix), plan = fixPlan)
@@ -1000,6 +1020,9 @@ class ParallelWork(
         chats.replaceMessage(sessionId, messageId) { it.copy(parallel = it.parallel?.let(change)) }
 
     private fun countRequest(sessionId: String, messageId: String) = changeWork(sessionId, messageId) { it.copy(requests = it.requests + 1) }
+
+    /** 요금은 늘기만 하므로, 적어 둔 것과 새로 적을 것 중 큰 쪽에 뒤늦게 알아낸 것까지 들어 있다. */
+    private fun fullCost(saved: ChatMessage, new: ChatMessage): Double? = listOfNotNull(saved.cost, new.cost).maxOrNull()
 
     private fun late(id: String, cost: Double) = chats.replaceEverywhere(id) { it.plusCost(cost) }
 

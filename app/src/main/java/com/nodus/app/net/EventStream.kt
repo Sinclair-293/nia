@@ -3,11 +3,13 @@ package com.nodus.app.net
 import com.nodus.app.data.Citation
 import com.nodus.app.tr
 import java.io.IOException
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Dispatcher
@@ -40,6 +42,15 @@ sealed interface StreamEvent {
 
 /** OkHttp는 한 서버에 동시에 5개까지만 보내고 나머지는 말없이 줄을 세운다. 조각 40개와 Planner, 잔액 조회가 함께 나갈 수 있게 늘린다. */
 internal fun manyStreams() = Dispatcher().apply { maxRequestsPerHost = 48 }
+
+/** 요청을 보내고 응답을 [use]로 읽는다. 취소하면 응답을 기다리지 않고 바로 연결을 끊는다. */
+internal suspend fun <T> Call.read(use: (Response) -> T): T = suspendCancellableCoroutine { result ->
+    result.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) = result.resumeWithException(e)
+        override fun onResponse(call: Call, response: Response) = result.resumeWith(runCatching { response.use(use) })
+    })
+}
 
 /** 요청을 보내고 [read]가 읽은 이벤트를 차례로 내보낸다. 수집을 취소하면 awaitClose가 HTTP 연결을 끊는다. */
 internal fun eventStream(

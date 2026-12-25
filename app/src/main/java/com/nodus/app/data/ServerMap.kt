@@ -21,6 +21,10 @@ class ServerMap(context: Context, scope: CoroutineScope) {
     private val gson = Gson()
     private val io = Dispatchers.IO.limitedParallelism(1)
 
+    /** 마지막으로 시킨 저장. 밀린 것은 건너뛰고 이것만 쓴다. */
+    @Volatile
+    private var latest: Map<String, List<Asset>>? = null
+
     /** 서버마다, 최근에 안 것부터 */
     private var maps by mutableStateOf<Map<String, List<Asset>>>(emptyMap())
 
@@ -59,7 +63,11 @@ class ServerMap(context: Context, scope: CoroutineScope) {
 
     private fun change(new: Map<String, List<Asset>>) {
         maps = new
-        CoroutineScope(io).launch { if (new.isEmpty()) file.delete() else file.replaceWith("서버 지도") { gson.toJson(new) } }
+        latest = new
+        CoroutineScope(io).launch {
+            if (latest !== new) return@launch
+            if (new.isEmpty()) file.delete() else file.replaceWith("서버 지도") { gson.toJson(new) }
+        }
     }
 
     companion object {

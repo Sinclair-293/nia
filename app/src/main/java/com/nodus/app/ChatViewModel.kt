@@ -467,7 +467,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         )) else attach(uris)
     }
 
-    /** 화면을 벗어난 앱은 언제든 종료될 수 있으므로 그때마다 저장한다. 임시 대화에서 쓴 내용은 남기지 않는다. */
+    /** 화면에서 사라질 때 부른다. 그 뒤로는 시스템이 언제든 앱을 종료할 수 있다. */
+    fun saveNow() {
+        chats.flush()
+        saveDrafts()
+    }
+
+    /** 입력하던 내용을 저장한다. 임시 대화에서 쓴 것은 남기지 않는다. */
     fun saveDrafts() {
         if (!draftsLoaded) return // 다 읽기 전에 저장하면 이전 내용을 지운다.
         val artifacts = shelf.saved()
@@ -892,6 +898,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 이 답변의 병렬 작업이 지시를 더 받을 수 있는지. 합치기 시작하면 받지 않는다. */
+    /** 병렬 작업의 연결이 끊겨 다시 연결하고 있는지 */
+    val reconnecting: Boolean get() = parallel.reconnecting
+
     fun canHint(message: ChatMessage): Boolean = parallel.hintable == message.id
 
     /** 도는 병렬 작업에 지시를 더한다. 비밀로 보이는 값은 가려서 보낸다. 더했으면 true다. */

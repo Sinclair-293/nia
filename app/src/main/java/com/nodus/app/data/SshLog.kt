@@ -34,6 +34,10 @@ class SshLog(context: Context, scope: CoroutineScope) {
     private val gson = Gson()
     private val io = Dispatchers.IO.limitedParallelism(1)
 
+    /** 마지막으로 시킨 저장. 밀린 것은 건너뛰고 이것만 쓴다. */
+    @Volatile
+    private var latest: List<SshLogEntry>? = null
+
     /** 최근 것부터 */
     var entries by mutableStateOf<List<SshLogEntry>>(emptyList())
         private set
@@ -60,7 +64,11 @@ class SshLog(context: Context, scope: CoroutineScope) {
 
     private fun change(new: List<SshLogEntry>) {
         entries = new
-        CoroutineScope(io).launch { if (new.isEmpty()) file.delete() else file.replaceWith("SSH 실행 기록") { gson.toJson(new) } }
+        latest = new
+        CoroutineScope(io).launch {
+            if (latest !== new) return@launch
+            if (new.isEmpty()) file.delete() else file.replaceWith("SSH 실행 기록") { gson.toJson(new) }
+        }
     }
 
     private companion object {

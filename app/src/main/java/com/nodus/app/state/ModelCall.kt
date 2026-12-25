@@ -1,6 +1,9 @@
 package com.nodus.app.state
 
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import com.google.gson.JsonObject
 import com.nodus.app.data.AppSettings
 import com.nodus.app.data.AttachmentStore
@@ -22,6 +25,10 @@ import com.nodus.app.net.DirectRequest
 import com.nodus.app.net.OpenRouterClient
 import com.nodus.app.tr
 import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -48,7 +55,8 @@ class ModelCall(
      * @property settings 보낼 때 쓸 설정
      * @property seconds 제한 시간. 이만큼 지나면 연결을 끊는다.
      * @property share 남은 돈을 나눠 쓰는 요청 수
-     * @property retries 요청이 몰려 거절당했을 때 기다렸다가 다시 보낼 횟수
+     * @property retries 요청이 몰려 거절당했거나 답변을 받다가 연결이 끊겼을 때 기다렸다가 다시 보낼 횟수. 0이 아니면
+     *   서버에 닿지 못한 요청은 요금이 들지 않으므로 제한 시간이 될 때까지 다시 보낸다.
      * @property others 요청이 몰려 거절당했을 때 기다리지 않고 대신 맡길 모델이 있는지
      * @property web 필요하면 웹을 검색하고 문서를 읽게 할지. 쓸 수 없는 모델이면 웹 없이 보낸다. [settings]의 웹 검색은 꺼 둔다.
      * @property cacheSession 이어서 여러 번 보낼 대화면 그 ID. 앞부분을 제공사의 캐시에 저장한다.
@@ -73,6 +81,10 @@ class ModelCall(
     /** 웹 도구를 거부한 모델과, 다시 줘 볼 시각. 명령마다 거부당하면 요청이 두 배로 나간다. */
     private val offline = mutableMapOf<String, Long>()
 
+    /** 연결이 끊겨 다시 보내려고 기다리는 호출의 수 */
+    var reconnecting by mutableIntStateOf(0)
+        private set
+
     /** 지금 이 모델에 웹 도구를 줄 수 있는지 */
     fun reachesWeb(model: String): Boolean = catalog.reachesWeb(model) && (offline[model] ?: 0) <= SystemClock.elapsedRealtime()
 
@@ -91,9 +103,15 @@ class ModelCall(
         val settings = request.settings
         val direct = catalog.directProvider(model, settings)
         val info = catalog.find(model)
-        val answer = AnswerBuilder(model, null)
-        val blank = ChatMessage(id = id, role = Role.ASSISTANT, model = model)
+        var answer = AnswerBuilder(model, null)
+        var blank = ChatMessage(id = id, role = Role.ASSISTANT, model = model)
+        var wasted: ChatMessage? = null // 연결이 끊겨 버린 답변에 든 토큰
         var lastChange = 0L
+        var retries = 0
+        var cuts = 0 // 요청이 서버에 닿은 뒤에 끊긴 횟수
+        var tries = 0 // 이어서 연결하지 못한 횟수
+        var sent = false // 지금 보내는 요청을 셌는지. 서버에 닿지 못해 다시 보내는 것은 새 요청으로 세지 않는다.
+        var offlineError: IOException? = null // 아직 연결하지 못하고 있으면 그 이유
         val web = request.web && reachesWeb(model)
         var options = Options(
             pages = web,
@@ -127,9 +145,12 @@ class ModelCall(
 
         suspend fun stream() {
             val body = withContext(Dispatchers.IO) { body() }
-            onSend()
+            if (!sent) onSend()
+            sent = true
             val events = if (direct == null) client.stream(settings.apiKey.trim(), body) else directClient.stream(direct, direct.key(settings), model, body)
             events.collect { event ->
+                offlineError = null
+                tries = 0
                 answer.add(event)
                 val now = System.currentTimeMillis()
                 if (now - lastChange >= 300 + answer.length / 100) {
@@ -139,7 +160,26 @@ class ModelCall(
             }
         }
 
-        var retries = 0
+        /** 끊긴 답변을 버리고 처음부터 다시 받을 준비를 한다. 든 요금과 토큰은 남긴다. */
+        fun restart() {
+            val generation = answer.generationId
+            if (generation != null) {
+                answer.ended = true
+                if (direct != null) {
+                    answer.cost = answer.priceBy(info) { tokens.estimate(model, request.history) }
+                    answer.cost?.let(spending::addDirect)
+                } else spending.record(settings.apiKey.trim(), generation, answer.cost, answer.ownKeyCost) {
+                    blank = blank.plusCost(it)
+                    onLate(it)
+                }
+                val lost = answer.applyTo(blank)
+                blank = blank.copy(cost = lost.cost)
+                val prompt = answer.promptTokens ?: tokens.estimate(model, request.history)
+                wasted = lost.copy(content = "", reasoning = "", citations = emptyList(), promptTokens = (wasted?.promptTokens ?: 0) + prompt)
+            }
+            answer = AnswerBuilder(model, wasted)
+        }
+
         try {
             withTimeout(request.seconds * 1000L) {
                 while (true) {
@@ -147,24 +187,46 @@ class ModelCall(
                         stream()
                         break
                     } catch (e: ApiException) {
-                        if (!answer.isEmpty) throw e
+                        offlineError = null
+                        tries = 0
+                        sent = false
                         val daily = "per-day" in e.message.orEmpty()
-                        if (e.code in BUSY) resting[model] = SystemClock.elapsedRealtime() + if (daily) DAILY_REST else REST
-                        if (e.code in BUSY && !daily && retries < request.retries && !request.others()) {
+                        if (e.code in BUSY && answer.isEmpty) resting[model] = SystemClock.elapsedRealtime() + if (daily) DAILY_REST else REST
+                        if (e.code in BUSY && !daily && retries < request.retries && !(answer.isEmpty && request.others())) {
                             retries++
+                            restart()
                             delay((RETRY_DELAY * retries).coerceAtMost(MAX_DELAY))
                             continue
                         }
+                        if (!answer.isEmpty) throw e
                         val next = options.without(e) ?: throw e
                         if (options.pages && !next.pages) offline[model] = SystemClock.elapsedRealtime() + OFFLINE
                         options = next
+                    } catch (e: IOException) {
+                        // 응답의 형식이 틀렸으면 다시 보내도 같다.
+                        if (request.retries == 0 || e.cause is RuntimeException) throw e
+                        if (!e.isUnreached) {
+                            if (cuts == request.retries) throw e
+                            cuts++
+                            sent = false
+                        }
+                        restart()
+                        offlineError = e
+                        reconnecting++
+                        try {
+                            delay((RECONNECT_DELAY shl tries.coerceAtMost(4)).coerceAtMost(MAX_RECONNECT_DELAY))
+                        } finally {
+                            reconnecting--
+                        }
+                        tries++
                     }
                 }
             }
             answer.error = answer.problem(request.plan)
                 ?: tr("모델이 답변을 거절했습니다.", "The model refused to answer.").takeIf { answer.text.isBlank() || RefusalDetector.isRefusal(answer.text, answer.finish) }
         } catch (e: TimeoutCancellationException) {
-            answer.error = timeLimit(request.seconds)
+            // 답변이 늦은 것이 아니라 끝내 연결하지 못했으면 그 이유를 알린다.
+            answer.error = offlineError?.takeIf { answer.isEmpty }?.let { describeError(it, direct) } ?: timeLimit(request.seconds)
         } catch (e: CancellationException) {
             answer.error = ChatMessage.STOPPED
             throw e
@@ -198,6 +260,15 @@ class ModelCall(
         const val REST = 60_000L
         const val DAILY_REST = 3_600_000L
         const val OFFLINE = 600_000L
+
+        /** 끊긴 연결을 다시 해 보는 간격. 이어서 실패하면 두 배씩 늘린다. 와이파이와 데이터를 오갈 때는 몇 초면 돌아온다. */
+        const val RECONNECT_DELAY = 2000L
+        const val MAX_RECONNECT_DELAY = 30_000L
+
+        /** 서버에 요청이 닿기 전에 난 오류인지. 연결 제한 시간은 응답을 기다린 시간과 같은 예외라 문구로 구분한다. */
+        val IOException.isUnreached: Boolean
+            get() = this is UnknownHostException || this is ConnectException || this is NoRouteToHostException ||
+                this is SocketTimeoutException && message.orEmpty().startsWith("failed to connect", ignoreCase = true)
     }
 
     private fun timeLimit(seconds: Int): String {

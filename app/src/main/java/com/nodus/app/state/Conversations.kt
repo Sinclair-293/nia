@@ -38,6 +38,9 @@ class Conversations(private val store: SessionStore, private val defaultModel: (
 
     fun retrySaving() = store.retry()
 
+    /** 미뤄 둔 저장을 지금 한다. */
+    fun flush() = store.flush()
+
     /** 어느 대화에든 붙어 있는 첨부 파일의 ID */
     val attachmentIds: Set<String>
         get() = (list + draft).flatMap { it.attachments }.map { it.id }.toSet()

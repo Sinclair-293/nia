@@ -153,6 +153,7 @@ class OsvClient(baseUrl: String = "https://api.osv.dev/") {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
+        .dispatcher(manyStreams())
         .build()
 
     /**
@@ -170,7 +171,7 @@ class OsvClient(baseUrl: String = "https://api.osv.dev/") {
     }
 
     /** 패키지별로 취약점이 하나라도 있는지. 입력 순서와 같은 길이로 돌려준다. */
-    private fun queryBatch(packages: List<OsvPackage>): List<Boolean> {
+    private suspend fun queryBatch(packages: List<OsvPackage>): List<Boolean> {
         val queries = JsonArray()
         packages.forEach { queries.add(queryBody(it)) }
         val results = post("v1/querybatch", JsonObject().apply { add("queries", queries) }).items("results")
@@ -180,7 +181,7 @@ class OsvClient(baseUrl: String = "https://api.osv.dev/") {
     }
 
     /** 패키지 하나의 취약점을 CVE 번호, 요약과 함께 불러온다. 많으면 여러 쪽으로 나뉘어 온다. */
-    private fun detail(pkg: OsvPackage): List<OsvVuln> {
+    private suspend fun detail(pkg: OsvPackage): List<OsvVuln> {
         val all = mutableListOf<JsonObject>()
         var page: String? = null
         do {
@@ -199,16 +200,16 @@ class OsvClient(baseUrl: String = "https://api.osv.dev/") {
         addProperty("version", pkg.version)
     }
 
-    private fun post(path: String, body: JsonObject): JsonObject {
+    private suspend fun post(path: String, body: JsonObject): JsonObject {
         val url = base.newBuilder().addPathSegments(path).build()
         val request = Request.Builder().url(url).post(body.toString().toRequestBody(jsonType)).build()
-        http.newCall(request).execute().use { response ->
+        return http.newCall(request).read { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IOException(tr(
                 "CVE 조회에 실패했습니다 (HTTP ${response.code}).",
                 "CVE lookup failed (HTTP ${response.code}).",
             ))
-            return runCatching { JsonParser.parseString(text) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
+            runCatching { JsonParser.parseString(text) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
                 ?: throw unreadable()
         }
     }

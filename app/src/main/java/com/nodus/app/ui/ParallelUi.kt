@@ -404,6 +404,7 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
             RefinerNote(work, work.pieces)
             if (vm.canHint(message)) HintField(vm, message, work)
             Meta(state, strong = true)
+            if (vm.reconnecting) Meta(tr("연결이 끊겨 다시 연결하는 중", "Connection lost, reconnecting"))
             tokens(work)?.let { Meta(tr("지금까지 토큰 $it", "$it tokens so far")) }
         }
     }

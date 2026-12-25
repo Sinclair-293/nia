@@ -53,24 +53,28 @@ class CveState(private val scope: CoroutineScope, private val client: OsvClient 
             )
             return
         }
-        job?.cancel()
+        scanning = true
+        error = null
+        findings = null
         job = scope.launch {
-            scanning = true
-            error = null
-            findings = null
             try {
                 findings = client.scan(packages)
                 scannedCount = packages.size
             } catch (e: IOException) {
                 error = e.message
-            } finally {
-                scanning = false
             }
+            scanning = false
         }
     }
 
-    fun clear() {
+    /** 조회를 멈춘다. 적은 목록은 남는다. */
+    fun stop() {
         job?.cancel()
+        scanning = false
+    }
+
+    fun clear() {
+        stop()
         input = ""
         unread = emptyList()
         findings = null

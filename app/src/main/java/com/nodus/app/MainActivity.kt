@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         vm.visible = false
-        vm.saveDrafts()
+        vm.saveNow()
         vm.lock.leave()
         super.onStop()
     }
