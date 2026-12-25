@@ -12,7 +12,6 @@ import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.find
 import com.nodus.app.logic.formatSize
 import com.nodus.app.logic.formatUsd
-import com.nodus.app.logic.isFree
 import com.nodus.app.logic.rate
 import com.nodus.app.logic.searchMode
 import com.nodus.app.tr
@@ -161,11 +160,6 @@ class SendCheck(
                     "API 키 한도가 부족합니다 (잔여 $shown). OpenRouter 키 설정에서 한도를 늘리세요.",
                     "Your API key's limit is not enough ($shown left). Raise it in the OpenRouter key settings.",
                 ))
-            } else if (catalog.find(models.first())?.isFree == true) {
-                Alert(tr(
-                    "잔액이 마이너스($shown)입니다. OpenRouter는 이때 무료 모델도 막으므로, 잔액이 0보다 커지도록 충전하세요.",
-                    "Your balance is negative ($shown). OpenRouter then blocks free models too, so top up until it is above zero.",
-                ), AlertAction.TOP_UP)
             } else {
                 Alert(tr(
                     "선불 크레딧이 부족합니다 (잔액 $shown). 충전하거나 더 저렴한 모델을 선택하세요.",

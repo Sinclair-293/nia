@@ -42,8 +42,8 @@ internal fun describeError(e: IOException, direct: Provider? = null): String {
             "Your API key's limit was exceeded. Raise it in the OpenRouter key settings.",
         )
         else tr(
-            "크레딧이 부족합니다. 충전하거나 최대 응답 토큰을 줄이거나 더 저렴한 모델을 선택하세요. 무료 모델도 웹 검색은 유료입니다.",
-            "Not enough credit. Top up, lower the maximum response tokens, or choose a cheaper model. Web search costs money even with free models.",
+            "크레딧이 부족합니다. 충전하거나 최대 응답 토큰을 줄이거나 더 저렴한 모델을 선택하세요. 무료 모델도 웹 검색은 유료이고, 잔액이 마이너스면 무료 모델도 막힐 수 있습니다.",
+            "Not enough credit. Top up, lower the maximum response tokens, or choose a cheaper model. Web search costs money even with free models, and a negative balance can block free models too.",
         )
         403 -> direct?.let(::askApproval) ?: tr("API 키의 권한과 한도를 확인하세요.", "Check your API key's permissions and limits.")
         404 -> direct?.let(::askApproval) ?: tr("모델 이름을 확인하세요.", "Check the model name.")

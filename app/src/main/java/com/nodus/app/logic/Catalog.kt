@@ -204,7 +204,8 @@ object SpendPlanner {
         val rates = known.mapNotNull { it.rate((inputTokens * INPUT_MARGIN).toInt()) }
         val inputPrice = rates.maxOfOrNull { it.first } ?: return asIs
         val price = rates.maxOf { it.second }
-        if (available == null) return asIs
+        // 무료면 잔액이 마이너스여도 막지 않는다. OpenRouter가 받아 줄 수도 있고, 거절해도 돈은 들지 않는다.
+        if (available == null || inputPrice == 0.0 && price == 0.0) return asIs
         val left = available - inputTokens * INPUT_MARGIN * inputFactor * inputPrice
         if (left < 0) return Plan.Insufficient
         if (price == 0.0) return asIs
