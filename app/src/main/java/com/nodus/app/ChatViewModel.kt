@@ -245,6 +245,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             var active = false
             snapshotFlow { busy }.collectLatest {
+                if (!it) chats.flush() // 일이 끝나면 시스템이 앱을 얼릴 수 있으므로, 미뤄 둔 저장부터 한다.
                 // 자동 실행은 답변과 명령 사이에 잠깐 쉰다. 그 틈에 서비스를 끄면, 앱이 화면에 없을 때는 다시 켤 수 없어 작업이 얼어붙는다.
                 if (!it && lock.rules.autoRun) delay(5000)
                 if (it != active) GenerationService.setActive(app, it)
