@@ -313,7 +313,9 @@ class SshLink internal constructor(private val session: Session, private val tim
 
     /** 공개키를 서버에 등록하고 폴더를 만든다. */
     suspend fun enroll(key: SshKey): SshEnrollment {
-        val done = execute(Ssh.ENROLL_SCRIPT, key.line)
+        currentCoroutineContext().ensureActive()
+        // 중단해도 서버의 스크립트가 끝나기를 기다린다. 기다리지 않으면, 뒤이어 키를 지운 다음에 스크립트가 키를 넣을 수 있다.
+        val done = withContext(NonCancellable) { execute(Ssh.ENROLL_SCRIPT, key.line) }
         if (done.code == Ssh.UNSAFE_FOLDER) throw unsafeFolder()
         if (done.code == Ssh.NO_TIMEOUT) throw SshException(tr("서버에 timeout 명령(coreutils)이 필요합니다.", "The server needs the timeout command (coreutils)."))
         val answer = done.ready ?: throw SshException(tr("서버에 공개키를 등록하지 못했습니다.", "Could not register the public key on the server.") + done.reason)
