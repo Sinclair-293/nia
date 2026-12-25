@@ -111,12 +111,13 @@ class AnswerGenerator(
 
     /** 모델이 거절하고 [models]에 예비 모델이 있으면 첫 예비 모델로 한 번 더 받는다. */
     private suspend fun receive(sessionId: String, models: List<String>, plan: SpendPlanner.Plan.Send, turn: Turn) {
-        val settings = catalog.searchSettings(
+        val wanted = catalog.searchSettings(
             config.settings.let { if (turn.review) FollowUp.reviewSettings(it) else it },
             chats.messages(sessionId),
             models,
             more = turn.base != null,
         )
+        val settings = affordSearch(sessionId, wanted, turn)
         val primary = models.first()
         val fallbacks = if (plan.alone) emptyList() else models.drop(1)
         val first = Attempt(settings, sessionId, primary, fallbacks, plan, turn).run()
@@ -133,6 +134,20 @@ class AnswerGenerator(
             ))
         }
         Attempt(settings, sessionId, fallback, emptyList(), next, turn).run()
+    }
+
+    /** 검색할 돈이 없으면 검색을 끈 설정을 돌려주고, 질문이었으면 검색하지 않았다고 대화에 적는다. */
+    private fun affordSearch(sessionId: String, settings: AppSettings, turn: Turn): AppSettings {
+        if (settings.searchMode == SearchMode.OFF || WebSearch.searches(spending.available) > 0) return settings
+        val messages = chats.messages(sessionId)
+        val notice = tr(
+            "잔액이나 남은 사용 한도가 부족해 웹을 검색하지 않고 답합니다. 웹 검색은 무료 모델에서도 요금이 듭니다.",
+            "Answering without a web search because your balance or remaining usage limit is too low. Web searches cost money even with free models.",
+        )
+        // 다시 생성할 때마다 같은 안내를 쌓지 않는다.
+        val told = messages.takeLastWhile { it.role != Role.USER }.any { it.role == Role.NOTICE && it.content == notice }
+        if (WebSearch.asked(messages, more = turn.base != null) && !told) chats.append(sessionId, ChatMessage(role = Role.NOTICE, content = notice))
+        return settings.copy(webSearch = SearchMode.OFF.name)
     }
 
     /** 다시 생성하거나 검토를 맡긴 답변이 내용 없이 끝났으면 이전 답변으로 되돌리고 이유를 알린다. */

@@ -151,7 +151,7 @@ class ParallelWork(
      * @param tools 웹 검색을 켜면 조각이 스스로 검색하고 문서를 읽는지. 그러면 질문마다 검색하는 방식은 쓰지 않는다.
      *   명령을 실행하는 조각에서는 출력을 보낼 때마다 그 출력으로 검색하게 된다.
      */
-    private fun workerSettings(shell: Boolean, tools: Boolean) = config.settings.copy(sshEnabled = shell).let { if (tools) it.copy(webSearch = SearchMode.OFF.name) else it }
+    private fun workerSettings(shell: Boolean, tools: Boolean) = config.settings.copy(sshEnabled = shell).let { if (tools || !call.canPaySearch) it.copy(webSearch = SearchMode.OFF.name) else it }
 
     private val webOn: Boolean get() = config.settings.searchMode != SearchMode.OFF
 

@@ -88,6 +88,9 @@ class ModelCall(
     /** 지금 이 모델에 웹 도구를 줄 수 있는지 */
     fun reachesWeb(model: String): Boolean = catalog.reachesWeb(model) && (offline[model] ?: 0) <= SystemClock.elapsedRealtime()
 
+    /** 검색 요금을 낼 수 있는지 */
+    val canPaySearch: Boolean get() = WebSearch.searches(spending.available) > 0
+
     /** 방금 요청이 몰려 거절한 모델이라 쉬게 두는지 */
     fun isResting(model: String): Boolean = (resting[model] ?: 0) > SystemClock.elapsedRealtime()
 
@@ -127,7 +130,7 @@ class ModelCall(
                 settings = settings,
                 model = model,
                 fallbacks = emptyList(),
-                systemPrompt = if (options.pages) request.system + "\n\n" + WebSearch.workerRule(search = budget == null || budget > 0) else request.system,
+                systemPrompt = if (options.pages) request.system + "\n\n" + WebSearch.workerRule(search = WebSearch.searches(budget) > 0) else request.system,
                 history = request.history,
                 maxTokens = request.plan.maxTokens ?: info?.maxOutput.takeIf { direct != null },
                 includeSampling = options.sampling,

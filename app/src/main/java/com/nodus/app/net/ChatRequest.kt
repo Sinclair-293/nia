@@ -53,7 +53,7 @@ object ChatRequest {
         readFile: (Attachment) -> ByteArray? = { null },
     ): JsonObject {
         val slugs = (listOf(model) + fallbacks).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-            .map { if (settings.searchMode != SearchMode.OFF && !searchTool) online(it) else it }
+            .map { if (settings.searchMode != SearchMode.OFF && !searchTool && WebSearch.searches(budget) > 0) online(it) else it }
         return JsonObject().apply {
             if (slugs.size > 1) {
                 add("models", JsonArray().apply { slugs.forEach { add(it) } })
@@ -82,20 +82,21 @@ object ChatRequest {
                 add("cache_control", JsonObject().apply { addProperty("type", "ephemeral") })
                 addProperty("session_id", cacheSession)
             }
-            if (searchTool) addWebTools(budget, pageTokens)
+            // 검색은 무료 모델에서도 크레딧이 든다. 잔액이 없으면 무료인 문서 읽기만 준다.
+            if (searchTool && (pageTokens != null || WebSearch.searches(budget) > 0)) addWebTools(budget, pageTokens)
         }
     }
 
     private fun JsonObject.addWebTools(budget: Double?, pageTokens: Int?) {
-        val broke = budget != null && budget <= 0.0
+        val searches = WebSearch.searches(budget)
+        val broke = searches == 0
         add("tools", JsonArray().apply {
-            // 검색은 무료 모델에서도 크레딧이 든다. 잔액이 없으면 무료인 문서 읽기만 준다.
-            if (pageTokens == null || !broke) add(JsonObject().apply {
+            if (!broke) add(JsonObject().apply {
                 addProperty("type", "openrouter:web_search")
                 add("parameters", JsonObject().apply {
                     // 정하지 않으면 모델 제공사의 검색을 쓰기도 하는데, 그중에는 아래 한도를 무시하는 곳이 있다.
                     addProperty("engine", "exa")
-                    addProperty("max_uses", WebSearch.MAX_SEARCHES)
+                    addProperty("max_uses", searches)
                     addProperty("max_total_results", WebSearch.MAX_RESULTS)
                 })
             })
@@ -114,7 +115,7 @@ object ChatRequest {
                 addProperty("type", "step_count_is")
                 addProperty("step_count", if (pageTokens != null) WebSearch.PAGE_STEPS else WebSearch.MAX_STEPS)
             })
-            if (budget != null && (pageTokens == null || !broke)) add(JsonObject().apply {
+            if (budget != null && !broke) add(JsonObject().apply {
                 addProperty("type", "max_cost")
                 addProperty("max_cost_in_dollars", budget * WebSearch.BUDGET_SHARE)
             })

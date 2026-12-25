@@ -34,6 +34,12 @@ object WebSearch {
     const val MAX_SEARCHES = 3
     const val MAX_RESULTS = 15
 
+    /** 검색 한 번의 요금으로 잡아 두는 금액. 검색 회사마다 달라 넉넉히 잡는다. 무료 모델에서도 든다. */
+    const val SEARCH_COST = 0.015
+
+    /** [budget]으로 검색할 수 있는 횟수. 잔액을 모르면 서버의 판단에 맡긴다. */
+    fun searches(budget: Double?): Int = if (budget == null) MAX_SEARCHES else (budget / SEARCH_COST).toInt().coerceIn(0, MAX_SEARCHES)
+
     /** 횟수가 차도 모델이 계속 검색을 시도하면 대화를 다시 읽는 요금만 늘어나므로, 이만큼 반복하면 답하게 한다. */
     const val MAX_STEPS = 4
 
