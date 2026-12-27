@@ -10,6 +10,7 @@ import com.nodus.app.data.SavedArtifact
 import com.nodus.app.logic.EditHistory
 import com.nodus.app.logic.EditSnapshot
 import com.nodus.app.logic.RepoLink
+import com.nodus.app.logic.SSH_BLOCK
 import com.nodus.app.logic.Segment
 import com.nodus.app.logic.insert
 
@@ -31,6 +32,9 @@ class ArtifactState(
         private set
 
     val language get() = source.language
+
+    /** SSH 명령인지. 병렬 작업의 답변에서 열 수 있으며, SSH가 잠기면 대화에서처럼 가려야 한다. */
+    val isSsh get() = language == SSH_BLOCK
     val code get() = field.text
     val title get() = link?.name ?: source.language.ifEmpty { "text" }
 

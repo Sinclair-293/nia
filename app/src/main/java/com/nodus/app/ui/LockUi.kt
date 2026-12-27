@@ -181,7 +181,7 @@ fun CaptureGuard(vm: ChatViewModel) {
     val hasSsh = remember(messages) { messages.any { it.showsSsh } }
     val hide = vm.lock.rules.blockCapture && (
         hasSsh || vm.lock.appCovered || vm.keyMissing || vm.screen == Screen.SETTINGS || vm.screen == Screen.SSH_LOG ||
-            vm.approval != null || vm.github.sheetOpen
+            vm.approval != null || vm.github.sheetOpen || vm.artifact?.isSsh == true
         )
     SideEffect {
         if (hide) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)

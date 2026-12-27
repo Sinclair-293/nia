@@ -94,6 +94,11 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
+            if (state.isSsh && vm.sshCovered) {
+                SmallIcon(Glyphs.Close, tr("닫기", "Close"), onClick = vm::closeArtifact)
+                Box(Modifier.padding(16.dp)) { LockedBlock(vm) }
+                return@Column
+            }
             BoxWithConstraints {
                 // S24+ 세로 폭에서는 글자 버튼까지 넣으면 제목이 보이지 않아 아래 줄로 내린다.
                 val narrow = maxWidth < 480.dp

@@ -898,10 +898,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         parallelDraft = ParallelDraft(current.id, "", pieces, failed, messageId = message.id, server = server, goals = work.goals, merger = work.merger)
     }
 
-    /** 이 답변의 병렬 작업이 지시를 더 받을 수 있는지. 합치기 시작하면 받지 않는다. */
     /** 병렬 작업의 연결이 끊겨 다시 연결하고 있는지 */
     val reconnecting: Boolean get() = parallel.reconnecting
 
+    /** 이 답변의 병렬 작업이 지시를 더 받을 수 있는지. 합치기 시작하면 받지 않는다. */
     fun canHint(message: ChatMessage): Boolean = parallel.hintable == message.id
 
     /** 도는 병렬 작업에 지시를 더한다. 비밀로 보이는 값은 가려서 보낸다. 더했으면 true다. */

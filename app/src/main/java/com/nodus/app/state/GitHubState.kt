@@ -48,6 +48,7 @@ class PushDraft(val artifact: ArtifactState, val repo: String, val branch: Strin
     fun changePath(value: String) {
         path = value
         question = null
+        conflict = false // 충돌은 바꾸기 전 경로의 파일에서 난 것이다.
         error = null
     }
 }
