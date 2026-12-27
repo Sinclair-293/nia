@@ -13,9 +13,10 @@ private data class Secrets(
     val anthropicKey: String = "",
     val openAiKey: String = "",
     val ssh: SshServer? = null,
+    val endpoints: List<Endpoint> = emptyList(),
 )
 
-/** 설정, 메모리, 사용량을 앱 전용 SharedPreferences에 JSON으로 저장한다. API 키, 토큰, SSH 서버 정보는 암호화해 다른 파일에 둔다. */
+/** 설정, 메모리, 사용량을 앱 전용 SharedPreferences에 JSON으로 저장한다. API 키, 토큰, SSH 서버 정보와 다른 AI 서버의 주소는 암호화해 다른 파일에 둔다. */
 class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device()) {
     private val prefs = context.getSharedPreferences("nodus", Context.MODE_PRIVATE)
     private val vault = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
@@ -51,7 +52,7 @@ class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device
             write("settings", value.with(Secrets()))
         }
 
-    private fun AppSettings.secrets() = Secrets(apiKey, githubToken, anthropicKey, openAiKey, ssh)
+    private fun AppSettings.secrets() = Secrets(apiKey, githubToken, anthropicKey, openAiKey, ssh, endpoints)
 
     private fun AppSettings.with(secrets: Secrets) = copy(
         apiKey = secrets.apiKey,
@@ -59,6 +60,7 @@ class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device
         anthropicKey = secrets.anthropicKey,
         openAiKey = secrets.openAiKey,
         ssh = secrets.ssh,
+        endpoints = secrets.endpoints,
     )
 
     /** 다시 열어 확인한 뒤에만 저장한다. */
@@ -84,8 +86,8 @@ class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device
             Log.e("PrefsStore", "저장된 키를 열지 못함", e)
             problem = {
                 tr(
-                    "저장된 키를 열 수 없습니다. 앱을 다시 열어도 같으면 설정에서 API 키와 GitHub 토큰을 다시 입력하고 SSH 서버를 다시 등록하세요.",
-                    "The saved keys could not be opened. If this still happens after reopening the app, enter your API keys and GitHub token again and register your SSH server again in Settings.",
+                    "저장된 키를 열 수 없습니다. 앱을 다시 열어도 같으면 설정에서 API 키와 GitHub 토큰을 다시 입력하고 SSH 서버와 다른 AI 서버를 다시 등록하세요.",
+                    "The saved keys could not be opened. If this still happens after reopening the app, enter your API keys and GitHub token again and register your SSH server and other AI servers again in Settings.",
                 )
             }
             Secrets()

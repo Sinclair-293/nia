@@ -216,6 +216,7 @@ fun ModelRow(vm: ChatViewModel, label: String, slug: String, keyOnly: Boolean = 
                         ErrorText(tr("${info.expires} 종료 예정 · 다른 모델로 변경하세요.", "Ends ${info.expires} · change to another model."))
                     }
                 }
+                vm.isGone(slug) -> ErrorText(tr("등록을 지운 AI 서버의 모델입니다. 다른 모델을 고르세요.", "This model's AI server was removed. Choose another model."))
                 vm.catalog.isNotEmpty() && slug.isNotEmpty() && vm.directProvider(slug) == null ->
                     ErrorText(tr("OpenRouter 목록에 없는 모델입니다.", "This model is not in the OpenRouter list."))
             }
@@ -223,7 +224,7 @@ fun ModelRow(vm: ChatViewModel, label: String, slug: String, keyOnly: Boolean = 
         Box {
             var open by remember { mutableStateOf(false) }
             SoftButton({ open = true }) { Text(tr("변경", "Change")) }
-            ModelDropdown(vm, open, slug, { open = false }, keyOnly, onSelect)
+            ModelDropdown(vm, open, slug, { open = false }, keyOnly, onSelect = onSelect)
         }
     }
 }

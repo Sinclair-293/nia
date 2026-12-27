@@ -59,12 +59,14 @@ import com.nodus.app.logic.Whitelist
 import com.nodus.app.logic.artifactFileName
 import com.nodus.app.logic.fencedAs
 import com.nodus.app.logic.find
+import com.nodus.app.logic.isEndpointModel
 import com.nodus.app.logic.parseMemoryCommand
 import com.nodus.app.logic.rate
 import com.nodus.app.logic.reasoningFor
 import com.nodus.app.logic.runLocalCommand
 import com.nodus.app.logic.sameLanguage
 import com.nodus.app.net.Balance
+import com.nodus.app.net.Direct
 import com.nodus.app.net.OpenRouterClient
 import com.nodus.app.net.Provider
 import com.nodus.app.state.AnswerGenerator
@@ -76,6 +78,7 @@ import com.nodus.app.state.BackupTool
 import com.nodus.app.state.ComposerState
 import com.nodus.app.state.Conversations
 import com.nodus.app.state.CveState
+import com.nodus.app.state.EndpointState
 import com.nodus.app.state.GitHubState
 import com.nodus.app.state.ModelCall
 import com.nodus.app.state.ModelCatalog
@@ -188,6 +191,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val models = ModelCatalog(viewModelScope, CatalogStore(app), client, config, ::toast)
     private val spending = Spending(viewModelScope, prefs, client, config)
     private val keys = ApiKeys(viewModelScope, config, spending, client, show)
+    val endpoints = EndpointState(viewModelScope, config, ::toast)
     private val tokens = TokenMeter(viewModelScope, prefs, config, chats, composer)
     private val check = SendCheck(config, models, spending, tokens, show)
     private val generator = AnswerGenerator(client, config, models, chats, files, tokens, spending, check, show)
@@ -364,7 +368,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- 모델 ----
 
-    val catalog: List<ModelInfo> get() = models.listed
+    val catalog: List<ModelInfo> get() = models.choices
 
     fun modelInfo(slug: String): ModelInfo? = models.find(slug)
     val loadingModels: Boolean get() = models.loading
@@ -382,10 +386,17 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val primaryInfo by derivedStateOf { models.find(settings.primaryModel) }
     val keyMissing: Boolean get() = models.keyMissing
 
-    fun refreshModels(manual: Boolean = false) = models.refresh(manual)
+    fun refreshModels(manual: Boolean = false) {
+        models.refresh(manual)
+        if (manual) endpoints.refresh(quiet = true)
+    }
+
     fun usable(model: ModelInfo): Boolean = models.usable(model)
     fun againstPolicy(model: String): Boolean = models.againstPolicy(model)
-    fun directProvider(model: String): Provider? = models.directProvider(model)
+    fun directProvider(model: String): Direct? = models.directProvider(model)
+
+    /** 등록을 지운 AI 서버의 모델인지 */
+    fun isGone(model: String): Boolean = models.isGone(model)
 
     fun selectModel(id: String, asFallback: Boolean = false) = updateSettings {
         val recent = (listOf(id) + it.recentModels).distinct().take(MAX_RECENT_MODELS)
@@ -406,17 +417,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 이 모델에 보낼 키가 있는지 */
-    fun hasKey(model: String): Boolean = directProvider(model) != null || settings.apiKey.isNotBlank()
+    fun hasKey(model: String): Boolean = directProvider(model) != null || !isEndpointModel(model) && settings.apiKey.isNotBlank()
 
     /** 병렬 작업에 이 모델을 쓸 수 없는 이유 */
     fun parallelProblem(model: String): String? = when {
         model.isBlank() -> tr("모델을 선택하세요.", "Choose a model.")
+        isGone(model) -> escalationProblem(model)
         !hasKey(model) -> tr("이 모델을 쓸 키가 없습니다 · 설정에서 등록", "No key for this model · register one in Settings")
         else -> escalationProblem(model)
     }
 
     /** 이 모델에 검토를 맡길 수 없는 이유. 목록을 아직 받지 못했으면 막지 않는다. */
     fun escalationProblem(model: String): String? {
+        if (isGone(model)) return tr("등록을 지운 AI 서버의 모델 · 설정에서 변경", "Model of a removed AI server · change it in Settings")
         if (catalog.isEmpty() || directProvider(model) != null) return null
         val info = models.find(model) ?: return tr("목록에 없는 모델 · 설정에서 변경", "Model not in the list · change it in Settings")
         return when {

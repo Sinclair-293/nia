@@ -193,7 +193,7 @@ class ModelCall(
                         offlineError = null
                         tries = 0
                         sent = false
-                        val daily = "per-day" in e.message.orEmpty()
+                        val daily = DAILY.containsMatchIn(e.message.orEmpty())
                         if (e.code in BUSY && answer.isEmpty) resting[model] = SystemClock.elapsedRealtime() + if (daily) DAILY_REST else REST
                         if (e.code in BUSY && !daily && retries < request.retries && !(answer.isEmpty && request.others())) {
                             retries++
@@ -256,6 +256,7 @@ class ModelCall(
     private companion object {
         /** 잠시 뒤에 다시 보내면 될 수 있는 오류 */
         val BUSY = setOf(429, 502, 503)
+        val DAILY = Regex("per-?day", RegexOption.IGNORE_CASE)
         const val RETRY_DELAY = 15_000L
         const val MAX_DELAY = 60_000L
 

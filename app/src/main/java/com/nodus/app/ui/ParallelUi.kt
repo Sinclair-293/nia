@@ -46,6 +46,7 @@ import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.contextLabel
 import com.nodus.app.logic.find
 import com.nodus.app.logic.formatUsd
+import com.nodus.app.logic.isEndpointModel
 import com.nodus.app.logic.isFree
 import com.nodus.app.logic.parseSegments
 import com.nodus.app.logic.searchMode
@@ -213,7 +214,7 @@ private fun Problem(vm: ChatViewModel, model: String) {
     vm.parallelProblem(model)?.let { ErrorText(it) }
 }
 
-/** 대화가 가는 회사. 직접 연결이면 그 제공사, 아니면 OpenRouter를 거친 모델의 회사다. */
+/** 대화가 가는 곳. 직접 연결이면 그 제공사나 등록한 AI 서버, 아니면 OpenRouter를 거친 모델의 회사다. */
 private fun destination(vm: ChatViewModel, model: String) = vm.directProvider(model)?.label ?: "OpenRouter · ${model.substringBefore('/')}"
 
 /** 채팅에 쓰는 모델과 다른 회사에도 대화 일부가 가면 알린다. */
@@ -305,7 +306,7 @@ fun ParallelDialog(vm: ChatViewModel, draft: ParallelDraft) {
                 if (draft.planned && vm.settings.searchMode != SearchMode.OFF) Meta(tr("필요하면 웹을 검색하고 문서를 읽음", "Searches the web and reads documents when needed"), maxLines = 2)
                 val tokens = vm.settings.parallelTokens
                 if (tokens > 0) Meta(tr("토큰 한도 ${contextLabel(tokens)} · 가까워지면 새 일을 멈추고 마무리", "Token limit ${contextLabel(tokens)} · wraps up when close"), maxLines = 2)
-                if (draft.pieces.any { vm.catalog.find(it.model)?.isFree == true }) Hint(tr(
+                if (draft.pieces.any { !isEndpointModel(it.model) && vm.catalog.find(it.model)?.isFree == true }) Hint(tr(
                     "OpenRouter의 무료 모델은 분당 20번, 하루 50번(크레딧을 10달러 이상 샀으면 1,000번)까지 부를 수 있어 일부 조각이 거절될 수 있습니다.",
                     "OpenRouter limits free models to 20 calls a minute and 50 a day (1,000 if you have bought at least \$10 of credits), so some parts may be turned down.",
                 ))
@@ -343,7 +344,7 @@ private fun PieceModel(vm: ChatViewModel, model: String, onSelect: (String) -> U
     Box {
         var open by remember { mutableStateOf(false) }
         TextAction(tr("모델 변경", "Change model")) { open = true }
-        ModelDropdown(vm, open, model, { open = false }, keyOnly = true, onSelect)
+        ModelDropdown(vm, open, model, { open = false }, keyOnly = true, onSelect = onSelect)
     }
 }
 

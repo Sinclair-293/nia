@@ -89,7 +89,7 @@ fun List<ModelInfo>.find(slug: String): ModelInfo? =
 
 /** 지금 시각에 짧은 요청에 적용되는 100만 토큰당 가격 */
 fun priceLabel(model: ModelInfo): String {
-    val (input, output) = model.rate(0) ?: return tr("가격 변동", "Variable price")
+    val (input, output) = model.rate(0) ?: return if (isEndpointModel(model.id)) tr("요금 정보 없음", "No price information") else tr("가격 변동", "Variable price")
     return when {
         input == 0.0 && output == 0.0 -> tr("무료", "Free")
         else -> tr(

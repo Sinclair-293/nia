@@ -374,6 +374,8 @@ data class AppSettings(
     /** 승인받은 사용자가 제공사에 직접 연결할 때 쓰는 키 */
     val anthropicKey: String = "",
     val openAiKey: String = "",
+    /** 사용자가 등록한 다른 AI 서버들. 주소와 키가 들어 있어 암호화해 저장한다. */
+    val endpoints: List<Endpoint> = emptyList(),
     /** owner/repo */
     val githubRepo: String = "",
     val githubBranch: String = "main",
@@ -601,6 +603,33 @@ data class ModelInfo(
     val noRetention: Boolean? = null,
     /** 그런 제공사가 모두 악용 방지용으로는 보관할 수 있는지 */
     val safetyRetention: Boolean = false,
+)
+
+/**
+ * 사용자가 등록한, OpenAI 방식의 채팅 API를 받는 서버. 이름은 모델을 가리키는 데 쓰므로 바꿀 수 없다.
+ * @property url `/v1`처럼 `chat/completions`가 붙을 자리까지의 주소
+ * @property key 없어도 되는 서버면 비어 있다.
+ * @property free 요금이 나오지 않는 곳이라고 사용자가 표시했는지
+ * @property models 서버가 알려 준 모델
+ * @property typed 사용자가 직접 적은 모델 이름
+ */
+data class Endpoint(
+    val name: String = "",
+    val url: String = "",
+    val key: String = "",
+    val free: Boolean = false,
+    val models: List<EndpointModel> = emptyList(),
+    val typed: List<String> = emptyList(),
+)
+
+/** 서버가 알려 주지 않은 값은 0이나 null로 둔다. 이미지를 읽는지는 모르면 막지 않는다. */
+data class EndpointModel(
+    val id: String = "",
+    val context: Int = 0,
+    val vision: Boolean = true,
+    val promptPrice: Double? = null,
+    val completionPrice: Double? = null,
+    val created: Long = 0,
 )
 
 /** efforts가 비어 있으면 강도를 고를 수 없는 모델이다. mandatory면 추론을 끌 수 없다. */

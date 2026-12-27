@@ -67,8 +67,8 @@ private val processing get() = listOf(
         "One public key line in ~/.ssh/authorized_keys and a ~/${Ssh.FOLDER} folder. Connections are recorded in the server's logs.",
     ),
     tr("보내는 곳", "Where it is sent") to tr(
-        "명령은 본인 서버로 암호화해 보냅니다. 출력은 'AI에게 보내기'가 든 버튼을 눌렀을 때와 '명령 자동 실행'을 켰을 때만 OpenRouter와 모델 제공사(직접 연결한 모델은 그 회사)에 보내며, 그 대화에서 이어 묻는 동안 다시 전송됩니다. ",
-        "Commands go to your own server over an encrypted connection. Output is sent to OpenRouter and the model provider (or directly to the company of a directly connected model) only when you tap a button that sends it to the AI or when 'Run commands automatically' is on, and is sent again while you continue that chat. ",
+        "명령은 본인 서버로 암호화해 보냅니다. 출력은 'AI에게 보내기'가 든 버튼을 눌렀을 때와 '명령 자동 실행'을 켰을 때만 OpenRouter와 모델 제공사(직접 연결한 모델은 그 회사, 등록한 AI 서버의 모델은 그 서버)에 보내며, 그 대화에서 이어 묻는 동안 다시 전송됩니다. ",
+        "Commands go to your own server over an encrypted connection. Output is sent to OpenRouter and the model provider (or directly to the company of a directly connected model, or to your registered AI server for its models) only when you tap a button that sends it to the AI or when 'Run commands automatically' is on, and is sent again while you continue that chat. ",
     ) + tr(
         "서버 주소, 아이디, 비밀번호, SSH 키는 AI에게 보내지 않습니다. 다만 출력에 주소나 아이디가 들어 있으면 함께 전달됩니다. 개발자에게는 아무것도 보내지 않습니다.",
         "The server address, username, password, and SSH key are not sent to the AI, but if the output contains the address or username, it is included. Nothing is sent to the developer.",

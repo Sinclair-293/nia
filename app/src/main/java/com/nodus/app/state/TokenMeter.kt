@@ -19,6 +19,7 @@ import com.nodus.app.logic.PromptBuilder
 import com.nodus.app.logic.TokenCounter
 import com.nodus.app.logic.calibrate
 import com.nodus.app.logic.estimateTokens
+import com.nodus.app.logic.isEndpointModel
 import com.nodus.app.net.count
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -107,5 +108,5 @@ class TokenMeter(
 
     private fun calibrated(model: String, count: Int): Int = (count * (calibration.ratios[modelKey(model)] ?: 1.0)).roundToInt()
 
-    private fun modelKey(slug: String) = slug.trim().substringBefore(':')
+    private fun modelKey(slug: String) = slug.trim().let { if (isEndpointModel(it)) it else it.substringBefore(':') }
 }

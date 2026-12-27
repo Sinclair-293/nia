@@ -26,6 +26,7 @@ fun SettingsScreen(vm: ChatViewModel) {
     FullScreen(tr("설정", "Settings"), { vm.screen = Screen.CHAT }, second = { AnswerSettings(vm) }) {
         LanguageSection(vm)
         OpenRouterKeySection(vm)
+        EndpointsSection(vm)
         ProviderKeysSection(vm)
         DataPolicySection(vm)
         CreditsSection(vm)

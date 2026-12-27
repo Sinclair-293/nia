@@ -37,16 +37,16 @@ private val privacy get() = listOf(
         "Your chats, attachments, system prompt, and memory & personalization are sent to OpenRouter and the model provider behind it. ",
     ) +
         tr(
-            "Anthropic·OpenAI 키를 등록하면 해당 모델은 그 회사에 직접 보냅니다. 보관 기간과 학습 이용 여부는 각 회사의 정책을 따릅니다.",
-            "If you register an Anthropic or OpenAI key, those models are reached directly at that company. Retention periods and use for training follow each company's policy.",
+            "Anthropic·OpenAI 키를 등록하면 해당 모델은 그 회사에 직접 보냅니다. 설정에서 AI 서버를 등록하면 그 서버의 모델을 쓸 때 적어 둔 주소로만 직접 보냅니다. 보관 기간과 학습 이용 여부는 각 회사의 정책을 따릅니다.",
+            "If you register an Anthropic or OpenAI key, those models are reached directly at that company. If you register an AI server in Settings, using its models sends your chats only to the address you entered. Retention periods and use for training follow each company's policy.",
         ),
     tr("대화 데이터 보호", "Chat data protection") to tr(
         "기본값은 '학습 차단'이며, 설정에서 대화를 보관하지 않는 제공사로만 보내게 할 수 있습니다. OpenRouter를 거치는 답변과 프롬프트 압축에 적용되고, ",
         "The default is No training, and in Settings you can choose to send chats only to providers that do not retain them. This applies to answers and prompt compression that go through OpenRouter, ",
     ) +
         tr(
-            "웹 검색, 직접 연결한 Anthropic·OpenAI 모델에는 적용되지 않습니다.",
-            "but not to web search or directly connected Anthropic and OpenAI models.",
+            "웹 검색, 직접 연결한 Anthropic·OpenAI 모델과 등록한 AI 서버에는 적용되지 않습니다.",
+            "but not to web search or directly connected Anthropic and OpenAI models and your registered AI servers.",
         ),
     "OCR" to tr("사진은 기기 안에서만 처리합니다.", "Photos are processed only on your device."),
     tr("진단 정보", "Diagnostics") to tr(

@@ -10,7 +10,8 @@ import okhttp3.Request
 class ApiException(val code: Int, message: String, val limit: String = "") : IOException(message)
 
 internal fun apiError(code: Int, body: String): ApiException {
-    val error = runCatching { JsonParser.parseString(body).asJsonObject }.getOrNull()?.let(::errorIn)
+    // Google은 오류를 배열에 담아 보내기도 한다.
+    val error = runCatching { JsonParser.parseString(body).let { if (it.isJsonArray) it.asJsonArray.first() else it }.asJsonObject }.getOrNull()?.let(::errorIn)
     return ApiException(code, error?.message ?: body.take(200).ifBlank { tr("알 수 없는 오류", "Unknown error") }, error?.limit.orEmpty())
 }
 
@@ -20,9 +21,18 @@ internal fun errorIn(json: JsonObject): ApiException? {
     val error = json.obj("error") ?: return null
     val message = error.str("message") ?: tr("알 수 없는 오류", "Unknown error")
     val metadata = error.obj("metadata")
-    val detail = metadata?.str("raw")?.take(300)
+    // Google은 어느 한도에 걸렸는지(분당인지 하루인지)를 따로 적는다.
+    val quota = error.items("details").filter { it.isJsonObject }.flatMap { it.asJsonObject.items("violations") }
+        .firstNotNullOfOrNull { it.takeIf { v -> v.isJsonObject }?.asJsonObject?.str("quotaId") }
+    val detail = metadata?.str("raw")?.take(300) ?: quota?.takeIf { it !in message }
     return ApiException(error.int("code") ?: 0, if (detail == null) message else "$message ($detail)", metadata?.str("limit_source").orEmpty())
 }
+
+/** 등록을 지운 서버의 모델로 보내려 했을 때 */
+internal fun goneEndpoint() = ApiException(0, tr(
+    "이 모델의 AI 서버 등록이 없어 보내지 않았습니다. 설정에서 다른 모델을 고르거나 서버를 다시 등록하세요.",
+    "Not sent because this model's AI server is no longer registered. Choose another model or register the server again in Settings.",
+))
 
 /** 복사할 때 섞여 든 한글이나 보이지 않는 문자는 HTTP 헤더에 넣을 수 없어 OkHttp가 IllegalArgumentException을 던진다. */
 internal fun checkToken(token: String) {

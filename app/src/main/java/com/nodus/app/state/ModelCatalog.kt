@@ -15,14 +15,20 @@ import com.nodus.app.logic.NoRetentionModels
 import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.find
+import com.nodus.app.logic.info
+import com.nodus.app.logic.infos
+import com.nodus.app.logic.isEndpointModel
+import com.nodus.app.logic.of
 import com.nodus.app.logic.freeFallbacks
 import com.nodus.app.logic.isFree
 import com.nodus.app.logic.policy
 import com.nodus.app.logic.sameModel
 import com.nodus.app.logic.searchMode
 import com.nodus.app.logic.withRetention
+import com.nodus.app.net.Direct
 import com.nodus.app.net.OpenRouterClient
 import com.nodus.app.net.Provider
+import com.nodus.app.net.Registered
 import com.nodus.app.plural
 import com.nodus.app.tr
 import java.io.IOException
@@ -44,8 +50,11 @@ class ModelCatalog(
     var models by mutableStateOf<List<ModelInfo>>(emptyList())
         private set
 
-    /** 화면에 보여 주고 무료 자동 전환이 고를 모델 */
+    /** 화면에 보여 주고 무료 자동 전환이 고를 OpenRouter 모델 */
     val listed by derivedStateOf { models.filter(::conversational) }
+
+    /** 화면에서 고를 수 있는 모든 모델. 직접 등록한 AI 서버의 모델이 먼저 온다. */
+    val choices by derivedStateOf { config.settings.endpoints.flatMap { it.infos() } + listed }
     var loading by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -113,7 +122,8 @@ class ModelCatalog(
 
     private fun conversational(model: ModelInfo) = model.chat && !model.special
 
-    fun find(slug: String): ModelInfo? = models.find(slug)
+    /** 등록한 AI 서버의 모델이면 목록에 없어도 돌려준다. */
+    fun find(slug: String): ModelInfo? = if (isEndpointModel(slug)) config.settings.endpoints.info(slug) else models.find(slug)
 
     /** 검색할지를 모델에게 맡길 수 있는 요청인지. 도구를 모르는 모델이 하나라도 섞이면 질문마다 검색하는 방식을 쓴다. */
     fun canSearchByTool(models: List<String>): Boolean = models.all { !it.trim().endsWith(":online") && find(it)?.tools == true }
@@ -128,12 +138,16 @@ class ModelCatalog(
     /** 병렬 작업의 조각을 맡았을 때 스스로 웹을 검색하고 문서를 읽을 수 있는 모델인지 */
     fun reachesWeb(model: String): Boolean = directProvider(model) == null && canSearchByTool(listOf(model))
 
-    /** 제공사의 키가 등록돼 있어 OpenRouter를 거치지 않고 직접 연결할 제공사. 아니면 null이다. */
-    fun directProvider(model: String, settings: AppSettings = config.settings): Provider? =
-        Provider.of(model, find(model)?.restricted == true)?.takeIf { it.key(settings).isNotEmpty() }
+    /** OpenRouter를 거치지 않고 직접 연결할 곳: 키를 등록한 제공사나 사용자가 등록한 AI 서버. 아니면 null이다. */
+    fun directProvider(model: String, settings: AppSettings = config.settings): Direct? =
+        if (isEndpointModel(model)) settings.endpoints.of(model)?.let(::Registered)
+        else Provider.of(model, find(model)?.restricted == true)?.takeIf { it.key(settings).isNotEmpty() }
 
     /** 목록에서 고를 수 있는 모델인지. 승인이 필요한 모델은 그 제공사의 키가 있어야 한다. */
     fun usable(model: ModelInfo): Boolean = model.chat && (!model.restricted || directProvider(model.id) != null)
+
+    /** 등록을 지운 AI 서버의 모델인지. 다른 곳으로 보내면 안 된다. */
+    fun isGone(model: String): Boolean = isEndpointModel(model) && directProvider(model) == null
 
     /** 지금 모델을 쓰는 데 필요한 키가 없는지. */
     val keyMissing: Boolean get() = config.settings.let { it.apiKey.isBlank() && directProvider(it.primaryModel) == null }
@@ -154,7 +168,7 @@ class ModelCatalog(
         val primary = settings.primaryModel.trim()
         val direct = directProvider(primary, settings)
         val fallback = settings.fallbackModel.trim().takeIf {
-            settings.autoFallback && it.isNotEmpty() && it != primary && (models.isEmpty() || find(it)?.chat == true) && !againstPolicy(it) &&
+            settings.autoFallback && it.isNotEmpty() && it != primary && !isGone(it) && (models.isEmpty() || find(it)?.chat == true) && !againstPolicy(it) &&
                 (direct == null || directProvider(it, settings) == direct) &&
                 // 제공사에 직접 연결하는 모델은 웹 검색을 할 수 없다.
                 (if (directProvider(it, settings) != null) settings.searchMode == SearchMode.OFF else settings.apiKey.isNotBlank())

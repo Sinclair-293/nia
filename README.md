@@ -1,6 +1,6 @@
 # Nodus
 
-서버 없이 앱에서 OpenRouter API를 직접 호출하는 개인용 Android AI 스튜디오입니다.
+서버 없이 앱에서 OpenRouter API를 직접 호출하는 개인용 Android AI 스튜디오입니다. OpenAI 방식의 API를 받는 다른 서버(내 PC의 Ollama·LM Studio, Hugging Face, Google AI Studio 등)도 등록해 쓸 수 있습니다.
 Kotlin, Jetpack Compose, Material3, OkHttp(SSE), JSch(SSH), WebView를 사용합니다.
 
 ## 빌드
@@ -43,6 +43,7 @@ keyPassword=...
 | `state/Spending.kt`, `state/TokenMeter.kt`, `state/ModelCatalog.kt` | 사용액·잔액·한도, 토큰 추정, 모델 목록과 연결 경로 |
 | `state/` 나머지 | 설정, 키 확인, 프롬프트 압축, `/nc` 실행, SSH 서버 등록과 명령 실행, 잠금(`AppLock`), 비밀 검사(`SecretGuard`), 백업, GitHub, Artifacts |
 | `net/OpenRouterClient.kt`, `net/DirectClient.kt` | OpenRouter 연결, 승인 모델용 키로 Anthropic·OpenAI에 직접 연결 |
+| `logic/Endpoints.kt`, `net/EndpointClient.kt`, `state/EndpointState.kt`, `ui/SettingsEndpoints.kt` | OpenRouter 외 AI 서버의 이름·주소 규칙, 연결, 등록 상태, 화면 |
 | `net/ChatRequest.kt`, `net/EventStream.kt`, `net/ModelList.kt`, `net/ApiErrors.kt` | 요청 본문, SSE 해석, 모델 목록 해석, 오류 해석 |
 | `net/GitHubClient.kt`, `net/TcpClient.kt` | 저장소 읽기와 커밋, 원시 TCP 통신 |
 | `logic/Parallel.kt`, `logic/Planner.kt`, `logic/Refiner.kt`, `logic/Evidence.kt`, `logic/Fixes.kt`, `logic/MergeCheck.kt`, `state/ParallelWork.kt`, `state/WorkerShell.kt`, `state/ModelCall.kt`, `ui/ParallelUi.kt` | 병렬 작업의 판단 규칙, 이어서 계획하는 Planner의 지시와 대답, 새 일을 다듬는 Refiner, 발견의 근거 대조와 재검증, 서버 지도, Planner의 정정, 합친 글과 원본의 대조, 조각 실행과 합치기, 조각이 명령을 실행하는 길, 대화에 바로 적지 않는 호출, 화면 |
@@ -61,6 +62,12 @@ keyPassword=...
 ## 알아둘 점
 
 - **API 키**는 사용자가 앱에서 입력합니다. OpenRouter에 확인한 뒤 AES-256-GCM으로 암호화해 저장하며, 백업 파일에는 넣지 않습니다. 암호화 키는 Android Keystore 안에 있어 파일만으로는 풀 수 없고, 다른 기기로 옮겨지지 않습니다.
+- **AI 서버**: 설정에 이름과 주소를 등록하면 OpenAI 방식(`/chat/completions`, `/models`)으로 바로 연결하고, 모델은 `@이름/모델`로 나옵니다. 저장하기 전에 모델 목록을 받아 확인합니다. 목록을 주지 않는 서버는 모델 이름을 직접 적습니다. 주소와 키는 API 키와 함께 암호화해 저장하고 백업에는 넣지 않습니다.
+  - 등록한 서버의 모델은 OpenRouter를 거치지 않으며, 등록을 지우면 보내지 않습니다. 웹 검색, AI 압축, 대화 데이터 보호 설정은 적용되지 않습니다.
+  - `http` 주소는 이 기기, 같은 공유기, Tailscale의 주소에만 보냅니다. 다른 주소로 넘기는 응답(리디렉션)은 따르지 않습니다.
+  - 서버가 받지 않는 항목(`stream_options`, `reasoning_effort`, `temperature`)은 빼고, `max_tokens`는 `max_completion_tokens`로 바꿔 다시 보냅니다. `reasoning`·`reasoning_content` 필드와 답 앞의 `<think>` 태그는 추론으로 표시합니다.
+  - 요금은 '요금 없음'을 켜면 0으로, 서버가 단가를 알려 주면 그 값으로 계산합니다. 둘 다 아니면 사용액에 잡히지 않고, 한도 잠금을 켜 둔 동안에는 보내지 않습니다.
+  - Ollama는 VRAM이 24GB보다 적으면 문맥이 기본 4k라서, 긴 대화나 병렬 작업에는 PC에서 `OLLAMA_CONTEXT_LENGTH`를 늘려야 합니다. OpenAI 방식의 요청으로는 바꿀 수 없습니다.
 - **모델 목록**은 `GET /models?output_modalities=all`로 전부 받아 옵니다. 받을 때마다 채팅에 쓸 수 있는 모델만 골라 보여 주므로 새 모델도 새로고침하면 나옵니다. 채팅 API가 없는 모델(임베딩·재순위·음성 인식·배치 전용 등)과 그림·음성·영상을 만드는 모델은 뺍니다(`openrouter/auto` 같은 자동 선택은 남깁니다). 도구 호출·코드 병합·안전 판정처럼 정해진 작업만 하는 모델도 빼는데, OpenRouter가 따로 표시하지 않아 ID와 설명문으로 판별하므로 새로 나온 것은 놓칠 수 있습니다(`net/ModelList.kt`의 `specialPattern`). 이런 모델은 전체 ID를 입력하면 직접 쓸 수 있습니다.
 - **선불 크레딧**: OpenRouter는 `max_tokens`까지 포함한 최대 비용을 미리 확보합니다. 앱은 잔액과 남은 사용 한도에 맞춰 `max_tokens`를 줄이고, 256토큰도 받을 수 없으면 보내지 않습니다. 전송 전 토큰 수는 추정값이고 웹 검색 비용은 계산에 들어가지 않으므로 조금 넘을 수 있습니다. `openrouter/auto`처럼 가격을 미리 알 수 없는 모델은, 한도 잠금이 켜져 있으면 `provider.max_price`로 남은 한도에 맞는 가격의 모델만 쓰게 하고 답변 길이도 함께 줄입니다(`logic/Catalog.kt`의 `planUnknown`).
 - **잔액**(`/credits`)은 키 종류에 따라 403이 날 수 있습니다. 이때는 `/key`의 키 한도 잔여액을 표시합니다. 둘 다 없으면 잔액 검사를 건너뜁니다. 지급받은 크레딧(`grant_credits`)이 있으면 남은 만큼 잔액에 더합니다. 일부 모델에만 쓸 수 있는 크레딧인지는 앱이 알 수 없어, 그때는 서버가 402로 거절합니다. 조회가 잠깐 실패하면 마지막으로 확인한 잔액으로 검사합니다.

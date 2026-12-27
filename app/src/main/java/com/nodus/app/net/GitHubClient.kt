@@ -22,6 +22,7 @@ class GitHubClient(baseUrl: String = "https://api.github.com/") {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
+        .followSslRedirects(false)
         .build()
 
     /** truncated이면 저장소가 너무 커서 GitHub이 목록 일부만 준 것이다. */

@@ -154,6 +154,7 @@ class OsvClient(baseUrl: String = "https://api.osv.dev/") {
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .dispatcher(manyStreams())
+        .followSslRedirects(false)
         .build()
 
     /**

@@ -40,6 +40,8 @@ private val modelDate = Regex("""\d{4}(?:\d{2}){0,2}""")
  * (claude-5.6-opus-20261201)을 돌려주기도 한다.
  */
 fun sameModel(served: String, asked: String): Boolean {
+    // 등록한 AI 서버의 모델은 ':' 뒤까지가 이름이고(qwen3:8b), 앱이 그대로 적어 두므로 똑같아야 한다.
+    if (isEndpointModel(served) || isEndpointModel(asked)) return served.trim() == asked.trim()
     fun parts(slug: String) = slug.trim().substringBefore(':').split('/', '-')
     val extra = parts(served).toMutableList()
     if (!parts(asked).all { extra.remove(it) }) return false

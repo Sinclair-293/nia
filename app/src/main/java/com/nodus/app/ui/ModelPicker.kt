@@ -40,6 +40,7 @@ import com.nodus.app.data.ModelInfo
 import com.nodus.app.logic.DataPolicy
 import com.nodus.app.logic.contextLabel
 import com.nodus.app.logic.find
+import com.nodus.app.logic.isEndpointModel
 import com.nodus.app.logic.policy
 import com.nodus.app.logic.priceLabel
 import com.nodus.app.logic.searchModels
@@ -77,12 +78,13 @@ fun ModelDropdown(
     selected: String,
     onDismiss: () -> Unit,
     keyOnly: Boolean = false,
+    search: String = "",
     onSelect: (String) -> Unit,
 ) {
     Menu(expanded, onDismiss) {
         val phone = LocalLayout.current == Layout.PHONE
         val width = if (phone) 340.dp else 440.dp
-        var query by remember { mutableStateOf("") }
+        var query by remember { mutableStateOf(search) }
         val results = remember(vm.catalog, query, vm.newestFirst) { searchModels(if (keyOnly) vm.catalog.filter { vm.usable(it) && vm.hasKey(it.id) } else vm.catalog, query, vm.newestFirst) }
         // `이름`과 `이름:online`을 둘 다 골랐으면 같은 모델이 두 번 나온다.
         val recent = remember(vm.catalog) { vm.settings.recentModels.mapNotNull { vm.catalog.find(it) }.distinctBy { it.id }.filter { !keyOnly || vm.usable(it) && vm.hasKey(it.id) } }
@@ -113,7 +115,10 @@ fun ModelDropdown(
             LazyColumn(state = list) {
                 val typed = query.trim()
                 val known = vm.modelInfo(typed)
-                if ('/' in typed && (!keyOnly || vm.hasKey(typed)) && (known == null || known.special || known.chat && !vm.usable(known))) {
+                // 등록한 AI 서버의 모델은 목록에 없는 이름도 정보가 나온다.
+                val offer = if (isEndpointModel(typed)) known != null && results.none { it.id == typed }
+                else '/' in typed && (!keyOnly || vm.hasKey(typed)) && (known == null || known.special || known.chat && !vm.usable(known))
+                if (offer) {
                     item {
                         Text(
                             tr("'$typed' 직접 사용", "Use '$typed' as is"),
@@ -167,7 +172,7 @@ private fun ModelRow(vm: ChatViewModel, model: ModelInfo, selected: Boolean, sho
             ) + if (Provider.of(model.id, true) != null) tr(" · 설정에서 등록", " · register it in Settings") else "")
             else -> listOfNotNull(
                 priceLabel(model),
-                vm.directProvider(model.id)?.let { tr("${it.label} 키", "${it.label} key") },
+                (vm.directProvider(model.id) as? Provider)?.let { tr("${it.label} 키", "${it.label} key") },
                 tr("악용 방지용 보관 있음", "Retained for abuse prevention").takeIf { model.safetyRetention && vm.settings.policy == DataPolicy.NO_RETENTION },
                 tr("변동 요금", "Variable pricing").takeIf { model.priceRules.isNotEmpty() },
             )

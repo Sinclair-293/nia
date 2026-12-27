@@ -14,11 +14,13 @@ import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebViewRenderProcess
 import android.webkit.WebViewRenderProcessClient
+import java.io.ByteArrayInputStream
 
 private const val MAX_DIALOGS = 20
 
@@ -87,6 +89,10 @@ fun createSandbox(
             }
             return true
         }
+
+        /** 앱이 http를 허용하는 것은 등록한 AI 서버 때문이다. 미리보기의 코드가 암호화하지 않고 접속하거나 집 안의 기기를 부르지 못하게 한다. */
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+            if (request.url.scheme.equals("http", ignoreCase = true)) WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0))) else null
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             onGone()
