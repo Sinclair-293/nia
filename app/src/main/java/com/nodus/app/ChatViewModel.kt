@@ -370,6 +370,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     val catalog: List<ModelInfo> get() = models.choices
 
+    /** OpenRouter의 모델 목록을 받았는지. 받기 전에는 목록에 없는 모델이라고 말할 수 없다. */
+    val openRouterListed: Boolean get() = models.models.isNotEmpty()
+
     fun modelInfo(slug: String): ModelInfo? = models.find(slug)
     val loadingModels: Boolean get() = models.loading
     val modelsError: String? get() = models.error
@@ -430,7 +433,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 이 모델에 검토를 맡길 수 없는 이유. 목록을 아직 받지 못했으면 막지 않는다. */
     fun escalationProblem(model: String): String? {
         if (isGone(model)) return tr("등록을 지운 AI 서버의 모델 · 설정에서 변경", "Model of a removed AI server · change it in Settings")
-        if (catalog.isEmpty() || directProvider(model) != null) return null
+        if (!openRouterListed || directProvider(model) != null) return null
         val info = models.find(model) ?: return tr("목록에 없는 모델 · 설정에서 변경", "Model not in the list · change it in Settings")
         return when {
             !usable(info) -> tr("사용할 수 없는 모델 · 설정에서 변경", "Model not available · change it in Settings")
