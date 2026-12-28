@@ -189,7 +189,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val shelf = ArtifactShelf()
     private val sandbox = SandboxCleaner(app, viewModelScope)
     private val models = ModelCatalog(viewModelScope, CatalogStore(app), client, config, ::toast)
-    private val spending = Spending(viewModelScope, prefs, client, config)
+    private val spending = Spending(viewModelScope, prefs, client, config, ::toast)
     private val keys = ApiKeys(viewModelScope, config, spending, client, show)
     val endpoints = EndpointState(viewModelScope, config, ::toast)
     private val tokens = TokenMeter(viewModelScope, prefs, config, chats, composer)
@@ -347,7 +347,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resetTodayUsage() = spending.resetToday()
     fun resetTotalUsage() = spending.resetTotal()
-    fun refreshBalance() = spending.refreshBalance()
+    fun refreshBalance() = spending.refreshBalance(manual = true)
 
     /** 지금 보낼 요청의 추정 입력 토큰 */
     val requestTokens: Int get() = tokens.requestTokens
