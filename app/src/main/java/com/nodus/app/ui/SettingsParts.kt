@@ -32,9 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.tr
+import kotlin.math.roundToInt
 
 /**
  * 화면을 다 쓰는 설정 화면.
@@ -50,46 +49,47 @@ fun FullScreen(
     BackHandler(onBack = onClose)
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
-            Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = Space.s, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClose) { Icon(Glyphs.ArrowBack, tr("뒤로", "Back")) }
-                Text(title, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+                Text(title, Modifier.padding(start = Space.s), style = MaterialTheme.typography.titleLarge)
             }
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Alignment.TopCenter) {
                 val wide = LocalLayout.current == Layout.WIDE
                 TwoColumns(
                     wide,
-                    Modifier.widthIn(max = if (wide) 1320.dp else 720.dp).fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 28.dp),
+                    Modifier.widthIn(max = if (wide) Width.full else Width.reading).fillMaxWidth().padding(start = Space.l, end = Space.l, top = Space.s, bottom = Space.xxl),
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(26.dp), content = content)
-                    Column(verticalArrangement = Arrangement.spacedBy(26.dp), content = second)
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.xl), content = content)
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.xl), content = second)
                 }
             }
         }
     }
 }
 
-/** 두 묶음을 나란히 또는 위아래로 놓는다. 창 크기가 바뀌어도 입력하던 글이 남도록 자리만 바꾼다. */
+/** 두 묶음을 황금비로 나란히 또는 위아래로 놓는다. 내용이 많은 첫 묶음이 넓은 쪽이다. 창 크기가 바뀌어도 입력하던 글이 남도록 자리만 바꾼다. */
 @Composable
 private fun TwoColumns(sideBySide: Boolean, modifier: Modifier, content: @Composable () -> Unit) =
     androidx.compose.ui.layout.Layout(content, modifier) { (first, second), constraints ->
-        val gap = 26.dp.roundToPx()
-        val width = if (sideBySide) (constraints.maxWidth - gap) / 2 else constraints.maxWidth
-        val a = first.measure(Constraints.fixedWidth(width))
-        val b = second.measure(Constraints.fixedWidth(width))
-        layout(constraints.maxWidth, if (sideBySide) maxOf(a.height, b.height) else a.height + gap + b.height) {
+        val gap = Space.xl.roundToPx()
+        val full = constraints.maxWidth
+        val long = if (sideBySide) ((full - gap) * LONG).roundToInt() else full
+        val a = first.measure(Constraints.fixedWidth(long))
+        val b = second.measure(Constraints.fixedWidth(if (sideBySide) full - gap - long else full))
+        layout(full, if (sideBySide) maxOf(a.height, b.height) else a.height + gap + b.height) {
             a.placeRelative(0, 0)
-            if (sideBySide) b.placeRelative(width + gap, 0) else b.placeRelative(0, a.height + gap)
+            if (sideBySide) b.placeRelative(long + gap, 0) else b.placeRelative(0, a.height + gap)
         }
     }
 
 @Composable
-fun Hint(text: String, modifier: Modifier = Modifier) = Text(text, modifier, fontSize = 12.sp, lineHeight = 18.sp, color = Palette.Faint)
+fun Hint(text: String, modifier: Modifier = Modifier) = Text(text, modifier, fontSize = TextSize.small, lineHeight = TextSize.small.reading, color = Palette.Faint)
 
 @Composable
 fun Toggle(title: String, description: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Column(Modifier.weight(1f).padding(end = Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+            Text(title, fontSize = TextSize.lead, fontWeight = FontWeight.Medium)
             Hint(description)
         }
         Switch(

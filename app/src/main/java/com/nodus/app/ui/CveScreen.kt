@@ -24,8 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.net.OsvEcosystem
@@ -42,19 +40,19 @@ fun CveScreen(vm: ChatViewModel) {
     BackHandler(onBack = close)
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(Space.s), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(close) { Icon(Glyphs.ArrowBack, tr("뒤로", "Back")) }
-                Text(tr("CVE 조회 (OSV)", "CVE lookup (OSV)"), Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+                Text(tr("CVE 조회 (OSV)", "CVE lookup (OSV)"), Modifier.weight(1f).padding(start = Space.s), style = MaterialTheme.typography.titleLarge)
             }
             Column(
-                Modifier.widthIn(max = 720.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp).padding(top = 4.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.widthIn(max = Width.reading).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.l).padding(top = Space.s, bottom = Space.xxl),
+                verticalArrangement = Arrangement.spacedBy(Space.l),
             ) {
                 Hint(tr(
                     "폰이 osv.dev에 직접 조회합니다. 패키지 목록은 AI 제공사로 가지 않고, 각 항목의 'AI에게 물어보기'를 눌러 보낼 때만 그 항목이 AI로 갑니다.",
                     "Your phone queries osv.dev directly. The package list does not go to the AI provider — only the item you tap 'Ask the AI' on is sent.",
                 ))
-                Text(tr("생태계", "Ecosystem"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(tr("생태계", "Ecosystem"), fontSize = TextSize.body, fontWeight = FontWeight.Medium)
                 Choices {
                     OsvEcosystem.entries.forEach { e -> Choice(cve.ecosystem == e, { cve.ecosystem = e }, e.display()) }
                 }
@@ -94,7 +92,7 @@ private fun ecoHint(e: OsvEcosystem): String = when (e) {
 
 @Composable
 private fun Results(findings: List<OsvFinding>, scanned: Int, onAsk: (String) -> Unit) =
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.l)) {
         if (findings.isEmpty()) {
             Meta(tr("조회한 ${scanned}개 패키지에서 알려진 취약점을 찾지 못했습니다.", "No known vulnerabilities in the $scanned package(s) scanned."), strong = true)
             Hint(tr("버전이 정확하지 않으면 못 찾을 수 있습니다.", "Results can miss if the versions are not exact."))
@@ -103,11 +101,11 @@ private fun Results(findings: List<OsvFinding>, scanned: Int, onAsk: (String) ->
             findings.forEach { f ->
                 var all by remember(f) { mutableStateOf(false) }
                 val shown = if (all) f.vulns else f.vulns.take(SHOWN)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${f.pkg.name} ${f.pkg.version}", fontFamily = JetBrainsMono, fontSize = 13.sp, color = Palette.Error, fontWeight = FontWeight.Medium)
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                    Text("${f.pkg.name} ${f.pkg.version}", fontFamily = JetBrainsMono, fontSize = TextSize.body, color = Palette.Error, fontWeight = FontWeight.Medium)
                     shown.forEach { v ->
                         val tag = v.cve ?: v.id
-                        Text("• $tag" + if (v.summary.isNotBlank()) " — ${v.summary}" else "", fontSize = 12.sp, lineHeight = 17.sp, color = Palette.Muted)
+                        Text("• $tag" + if (v.summary.isNotBlank()) " — ${v.summary}" else "", fontSize = TextSize.small, lineHeight = TextSize.small.reading, color = Palette.Muted)
                     }
                     if (shown.size < f.vulns.size) TextAction(tr("${f.vulns.size - shown.size}개 더 보기", "Show ${f.vulns.size - shown.size} more")) { all = true }
                     SoftButton({ onAsk(cveQuestion(f, shown)) }) { Text(tr("AI에게 물어보기", "Ask the AI")) }

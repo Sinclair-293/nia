@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.data.Parallel
 import com.nodus.app.data.ParallelPreset
@@ -41,7 +40,7 @@ fun ParallelSection(vm: ChatViewModel) {
 @Composable
 private fun PresetChoice(vm: ChatViewModel) {
     val s = vm.settings
-    Text(tr("병렬 프리셋", "Parallel preset"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    Text(tr("병렬 프리셋", "Parallel preset"), fontSize = TextSize.lead, fontWeight = FontWeight.Medium)
     Choices {
         ParallelPreset.entries.forEach { p ->
             Choice(s.parallelPresetMode == p, { vm.updateSettings { it.withParallelPreset(p) } }, p.label)
@@ -90,7 +89,7 @@ private fun PlannerOptions(vm: ChatViewModel) {
 @Composable
 private fun PieceModels(vm: ChatViewModel) {
     val s = vm.settings
-    Text(tr("동시에 실행할 조각", "Parts at the same time"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    Text(tr("동시에 실행할 조각", "Parts at the same time"), fontSize = TextSize.lead, fontWeight = FontWeight.Medium)
     Choices {
         if (s.parallelPlan) Choice(s.parallelAll, { vm.updateSettings { it.copy(parallelAll = true, parallelPreset = ParallelPreset.MANUAL.name) } }, tr("제한 없음", "No limit"))
         (1..Parallel.MAX).forEach { n -> Choice(!s.unlimited && s.parallelLimit == n, { vm.updateSettings { it.copy(parallelLimit = n, parallelAll = false, parallelPreset = ParallelPreset.MANUAL.name) } }, "$n") }
@@ -161,19 +160,19 @@ private fun RoleModels(vm: ChatViewModel) {
 @Composable
 private fun TokenLimits(vm: ChatViewModel) {
     val s = vm.settings
-    Text(tr("작업 하나에 쓸 토큰", "Tokens for one job"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    Text(tr("작업 하나에 쓸 토큰", "Tokens for one job"), fontSize = TextSize.lead, fontWeight = FontWeight.Medium)
     TokenChoices(Parallel.TOKEN_LIMITS, s.parallelTokens, tr("제한 없음", "No limit")) { n -> vm.updateSettings { it.copy(parallelTokens = n, parallelPreset = ParallelPreset.MANUAL.name) } }
     Hint(tr(
         "보낸 것과 받은 것을 합친 수입니다. 한도에 가까워지면 실행 중인 명령은 끝까지 두고, 새 일을 시작하지 않은 채 지금까지의 결과를 정리해 합칩니다. 마무리하면서 조금 넘을 수 있습니다. 이어서 하면 처음부터 다시 셉니다.",
         "Counts both what is sent and what is received. Near the limit, running commands are left to finish, no new work starts, and the results so far are merged. Finishing up can go slightly over. Continuing a job starts a new count.",
     ))
-    Text(tr("조각 하나에 쓸 토큰", "Tokens for one part"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    Text(tr("조각 하나에 쓸 토큰", "Tokens for one part"), fontSize = TextSize.lead, fontWeight = FontWeight.Medium)
     TokenChoices(Parallel.PIECE_LIMITS, s.parallelPiece, tr("제한 없음", "No limit")) { n -> vm.updateSettings { it.copy(parallelPiece = n, parallelPreset = ParallelPreset.MANUAL.name) } }
     Hint(tr(
         "명령을 실행하는 조각 하나가 토큰을 혼자 다 쓰지 않게 합니다. 가까워지면 명령을 그만두고 지금까지의 결과로 답합니다.",
         "Keeps one part that runs commands from using everything. Near the limit it stops running commands and answers with what it has.",
     ))
-    Text(tr("요청 하나에 보낼 과정", "History sent with each request"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    Text(tr("요청 하나에 보낼 과정", "History sent with each request"), fontSize = TextSize.lead, fontWeight = FontWeight.Medium)
     TokenChoices(Parallel.REQUEST_SIZES, s.parallelRequest, tr("모델 한도까지", "Up to the model's limit")) { n -> vm.updateSettings { it.copy(parallelRequest = n, parallelPreset = ParallelPreset.MANUAL.name) } }
     Hint(tr(
         "명령을 실행하는 조각은 요청마다 앞의 과정을 다시 보냅니다. 이 토큰 수를 넘으면 오래된 출력부터 줄입니다. 작을수록 싸지만 앞의 내용을 잊기 쉽습니다.",

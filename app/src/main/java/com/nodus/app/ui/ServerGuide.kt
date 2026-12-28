@@ -20,8 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.nodus.app.logic.ServerSetup
 import com.nodus.app.logic.Tailnet
@@ -37,7 +35,7 @@ import kotlinx.coroutines.withContext
 fun ServerGuide() {
     var outside by rememberSaveable { mutableStateOf(true) }
     var more by rememberSaveable { mutableStateOf(false) }
-    Text(tr("어디서 접속하나요?", "Where will you connect from?"), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    Text(tr("어디서 접속하나요?", "Where will you connect from?"), fontSize = TextSize.lead, fontWeight = FontWeight.Medium)
     Choices {
         Choice(outside, { outside = true }, tr("밖에서도 (Tailscale)", "Anywhere (Tailscale)"))
         Choice(!outside, { outside = false }, tr("같은 Wi-Fi에서만", "Same Wi-Fi only"))
@@ -83,8 +81,8 @@ fun ServerGuide() {
 }
 
 @Composable
-private fun Step(title: String, content: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Palette.Text)
+private fun Step(title: String, content: @Composable () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
+    Text(title, fontSize = TextSize.lead, fontWeight = FontWeight.Medium, color = Palette.Text)
     content()
 }
 
@@ -94,7 +92,7 @@ internal fun Command(command: String, share: Boolean = false) {
     val copy = rememberCopy()
     val send = rememberShare()
     SelectionContainer {
-        Text(command, Modifier.horizontalScroll(rememberScrollState()), fontFamily = JetBrainsMono, fontSize = 11.sp, lineHeight = 16.sp, color = Palette.Muted, softWrap = false)
+        Text(command, Modifier.horizontalScroll(rememberScrollState()), fontFamily = JetBrainsMono, fontSize = TextSize.small, lineHeight = TextSize.small.reading, color = Palette.Muted, softWrap = false)
     }
     Choices {
         SoftButton({ copy(command) }) { Text(tr("명령 복사", "Copy command")) }
@@ -142,10 +140,10 @@ private fun openTailscale(context: Context): Boolean = listOfNotNull(
  * @param throughTailscale Tailscale 주소로 접속했는지. 그러면 서버가 상태를 알려 주지 않아도 꺼진 것이 아니다.
  */
 @Composable
-fun CheckupResult(result: ServerSetup.Checkup, throughTailscale: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+fun CheckupResult(result: ServerSetup.Checkup, throughTailscale: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
     if (result.missing.isEmpty()) Hint(tr("디버깅에 쓰는 도구가 모두 있습니다.", "All the debugging tools are installed."))
     else {
-        Text(tr("없는 도구: ${result.missing.joinToString()}", "Missing tools: ${result.missing.joinToString()}"), fontSize = 13.sp)
+        Text(tr("없는 도구: ${result.missing.joinToString()}", "Missing tools: ${result.missing.joinToString()}"), fontSize = TextSize.body)
         result.install?.let { Command(it) }
     }
     val space = listOfNotNull(
@@ -183,7 +181,7 @@ private fun Finding(level: Level, text: String) {
         Level.OK -> Palette.Highlight
         Level.UNKNOWN -> Palette.Faint
     }
-    Text(tag + text, fontSize = 13.sp, lineHeight = 19.sp, color = color)
+    Text(tag + text, fontSize = TextSize.body, lineHeight = TextSize.body.reading, color = color)
 }
 
 /**
@@ -192,7 +190,7 @@ private fun Finding(level: Level, text: String) {
  * @param onAsk "AI에게 물어보기"를 누르면 방어 관점의 질문을 입력창에 넣는다(보낼 때 비로소 AI 제공사로 간다).
  */
 @Composable
-fun SecurityResult(result: ServerSetup.Security, onAsk: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+fun SecurityResult(result: ServerSetup.Security, onAsk: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
     if (result.os != "unknown") Meta(tr("서버: ${result.os} ${result.osVersion}", "Server: ${result.os} ${result.osVersion}"))
     if (!result.root) Hint(tr(
         "일반 계정으로 점검해 일부 항목(실패 로그인 등)은 읽지 못할 수 있습니다.",

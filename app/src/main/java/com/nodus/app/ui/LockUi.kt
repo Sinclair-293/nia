@@ -29,8 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -48,13 +46,13 @@ fun LockSection(vm: ChatViewModel) {
     var warning by remember { mutableStateOf(false) }
     Section(tr("잠금·화면 보호", "Lock & screen protection")) {
         if (vm.settings.sshEnabled || rules.wholeApp) {
-            Text(tr("앱을 벗어났을 때", "After leaving the app"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(tr("앱을 벗어났을 때", "After leaving the app"), fontSize = TextSize.lead, fontWeight = FontWeight.Medium)
             Choices {
                 LockRules.LEAVE.forEach { seconds ->
                     Choice(rules.leaveSeconds == seconds, { vm.changeLock { it.copy(leaveSeconds = seconds) } }, after(seconds))
                 }
             }
-            Text(tr("쓰지 않을 때", "When not in use"), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(tr("쓰지 않을 때", "When not in use"), fontSize = TextSize.lead, fontWeight = FontWeight.Medium)
             Choices {
                 LockRules.IDLE.forEach { seconds ->
                     Choice(rules.idleSeconds == seconds, { vm.changeLock { it.copy(idleSeconds = seconds) } }, after(seconds))
@@ -93,7 +91,7 @@ private fun NeverLockDialog(vm: ChatViewModel, onDismiss: () -> Unit) = AlertDia
     shape = DialogShape,
     title = { Text(tr("SSH를 잠그지 않을까요?", "Never lock SSH?")) },
     text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.l)) {
             ErrorText(tr(
                 "잠금 풀린 기기를 든 사람은 누구나 서버에서 명령을 실행할 수 있습니다.",
                 "Anyone holding this device while it is unlocked can run commands on your server.",
@@ -134,7 +132,7 @@ fun NoScreenLock() {
 
 /** 잠긴 동안 SSH 명령과 결과 자리에 보이는 것 */
 @Composable
-fun LockedBlock(vm: ChatViewModel) = Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+fun LockedBlock(vm: ChatViewModel) = Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.m)) {
     Hint(tr("SSH 잠김 · 명령과 결과를 가렸습니다.", "SSH is locked · commands and results are hidden."))
     SoftButton(vm::unlock) { Text(tr("인증하고 보기", "Verify to show")) }
 }
@@ -163,9 +161,9 @@ private fun LockFace(vm: ChatViewModel) = Box(
     Modifier.fillMaxSize().background(Palette.Background).pointerInput(Unit) {},
     contentAlignment = Alignment.Center,
 ) {
-    Column(Modifier.padding(24.dp), Arrangement.spacedBy(18.dp), Alignment.CenterHorizontally) {
+    Column(Modifier.padding(Space.xl), Arrangement.spacedBy(Space.xl), Alignment.CenterHorizontally) {
         Icon(Glyphs.Lock, null, tint = Palette.Muted)
-        Text(tr("Nodus 잠김", "Nodus is locked"), fontSize = 18.sp, color = Palette.Text)
+        Text(tr("Nodus 잠김", "Nodus is locked"), fontSize = TextSize.head, color = Palette.Text)
         PrimaryButton(vm::unlock) { Text(tr("잠금 해제", "Unlock")) }
     }
 }

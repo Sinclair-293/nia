@@ -32,32 +32,90 @@ keyPassword=...
 
 ## 구조
 
-화면(`ui`)은 `ChatViewModel`만 보고, `ChatViewModel`은 실제 일을 `state`의 클래스에 맡깁니다. `logic`은 안드로이드 화면이나 네트워크 없이 계산만 하는 코드입니다.
+화면(`ui`)은 `ChatViewModel`만 보고, `ChatViewModel`은 실제 일을 `state`의 클래스에 맡깁니다. `logic`은 안드로이드 화면이나 네트워크 없이 계산만 하는 코드입니다. 고칠 때의 규칙과 명령은 [AGENTS.md](AGENTS.md)에 있습니다. 경로는 `app/src/main/java/com/nodus/app` 아래입니다.
 
-| 위치 (`app/src/main/java/com/nodus/app`) | 맡은 일 |
+| 파일 | 맡은 일 |
 |---|---|
-| `ChatViewModel.kt` | 화면이 쓰는 창구. 보내기, 대화 전환, 되돌리기처럼 여러 상태를 함께 바꾸는 흐름 |
+| `ChatViewModel.kt` | 화면이 쓰는 창구. 부품을 만들어 잇고 화면의 요청을 넘긴다 |
+| `MainActivity.kt`, `Alert.kt`, `Language.kt` | 앱의 시작과 화면 켜짐·캡처 처리, 알림 창의 내용, 한국어와 영어 |
+| `Outside.kt` | 서버 주소, 기기의 보안 저장소와 인증, 시계, 글자 인식처럼 앱 바깥에 딸린 것 |
 | `GenerationService.kt` | 답변을 받는 동안 다른 앱으로 옮기거나 화면이 꺼져도 연결과 CPU를 유지(Android 15부터 하루 6시간까지이고 앱을 열면 다시 셈), 완료 알림 |
+
+### 채팅
+
+| 파일 | 맡은 일 |
+|---|---|
+| `state/ActiveWork.kt`, `state/ScreenState.kt` | 지금 하는 일과 중단, 보고 있는 화면과 알림 |
 | `state/Conversations.kt`, `state/ComposerState.kt` | 대화 목록과 저장, 입력창과 첨부 |
-| `state/SendCheck.kt`, `state/AnswerGenerator.kt`, `state/AnswerBuilder.kt` | 보내기 전 검사, 답변 받기와 재시도, 받은 조각을 메시지로 만들기 |
-| `state/Spending.kt`, `state/TokenMeter.kt`, `state/ModelCatalog.kt` | 사용액·잔액·한도, 토큰 추정, 모델 목록과 연결 경로 |
-| `state/` 나머지 | 설정, 키 확인, 프롬프트 압축, `/nc` 실행, SSH 서버 등록과 명령 실행, 잠금(`AppLock`), 비밀 검사(`SecretGuard`), 백업, GitHub, Artifacts |
+| `state/ChatSender.kt`, `state/SendCheck.kt`, `state/AnswerGenerator.kt`, `state/AnswerBuilder.kt` | 보내는 흐름, 보내기 전 검사, 답변 받기와 재시도, 받은 조각을 메시지로 만들기 |
+| `state/PromptCompressor.kt`, `state/NetcatRunner.kt`, `state/ErrorText.kt` | 프롬프트 압축, `/nc` 실행, 통신 오류를 할 일이 드러나는 말로 바꾸기 |
+| `logic/PromptBuilder.kt`, `logic/PromptCache.kt`, `logic/Reasoning.kt`, `logic/WebSearch.kt`, `logic/FollowUp.kt` | 시스템 프롬프트, 캐시, 추론 강도, 웹 검색, 검토와 이어 쓰기 지시 |
+| `logic/ChatLogic.kt`, `logic/Tokens.kt`, `logic/Compression.kt` | 비용 계산과 거절 감지, 토크나이저, 기기 안 압축 |
+| `logic/LocalCommands.kt`, `logic/CommandHints.kt`, `logic/Netcat.kt`, `logic/Disassembly.kt` | `/hex`·`/offset` 계산, 명령 안내, `/nc` 해석, 기계어 해석 |
+| `logic/Files.kt`, `logic/HiddenText.kt`, `logic/OcrLayout.kt` | 첨부 파일 읽기, 보이지 않는 글자, 사진 속 글의 줄 되살리기 |
+
+### AI 서버와 모델
+
+| 파일 | 맡은 일 |
+|---|---|
+| `state/ModelCatalog.kt`, `state/ApiKeys.kt`, `state/Spending.kt`, `state/TokenMeter.kt` | 모델 목록과 연결 경로, 키 확인, 사용액·잔액·한도, 토큰 추정 |
 | `net/OpenRouterClient.kt`, `net/DirectClient.kt` | OpenRouter 연결, 승인 모델용 키로 Anthropic·OpenAI에 직접 연결 |
 | `logic/Endpoints.kt`, `net/EndpointClient.kt`, `state/EndpointState.kt`, `ui/SettingsEndpoints.kt` | OpenRouter 외 AI 서버의 이름·주소 규칙, 연결, 등록 상태, 화면 |
-| `net/ChatRequest.kt`, `net/EventStream.kt`, `net/ModelList.kt`, `net/ApiErrors.kt` | 요청 본문, SSE 해석, 모델 목록 해석, 오류 해석 |
-| `net/GitHubClient.kt`, `net/TcpClient.kt` | 저장소 읽기와 커밋, 원시 TCP 통신 |
-| `logic/Parallel.kt`, `logic/Planner.kt`, `logic/Refiner.kt`, `logic/Evidence.kt`, `logic/Fixes.kt`, `logic/MergeCheck.kt`, `state/ParallelWork.kt`, `state/WorkerShell.kt`, `state/ModelCall.kt`, `ui/ParallelUi.kt` | 병렬 작업의 판단 규칙, 이어서 계획하는 Planner의 지시와 대답, 새 일을 다듬는 Refiner, 발견의 근거 대조와 재검증, 서버 지도, Planner의 정정, 합친 글과 원본의 대조, 조각 실행과 합치기, 조각이 명령을 실행하는 길, 대화에 바로 적지 않는 호출, 화면 |
-| `logic/Secrets.kt`, `logic/Danger.kt` | 비밀 값과 위험한 명령을 찾는 규칙 |
+| `net/ChatRequest.kt`, `net/ChatStream.kt`, `net/EventStream.kt`, `net/ModelList.kt`, `net/ApiErrors.kt`, `net/Json.kt` | 요청 본문, 답변 조각 해석, SSE, 모델 목록 해석, 오류 해석, JSON 읽기 |
+| `logic/Catalog.kt`, `logic/DataPolicy.kt` | 모델 검색과 정렬, 대화를 넘겨도 되는 제공사의 범위 |
+
+### 병렬 작업
+
+| 파일 | 맡은 일 |
+|---|---|
+| `state/ParallelFlow.kt`, `state/ParallelWork.kt`, `state/ParallelDraft.kt`, `state/ParallelTools.kt` | 버튼을 누른 뒤의 흐름, 시작·중단·재실행, 확인 전의 계획, 함께 쓰는 부품 |
+| `state/PlanJudge.kt`, `state/PlannedRun.kt`, `state/TaskRefiner.kt` | 나눌지 묻기와 첫 계획, 결과가 나올 때마다 다시 계획, 지시 다듬기 |
+| `state/PieceRunner.kt`, `state/ShellWorker.kt`, `state/WorkerShell.kt`, `state/ModelCall.kt` | 조각 하나의 실행, 명령을 실행하는 조각, 묻지 않고 실행하는 길, 모델 호출 하나 |
+| `state/PieceBoard.kt`, `state/ServerKnowledge.kt`, `state/ResultMerger.kt`, `state/WorkRecord.kt` | 조각끼리 주고받기, 서버에 대해 알아낸 것, 합치기와 대조, 작업 기록 |
+| `logic/Parallel.kt`, `logic/Planner.kt`, `logic/Refiner.kt`, `logic/Evidence.kt`, `logic/Fixes.kt`, `logic/MergeCheck.kt` | 판단 규칙과 프롬프트, 이어서 계획, 지시 다듬기, 근거 대조, 틀린 정보 바로잡기, 합친 글 대조 |
+| `ui/ParallelCard.kt`, `ui/ParallelDialog.kt`, `ui/ParallelSettings.kt` | 대화 속 작업 카드, 계획 확인 창, 설정 |
+
+### SSH와 보안
+
+| 파일 | 맡은 일 |
+|---|---|
+| `net/SshClient.kt`, `data/SshKeys.kt`, `data/SshLog.kt`, `logic/Ssh.kt` | SSH 접속과 호스트 키 확인, Keystore의 SSH 키, 실행 기록, 서버에서 돌리는 스크립트와 결과 형식(`com/jcraft/jsch/Signals.kt`는 신호 보내기) |
+| `state/SshState.kt`, `state/SshFlow.kt` | 서버 등록과 명령 실행, 승인을 기다리는 명령 |
+| `state/AppLock.kt`, `data/DeviceAuth.kt`, `ui/LockUi.kt` | 잠금, 지문·기기 잠금 인증 창, 잠금 설정과 가림막 |
+| `state/SecretGuard.kt`, `logic/Secrets.kt`, `logic/Danger.kt`, `data/SecretBox.kt` | 보내기 전 비밀 검사, 비밀 값과 위험한 명령을 찾는 규칙, 키 암호화 |
 | `logic/Whitelist.kt`, `logic/ShellWords.kt` | 네트워크 명령의 대상을 허용 목록과 견주는 규칙, 셸 명령을 단어로 나누는 해석기 |
+| `logic/ServerSetup.kt`, `net/TailnetState.kt`, `ui/ServerGuide.kt` | 서버 준비·보안 점검·방화벽 명령, 기기의 Tailscale 상태, 준비 도우미 화면 |
 | `net/OsvClient.kt`, `state/CveState.kt`, `ui/CveScreen.kt` | 패키지 목록 해석과 OSV 조회, 조회 상태, 화면 |
-| `data/DeviceAuth.kt`, `data/SshLog.kt`, `data/ServerMap.kt` | 지문·기기 잠금 인증 창, SSH 실행 기록, 병렬 작업이 알아낸 서버의 구성 |
-| `net/SshClient.kt`, `com/jcraft/jsch/Signals.kt`, `data/SshKeys.kt`, `logic/Ssh.kt` | SSH 접속과 호스트 키 확인, Keystore의 SSH 키, 서버에서 돌리는 스크립트와 결과 형식 |
-| `logic/ServerSetup.kt`, `net/TailnetState.kt`, `ui/ServerGuide.kt` | 서버 준비 명령, 보안 점검, 방화벽 명령, 기기의 Tailscale 상태, 준비 도우미 화면 |
-| `data/` | 저장하는 자료형, 설정·대화·목록·첨부·초안 파일, 백업, 오프라인 OCR |
-| `logic/` | 시스템 프롬프트, 거절 감지, 비용 계산, 토크나이저, 명령 해석, 코드 블록과 수식 해석 |
-| `ui/ChatScreen.kt`, `ui/Messages.kt`, `ui/Composer.kt` | 채팅 화면, 메시지, 입력창 |
-| `ui/SettingsScreen.kt`, `ui/Settings*.kt`, `ui/MemoryScreen.kt` | 설정의 순서, 설정 항목들, 메모리·맞춤 설정 |
-| `ui/` 나머지 | 상단 바, 모델 목록, 대화 목록, Artifacts, 코드 강조, 공용 부품 |
+| `net/TcpClient.kt` | 원시 TCP 통신 |
+
+### Artifacts와 GitHub
+
+| 파일 | 맡은 일 |
+|---|---|
+| `state/ArtifactState.kt`, `state/ArtifactShelf.kt`, `state/SandboxCleaner.kt` | 열린 코드, 닫았지만 고친 코드, 미리보기가 남긴 데이터 지우기 |
+| `state/GitHubState.kt`, `net/GitHubClient.kt`, `logic/Repo.kt` | 저장소 읽기와 푸시 |
+| `logic/Artifacts.kt`, `logic/Editing.kt`, `logic/Languages.kt`, `logic/Latex.kt` | 답변에서 코드 블록 찾기, 실행 취소, 언어 이름, 수식 |
+
+### 저장
+
+| 파일 | 맡은 일 |
+|---|---|
+| `data/Settings.kt`, `data/Chat.kt`, `data/ParallelRecord.kt`, `data/Server.kt`, `data/ModelTypes.kt`, `data/PresetMode.kt` | 저장하는 자료형: 설정, 대화, 병렬 작업, SSH 서버, 모델, 병렬 프리셋 |
+| `state/SettingsState.kt`, `data/PrefsStore.kt`, `data/SessionStore.kt`, `data/CatalogStore.kt`, `data/DraftStore.kt`, `data/AttachmentStore.kt`, `data/ServerMap.kt`, `data/AtomicFiles.kt` | 설정, 대화, 모델 목록, 초안, 첨부, 서버 지도의 저장 |
+| `state/BackupTool.kt`, `data/Backup.kt`, `data/Downloads.kt` | 백업과 내보내기 |
+| `data/TextScanner.kt`, `data/TextReader.kt`, `data/OfflineMlKit.kt` | 기기 안에서 사진 속 글자 읽기, 진단 전송 막기 |
+
+### 화면
+
+| 파일 | 맡은 일 |
+|---|---|
+| `ui/NodusApp.kt`, `ui/Theme.kt`, `ui/Golden.kt`, `ui/Fonts.kt`, `ui/Glyphs.kt` | 화면 전환과 분할, 색과 기기별 크기, 황금비에서 나온 치수, 글꼴, 아이콘 |
+| `ui/ChatScreen.kt`, `ui/TopBar.kt`, `ui/Messages.kt`, `ui/Composer.kt`, `ui/HistoryPanel.kt`, `ui/ModelPicker.kt` | 채팅 화면, 상단 바, 메시지, 입력창, 대화 목록, 모델 목록 |
+| `ui/Markdown.kt`, `ui/Highlight.kt`, `ui/Components.kt`, `ui/SystemActions.kt` | 답변 표시, 코드 강조, 공용 부품, 복사·공유·저장 |
+| `ui/ArtifactScreen.kt`, `ui/CodeEditor.kt`, `ui/Sandbox.kt`, `ui/GitHub.kt` | Artifacts, 편집기, 갇힌 WebView 미리보기, 저장소 읽기와 푸시 창 |
+| `ui/SshChat.kt`, `ui/SshLogScreen.kt`, `ui/SecretDialog.kt`, `ui/DangerUi.kt` | 명령 승인 창, 실행 기록, 비밀 값 확인 창, 매우 위험 설정 |
+| `ui/SettingsScreen.kt`, `ui/SettingsParts.kt`, `ui/SettingsAccount.kt`, `ui/SettingsModels.kt`, `ui/SettingsSsh.kt` | 설정의 순서와 두 열, 공용 부품, 키와 GitHub, 모델과 답변, SSH |
+| `ui/MemoryScreen.kt`, `ui/BackgroundUi.kt`, `ui/AboutScreen.kt`, `logic/Notices.kt` | 메모리·맞춤 설정, 백그라운드 허용 안내, 개인정보와 라이선스 |
 
 ## 알아둘 점
 

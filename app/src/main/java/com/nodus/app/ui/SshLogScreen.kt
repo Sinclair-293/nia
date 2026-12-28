@@ -26,8 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.data.SshLogEntry
@@ -46,15 +44,15 @@ fun SshLogScreen(vm: ChatViewModel) {
     BackHandler(onBack = close)
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(Space.s), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(close) { Icon(Glyphs.ArrowBack, tr("뒤로", "Back")) }
-                Text(tr("SSH 실행 기록", "SSH command log"), Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+                Text(tr("SSH 실행 기록", "SSH command log"), Modifier.weight(1f).padding(start = Space.s), style = MaterialTheme.typography.titleLarge)
                 if (entries.isNotEmpty()) TextAction(tr("모두 지우기", "Delete all"), color = Palette.Error) { clearing = true }
             }
             LazyColumn(
-                Modifier.widthIn(max = 720.dp).fillMaxWidth(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.widthIn(max = Width.reading).fillMaxWidth(),
+                contentPadding = PaddingValues(start = Space.l, end = Space.l, top = Space.s, bottom = Space.xxl),
+                verticalArrangement = Arrangement.spacedBy(Space.m),
             ) {
                 item {
                     Hint(tr(
@@ -63,7 +61,7 @@ fun SshLogScreen(vm: ChatViewModel) {
                     ))
                 }
                 if (vm.lock.sshCovered) item { LockedBlock(vm) }
-                else if (entries.isEmpty()) item { Text(tr("기록이 없습니다.", "Nothing logged yet."), color = Palette.Muted, fontSize = 14.sp) }
+                else if (entries.isEmpty()) item { Text(tr("기록이 없습니다.", "Nothing logged yet."), color = Palette.Muted, fontSize = TextSize.lead) }
                 else items(entries, key = { it.id }) { Entry(it) }
             }
         }
@@ -85,11 +83,11 @@ fun SshLogScreen(vm: ChatViewModel) {
 }
 
 @Composable
-private fun Entry(entry: SshLogEntry) = Column(Modifier.fillMaxWidth().card().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun Entry(entry: SshLogEntry) = Column(Modifier.fillMaxWidth().card().padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
     val time = remember(entry.time) { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(entry.time)) }
     val code = entry.code?.let { tr("종료 코드 $it", "Exit code $it") } ?: tr("종료 코드 없음 (중단되었거나 실행 중)", "No exit code (stopped or still running)")
     Meta("$time · ${entry.server}", maxLines = 3)
     if (entry.auto) ErrorText(tr("묻지 않고 자동 실행", "Ran automatically without asking"))
-    Text(remember(entry.command) { revealCommand(entry.command) }, fontFamily = JetBrainsMono, fontSize = 13.sp, lineHeight = 19.sp, color = Palette.Text)
+    Text(remember(entry.command) { revealCommand(entry.command) }, fontFamily = JetBrainsMono, fontSize = TextSize.body, lineHeight = TextSize.body.reading, color = Palette.Text)
     Meta(code, maxLines = 2, strong = true)
 }

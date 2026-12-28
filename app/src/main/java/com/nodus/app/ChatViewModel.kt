@@ -558,7 +558,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** 사용자의 허락을 기다리는 명령 */
     val approval: SshApproval? get() = sshFlow.approval
 
-    fun requestSsh(command: String, ask: Boolean) = sshFlow.requestSsh(command, ask)
+    fun requestSsh(command: String, ask: Boolean, typed: Boolean = false) = sshFlow.requestSsh(command, ask, typed)
     fun approve(shown: SshApproval) = sshFlow.approve(shown)
     fun decline() = sshFlow.decline()
     fun sendSshResult(messageId: String) = sshFlow.sendSshResult(messageId)

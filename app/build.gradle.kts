@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -53,6 +54,27 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // app/src/test의 테스트. 돌리는 방법은 AGENTS.md에 있다. 앱에는 아무것도 들어가지 않는다.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { test ->
+                // 앱의 정적 상태가 섞이지 않도록 테스트 클래스마다 새 프로세스를 쓴다.
+                test.setForkEvery(1)
+                test.maxParallelForks = (findProperty("testForks") as String?)?.toInt() ?: 2
+                test.maxHeapSize = "2g"
+                // Robolectric이 받는 안드로이드 이미지의 저장소. Maven Central의 공식 미러다.
+                test.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+                test.systemProperty("robolectric.dependency.repo.id", "central-mirror")
+                test.inputs.dir("src/test/mock")
+                test.testLogging {
+                    events("passed", "failed", "skipped", "standardOut")
+                    exceptionFormat = TestExceptionFormat.FULL
+                }
+            }
+        }
+    }
+
     buildFeatures {
         compose = true
     }
@@ -78,7 +100,8 @@ configurations.configureEach {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2025.10.01"))
+    val composeBom = platform("androidx.compose:compose-bom:2025.10.01")
+    implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")
@@ -92,4 +115,13 @@ dependencies {
     implementation("com.google.code.gson:gson:2.13.2")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:text-recognition-korean:16.0.1")
+
+    testImplementation(composeBom)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // 앱에 직접 그려 넣은 아이콘이 원본과 같은지 견주는 데만 쓴다.
+    testImplementation("androidx.compose.material:material-icons-extended:1.7.8")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

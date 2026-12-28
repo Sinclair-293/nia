@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.dp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.tr
 
@@ -50,7 +49,7 @@ private fun AutoRunDialog(vm: ChatViewModel, onDismiss: () -> Unit) = AlertDialo
     shape = DialogShape,
     title = { Text(tr("매우 위험 · 묻지 않고 명령을 실행할까요?", "Very dangerous · run commands without asking?"), color = Palette.Error) },
     text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.l)) {
             Text(tr("고급 사용자용 설정입니다.", "This setting is for advanced users."))
             ErrorText(tr(
                 "AI가 낸 명령을 rm -r이나 sudo 같은 위험한 것까지 묻지 않고 바로 실행합니다. AI는 자주 틀리고 되돌릴 수 없어 서버가 망가질 수 있습니다. 병렬 작업에서는 여러 AI가 동시에 실행합니다.",
@@ -91,12 +90,12 @@ fun AutoRunBanner(vm: ChatViewModel) {
         onDispose { view.keepScreenOn = false }
     }
     Row(
-        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp).background(Palette.Raised, ControlShape).padding(start = 14.dp, end = 4.dp),
+        Modifier.fillMaxWidth().padding(start = Space.l, end = Space.l, top = Space.m).background(Palette.Raised, ControlShape).padding(start = Space.l, end = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ErrorText(
             tr("매우 위험 · 모든 SSH 명령 자동 실행 중", "Very dangerous · all SSH commands run automatically"),
-            Modifier.weight(1f).padding(vertical = 8.dp),
+            Modifier.weight(1f).padding(vertical = Space.m),
         )
         TextAction(tr("끄기", "Turn off"), color = Palette.Text) { vm.changeLock { it.copy(autoRun = false) } }
     }

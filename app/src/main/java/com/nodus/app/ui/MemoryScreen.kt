@@ -15,8 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.data.MemoryItem
@@ -46,8 +44,8 @@ fun MemoryScreen(vm: ChatViewModel) {
         Section(tr("장기 메모리", "Long-term memory")) {
             p.memories.forEach { item ->
                 Surface(color = Palette.Raised, contentColor = Palette.Text, shape = ControlShape) {
-                    Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(item.text, Modifier.weight(1f).padding(vertical = 10.dp), fontSize = 14.sp)
+                    Row(Modifier.fillMaxWidth().padding(start = Space.l), verticalAlignment = Alignment.CenterVertically) {
+                        Text(item.text, Modifier.weight(1f).padding(vertical = Space.m), fontSize = TextSize.lead)
                         IconButton({ editing = item }) { Icon(Glyphs.Edit, tr("수정", "Edit")) }
                         IconButton({
                             vm.updatePersonalization { it.copy(memories = it.memories.filterNot { m -> m.id == item.id }) }
@@ -68,7 +66,7 @@ fun MemoryScreen(vm: ChatViewModel) {
                         newItem = ""
                     },
                     enabled = newItem.isNotBlank(),
-                    modifier = Modifier.padding(start = 10.dp),
+                    modifier = Modifier.padding(start = Space.m),
                 ) { Text(tr("추가", "Add")) }
             }
         }

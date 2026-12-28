@@ -17,8 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.logic.CachePolicy
 import com.nodus.app.logic.ReasoningEffort
@@ -40,7 +38,7 @@ import kotlin.math.roundToInt
 fun ModelsSection(vm: ChatViewModel) {
     val s = vm.settings
     Section(tr("모델", "Models")) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.m), verticalAlignment = Alignment.CenterVertically) {
             SoftButton({ vm.refreshModels(manual = true) }, enabled = !vm.loadingModels) { Text(tr("최신 모델 불러오기", "Load latest models")) }
             Meta(modelsStatus(vm))
         }
@@ -74,7 +72,8 @@ fun ReasoningSection(vm: ChatViewModel) {
         val effort = ReasoningEffort.of(s.reasoningEffort)
         val options = reasoningOptions(vm.primaryInfo)
         val applied = appliedOption(vm.primaryInfo, effort)
-        Choices {
+        // 추론을 지원하지 않는 모델이면 고를 것이 없다. 빈 줄이 간격만 차지하지 않게 한다.
+        if (options.isNotEmpty()) Choices {
             options.forEach { (item, label) ->
                 Choice(item == applied, { vm.updateSettings { it.copy(reasoningEffort = item.name) } }, label)
             }
@@ -178,7 +177,7 @@ fun AnswerQualitySection(vm: ChatViewModel) {
             Text(if (s.strictMode) tr(
                 "0.05 (엄격 모드)",
                 "0.05 (strict mode)",
-            ) else String.format(Locale.US, "%.2f", s.temperature), fontFamily = JetBrainsMono, fontSize = 14.sp)
+            ) else String.format(Locale.US, "%.2f", s.temperature), fontFamily = JetBrainsMono, fontSize = TextSize.lead)
         }
         Slider(
             value = s.temperature.toFloat(),
@@ -195,9 +194,9 @@ fun AnswerQualitySection(vm: ChatViewModel) {
 @Composable
 fun ModelRow(vm: ChatViewModel, label: String, slug: String, keyOnly: Boolean = false, onSelect: (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f).padding(end = Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             Hint(label)
-            ModelName(slug.ifEmpty { tr("선택 안 함", "Not selected") }, size = 15.sp)
+            ModelName(slug.ifEmpty { tr("선택 안 함", "Not selected") }, size = TextSize.lead)
             val info = vm.modelInfo(slug)
             when {
                 info?.chat == false -> ErrorText(tr("채팅용이 아니어서 쓸 수 없는 모델입니다.", "This is not a chat model and cannot be used."))

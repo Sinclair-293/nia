@@ -96,7 +96,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
         Column(Modifier.safeDrawingPadding()) {
             if (state.isSsh && vm.sshCovered) {
                 SmallIcon(Glyphs.Close, tr("닫기", "Close"), onClick = vm::closeArtifact)
-                Box(Modifier.padding(16.dp)) { LockedBlock(vm) }
+                Box(Modifier.padding(Space.l)) { LockedBlock(vm) }
                 return@Column
             }
             BoxWithConstraints {
@@ -107,14 +107,14 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                     TextAction("GitHub Push", onClick = vm::pushArtifact)
                 }
                 Column {
-                    Row(Modifier.height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.height(Space.bar).padding(horizontal = Space.s), verticalAlignment = Alignment.CenterVertically) {
                         SmallIcon(Glyphs.Close, tr("닫기", "Close"), onClick = vm::closeArtifact)
                         Text(
                             state.title + if (state.modified) tr(" (수정됨)", " (edited)") else "",
-                            Modifier.weight(1f).padding(horizontal = 8.dp),
+                            Modifier.weight(1f).padding(horizontal = Space.m),
                             fontFamily = JetBrainsMono,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 14.sp,
+                            fontSize = TextSize.lead,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -127,7 +127,7 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                         }
                         SmallIcon(Glyphs.ContentCopy, tr("코드 복사", "Copy code")) { copy(state.code) }
                     }
-                    if (narrow) Row(Modifier.padding(start = 8.dp)) { actions() }
+                    if (narrow) Row(Modifier.padding(start = Space.m)) { actions() }
                 }
             }
             Row(Modifier.fillMaxWidth()) {
@@ -135,20 +135,20 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                     Column(Modifier.weight(1f).clickable { tab = item }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             item.label,
-                            Modifier.padding(horizontal = 2.dp, vertical = 12.dp),
+                            Modifier.padding(horizontal = Space.xxs, vertical = Space.l),
                             autoSize = TextAutoSize.StepBased(8.sp, LocalLayout.current.actionSize, 0.5.sp),
-                            lineHeight = 16.sp,
+                            lineHeight = LocalLayout.current.actionSize.tight,
                             fontWeight = if (item == tab) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
                             color = if (item == tab) Palette.Text else Palette.Faint,
                         )
-                        Box(Modifier.fillMaxWidth().height(2.dp).background(if (item == tab) Palette.Highlight else Palette.Background))
+                        Box(Modifier.fillMaxWidth().height(Space.xxs).background(if (item == tab) Palette.Highlight else Palette.Background))
                     }
                 }
             }
             HorizontalDivider()
             val hidden = remember(state.code) { hiddenCount(state.code) }
-            if (hidden > 0) HiddenWarning(hidden, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+            if (hidden > 0) HiddenWarning(hidden, Modifier.padding(horizontal = Space.l, vertical = Space.m))
             Box(Modifier.weight(1f)) {
                 when (tab) {
                     ArtifactTab.VIEW -> CodeView(state, hideMachineCode) { hideMachineCode = it }
@@ -156,11 +156,11 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                     ArtifactTab.PREVIEW -> if (document != null) {
                         key(reload, document) { WebPreview(document, state.storageKey, dialogs = { !vm.covered }) }
                     } else {
-                        Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+                        Box(Modifier.fillMaxSize().padding(Space.xl), Alignment.Center) {
                             Text(
                                 tr("미리보기 지원 형식: HTML, SVG, JavaScript(Three.js)", "Preview supports HTML, SVG, and JavaScript (Three.js)"),
                                 textAlign = TextAlign.Center,
-                                fontSize = 13.sp,
+                                fontSize = TextSize.body,
                                 color = Palette.Muted,
                             )
                         }
@@ -207,17 +207,17 @@ private fun CodeView(state: ArtifactState, hideMachineCode: Boolean, onHideMachi
     }
     Column(Modifier.fillMaxSize().background(Palette.Background)) {
         if (hasMachineCode) {
-            Row(Modifier.padding(start = 8.dp)) {
+            Row(Modifier.padding(start = Space.m)) {
                 TextAction(if (hide) tr("기계어 보기", "Show machine code") else tr("기계어 숨기기", "Hide machine code")) { onHideMachineCode(!hide) }
             }
         }
         SelectionContainer {
-            LazyColumn(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(vertical = 10.dp)) {
+            LazyColumn(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(vertical = Space.m)) {
                 itemsIndexed(lines) { index, line ->
                     Row {
                         Text(
                             "${source[index].number}",
-                            Modifier.width(48.dp).padding(end = 12.dp),
+                            Modifier.width(LINE_NUMBER_WIDTH).padding(end = Space.l),
                             color = Palette.Faint,
                             fontFamily = JetBrainsMono,
                             fontSize = LocalLayout.current.codeSize,
@@ -226,7 +226,7 @@ private fun CodeView(state: ArtifactState, hideMachineCode: Boolean, onHideMachi
                         )
                         Text(
                             line,
-                            Modifier.padding(end = 16.dp),
+                            Modifier.padding(end = Space.l),
                             fontFamily = JetBrainsMono,
                             fontSize = LocalLayout.current.codeSize,
                             lineHeight = LocalLayout.current.codeLine,
@@ -252,7 +252,7 @@ private fun WebPreview(document: String, storageKey: String, dialogs: () -> Bool
                 ErrorText(tr(
                     "미리보기가 응답하지 않아 종료되었습니다. 새로고침하면 다시 실행됩니다.",
                     "The preview stopped responding and was closed. Refresh to run it again.",
-                ), Modifier.padding(24.dp))
+                ), Modifier.padding(Space.xl))
             }
         } else {
             AndroidView(
@@ -282,12 +282,12 @@ private fun WebPreview(document: String, storageKey: String, dialogs: () -> Bool
         if (errors.isNotEmpty()) {
             HorizontalDivider()
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 120.dp).background(Palette.Surface)
-                    .verticalScroll(rememberScrollState()).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.fillMaxWidth().heightIn(max = Width.name * LONG).background(Palette.Surface)
+                    .verticalScroll(rememberScrollState()).padding(Space.l),
+                verticalArrangement = Arrangement.spacedBy(Space.s),
             ) {
                 errors.forEach {
-                    Text(it, color = Palette.Error, fontFamily = JetBrainsMono, fontSize = 11.sp, lineHeight = 16.sp)
+                    Text(it, color = Palette.Error, fontFamily = JetBrainsMono, fontSize = TextSize.small, lineHeight = TextSize.small.reading)
                 }
             }
         }

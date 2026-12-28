@@ -26,12 +26,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.nodus.app.logic.linkText
-import com.nodus.app.logic.revealHidden
 import com.nodus.app.logic.renderMath
+import com.nodus.app.logic.revealHidden
 
 private sealed interface Block {
     data class Heading(val level: Int, val text: String) : Block
@@ -181,30 +181,29 @@ private val linkStyle =
 @Composable
 fun MarkdownText(text: String) {
     val blocks = remember(text) { parseBlocks(renderMath(text)) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
         blocks.forEach { block ->
             when (block) {
                 is Block.Heading -> Body(
                     block.text,
                     size = when (block.level) {
-                        1 -> 18
-                        2 -> 17
-                        3 -> 15
-                        else -> 14
+                        1 -> TextSize.head
+                        2 -> TextSize.title
+                        else -> TextSize.lead
                     },
                     weight = FontWeight.SemiBold,
                 )
-                is Block.Item -> Row(Modifier.padding(start = (block.depth.coerceAtMost(6) * 18).dp)) {
-                    Text(block.marker, Modifier.padding(end = 8.dp), fontSize = 14.sp, lineHeight = 22.sp, color = Palette.Highlight)
+                is Block.Item -> Row(Modifier.padding(start = Space.xl * block.depth.coerceAtMost(6))) {
+                    Text(block.marker, Modifier.padding(end = Space.m), fontSize = TextSize.lead, lineHeight = TextSize.lead.reading, color = Palette.Highlight)
                     Body(block.text)
                 }
                 // 세로줄의 높이를 글에 맞춰 정하면(IntrinsicSize) 약 26만 px보다 긴 인용문에서 Compose가 앱을 끝내므로 뒤에 그린다.
-                is Block.Quote -> Column(Modifier.drawBehind { drawRect(Palette.Disabled, size = Size(3.dp.toPx(), size.height)) }.padding(start = 15.dp)) {
+                is Block.Quote -> Column(Modifier.drawBehind { drawRect(Palette.Disabled, size = Size(Space.xs.toPx(), size.height)) }.padding(start = Space.l)) {
                     Body(block.text)
                 }
                 is Block.Paragraph -> Body(block.text)
                 is Block.Table -> MarkdownTable(block.rows)
-                Block.Rule -> HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                Block.Rule -> HorizontalDivider(Modifier.padding(vertical = Space.s))
             }
         }
     }
@@ -235,10 +234,10 @@ internal fun textChunks(text: String): List<String> {
 }
 
 @Composable
-private fun Body(text: String, size: Int = 14, weight: FontWeight? = null) {
+private fun Body(text: String, size: TextUnit = TextSize.lead, weight: FontWeight? = null) {
     val styled = remember(text) { textChunks(text).map { inlineText(it.removeSuffix("\n")) } }
     Column {
-        styled.forEach { Text(it, fontSize = size.sp, lineHeight = (size * 1.55).sp, fontWeight = weight) }
+        styled.forEach { Text(it, fontSize = size, lineHeight = size.reading, fontWeight = weight) }
     }
 }
 
@@ -256,8 +255,8 @@ private fun MarkdownTable(rows: List<List<String>>) {
             if (index > 1) HorizontalDivider(Modifier.width(widths.sum().dp))
             Row(Modifier.background(if (index == 0) Palette.Raised else Color.Transparent)) {
                 widths.forEachIndexed { c, width ->
-                    Column(Modifier.width(width.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Body(row.getOrElse(c) { "" }, size = 13, weight = if (index == 0) FontWeight.SemiBold else null)
+                    Column(Modifier.width(width.dp).padding(horizontal = Space.l, vertical = Space.m)) {
+                        Body(row.getOrElse(c) { "" }, size = TextSize.body, weight = if (index == 0) FontWeight.SemiBold else null)
                     }
                 }
             }

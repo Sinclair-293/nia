@@ -46,13 +46,16 @@ fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
         // 태블릿도 Artifacts를 옆에 열면 좁아지므로 기기가 아니라 실제 폭으로 정한다.
         val oneLine = maxWidth >= ONE_LINE_WIDTH * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val phone = LocalLayout.current == Layout.PHONE
-        if (oneLine) {
+        val modelWidth = when {
+            !oneLine -> if (phone) (maxWidth - Space.l * 2) * LONG else Width.side
             // 모델 이름이 길어도 모드 이름과 잔액이 보일 자리를 남긴다.
-            val modelWidth = if (phone) 200.dp else (maxWidth - 600.dp).coerceIn(160.dp, 360.dp)
-            TitleRow(vm, onMenu) { QuickRow(vm, modelWidth, Modifier.weight(1f).padding(horizontal = 8.dp)) }
-        } else Column {
+            phone -> Width.name
+            else -> (maxWidth - 600.dp).coerceIn(Width.name * LONG, Width.side)
+        }
+        if (oneLine) TitleRow(vm, onMenu) { QuickRow(vm, modelWidth, Modifier.weight(1f).padding(horizontal = Space.m)) }
+        else Column {
             TitleRow(vm, onMenu)
-            QuickRow(vm, if (phone) 200.dp else 360.dp, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp))
+            QuickRow(vm, modelWidth, Modifier.fillMaxWidth().padding(start = Space.l, end = Space.l, bottom = Space.m))
         }
     }
 }
@@ -62,22 +65,22 @@ private val ONE_LINE_WIDTH = 690.dp
 
 @Composable
 private fun TitleRow(vm: ChatViewModel, onMenu: () -> Unit, middle: (@Composable RowScope.() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onMenu, Modifier.size(44.dp)) { Icon(Glyphs.Menu, tr("대화 목록", "Chat list"), Modifier.size(20.dp)) }
+    Row(Modifier.fillMaxWidth().height(Space.bar).padding(horizontal = Space.s), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onMenu, Modifier.size(Touch.full)) { Icon(Glyphs.Menu, tr("대화 목록", "Chat list"), Modifier.size(Space.xl)) }
         Text(
             "Nodus",
-            Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
-            fontSize = 16.sp,
+            Modifier.padding(horizontal = Space.s, vertical = Space.m),
+            fontSize = TextSize.title,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
         middle?.invoke(this)
         BalanceText(vm, if (middle == null) Modifier.weight(1f) else Modifier)
-        IconButton(vm.github::openSheet, Modifier.size(44.dp)) {
-            Icon(Glyphs.AccountTree, "GitHub", Modifier.size(20.dp))
+        IconButton(vm.github::openSheet, Modifier.size(Touch.full)) {
+            Icon(Glyphs.AccountTree, "GitHub", Modifier.size(Space.xl))
         }
-        IconButton({ vm.screen = Screen.SETTINGS }, Modifier.size(44.dp)) {
-            Icon(Glyphs.Settings, tr("설정", "Settings"), Modifier.size(20.dp))
+        IconButton({ vm.screen = Screen.SETTINGS }, Modifier.size(Touch.full)) {
+            Icon(Glyphs.Settings, tr("설정", "Settings"), Modifier.size(Space.xl))
         }
     }
 }
@@ -92,10 +95,10 @@ private fun BalanceText(vm: ChatViewModel, modifier: Modifier) {
             balance.isKeyLimit -> tr("한도 ${formatUsd(balance.remaining)}/", "Limit ${formatUsd(balance.remaining)}/")
             else -> "${formatUsd(balance.remaining)} / "
         } + tr("오늘 ${formatUsd(vm.usage.today)}", "Today ${formatUsd(vm.usage.today)}"),
-        modifier.clickable(onClick = vm::refreshBalance).padding(horizontal = 8.dp, vertical = 10.dp),
+        modifier.clickable(onClick = vm::refreshBalance).padding(horizontal = Space.m, vertical = Space.m),
         fontFamily = JetBrainsMono,
         // 좁은 화면이나 큰 글씨에서 금액이 잘리지 않게 줄인다.
-        autoSize = TextAutoSize.StepBased(7.sp, 11.sp, 0.5.sp),
+        autoSize = TextAutoSize.StepBased(7.sp, TextSize.small, 0.5.sp),
         maxLines = 1,
         textAlign = TextAlign.End,
         color = if (vm.balanceError != null || balance != null && balance.remaining <= 0) Palette.Error else Palette.Faint,
@@ -106,7 +109,7 @@ private fun BalanceText(vm: ChatViewModel, modifier: Modifier) {
 private fun QuickRow(vm: ChatViewModel, modelWidth: Dp, modifier: Modifier) {
     Row(
         modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
         // 폭이 모자라면 모델 이름보다 모드 이름을 먼저 줄인다.
         Box(Modifier.widthIn(max = modelWidth)) {
@@ -143,18 +146,18 @@ private fun QuickChip(
     onClick: () -> Unit,
 ) {
     Surface(onClick = onClick, color = Palette.Raised, shape = ControlShape) {
-        Row(Modifier.padding(start = 11.dp, end = 5.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = Space.m, end = Space.s, top = Space.m, bottom = Space.m), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text,
                 Modifier.weight(1f, fill = false),
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                fontSize = TextSize.body,
+                lineHeight = TextSize.body.reading,
                 fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (strong) Palette.Text else Palette.Muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Icon(Glyphs.ArrowDropDown, description, Modifier.size(18.dp), tint = Palette.Faint)
+            Icon(Glyphs.ArrowDropDown, description, Modifier.size(Space.xl), tint = Palette.Faint)
         }
     }
 }

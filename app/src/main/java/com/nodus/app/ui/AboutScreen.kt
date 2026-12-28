@@ -16,8 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.logic.Notice
@@ -119,8 +117,8 @@ fun AboutScreen(vm: ChatViewModel) {
         Hint("Nodus $version")
         Section(tr("개인정보", "Privacy")) {
             privacy.forEach { (title, text) ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                    Text(title, fontSize = TextSize.lead, fontWeight = FontWeight.Medium)
                     Hint(text)
                 }
             }
@@ -147,8 +145,8 @@ private fun NoticeRow(notice: Notice) {
     var open by remember { mutableStateOf(false) }
     Text(
         notice.name,
-        Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 12.dp),
-        fontSize = 13.sp,
+        Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = Space.l),
+        fontSize = TextSize.body,
         color = if (open) Palette.Highlight else Palette.Text,
     )
     // 수만 자를 글상자 하나에 넣으면 화면이 멈추므로 나눠 그린다.

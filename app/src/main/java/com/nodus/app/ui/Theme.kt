@@ -15,6 +15,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,22 +97,24 @@ private val colors = darkColorScheme(
 
 /** Galaxy S24+와 Galaxy Tab S11에서 나오는 세 가지 화면. 분할 화면에서도 맞도록 기기 이름이 아니라 창 크기로 고른다. */
 enum class Layout(
+    /** 코드와 글자 버튼의 크기 */
     val codeSize: TextUnit,
-    val codeLine: TextUnit,
-    val actionSize: TextUnit,
+    val actionSize: TextUnit = codeSize,
     /** 작은 아이콘 버튼이 눌리는 영역과 그림의 크기 */
     val touch: Dp,
     val icon: Dp,
 ) {
     /** S24+ 세로(384x832dp)와 가로(832x384dp) */
-    PHONE(12.sp, 18.sp, 12.sp, 40.dp, 18.dp),
+    PHONE(TextSize.small, touch = Touch.compact, icon = Touch.compactIcon),
 
     /** Tab S11 세로(800x1280dp) */
-    TABLET(13.sp, 20.sp, 13.sp, 44.dp, 20.dp),
+    TABLET(TextSize.body, touch = Touch.full, icon = Touch.icon),
 
     /** Tab S11 가로(1280x800dp): 대화 목록과 Artifacts를 채팅 옆에 나란히 둔다. */
-    WIDE(13.sp, 20.sp, 13.sp, 44.dp, 20.dp),
+    WIDE(TextSize.body, touch = Touch.full, icon = Touch.icon),
     ;
+
+    val codeLine: TextUnit get() = codeSize.reading
 
     companion object {
         fun of(width: Dp, height: Dp) = when {
@@ -124,28 +127,33 @@ enum class Layout(
 
 private val typography = Typography().run {
     // tnum: 모든 숫자의 폭을 같게 해 값이 바뀌어도 자리가 흔들리지 않는다.
-    fun TextStyle.ui(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) = copy(
+    fun TextStyle.ui(size: TextUnit, line: TextUnit, weight: FontWeight = FontWeight.Normal) = copy(
         fontFamily = Pretendard,
         fontWeight = weight,
-        fontSize = size.sp,
-        lineHeight = line.sp,
+        fontSize = size,
+        lineHeight = line,
         letterSpacing = 0.sp,
         fontFeatureSettings = "tnum",
     )
+    fun TextStyle.title(size: TextUnit) = ui(size, size.tight, FontWeight.SemiBold)
+    fun TextStyle.body(size: TextUnit) = ui(size, size.reading)
+    fun TextStyle.label(size: TextUnit) = ui(size, size.tight, FontWeight.Medium)
     copy(
-        headlineSmall = headlineSmall.ui(18, 26, FontWeight.SemiBold),
-        titleLarge = titleLarge.ui(18, 26, FontWeight.SemiBold),
-        titleMedium = titleMedium.ui(15, 22, FontWeight.SemiBold),
-        titleSmall = titleSmall.ui(14, 20, FontWeight.SemiBold),
-        bodyLarge = bodyLarge.ui(15, 22),
-        bodyMedium = bodyMedium.ui(14, 21),
-        bodySmall = bodySmall.ui(12, 18),
-        labelLarge = labelLarge.ui(14, 20, FontWeight.Medium),
-        labelMedium = labelMedium.ui(12, 16, FontWeight.Medium),
-        labelSmall = labelSmall.ui(11, 16, FontWeight.Medium),
+        headlineSmall = headlineSmall.title(TextSize.head),
+        titleLarge = titleLarge.title(TextSize.head),
+        titleMedium = titleMedium.title(TextSize.lead),
+        titleSmall = titleSmall.title(TextSize.lead),
+        bodyLarge = bodyLarge.body(TextSize.lead),
+        bodyMedium = bodyMedium.body(TextSize.lead),
+        bodySmall = bodySmall.body(TextSize.small),
+        labelLarge = labelLarge.label(TextSize.lead),
+        labelMedium = labelMedium.label(TextSize.small),
+        labelSmall = labelSmall.label(TextSize.small),
     )
 }
 
+/** 앱이 쓰는 창의 크기 */
+val LocalWindow = staticCompositionLocalOf { DpSize(384.dp, 832.dp) }
 val LocalLayout = staticCompositionLocalOf { Layout.PHONE }
 
 @Composable
@@ -157,6 +165,7 @@ fun NodusTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = co
         val scale = if (layout == Layout.PHONE) 1f else 1.1f
         CompositionLocalProvider(
             LocalLayout provides layout,
+            LocalWindow provides DpSize(maxWidth, maxHeight),
             LocalDensity provides Density(density.density, density.fontScale * scale),
             content = content,
         )

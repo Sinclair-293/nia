@@ -20,8 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.Correction
@@ -44,17 +42,17 @@ import com.nodus.app.tr
 
 @Composable
 fun ParallelTitle(work: Parallel, modifier: Modifier) =
-    Text(tr("병렬 작업 · 조각 ${work.pieces.size}개", "Parallel work · ${work.pieces.size} parts"), modifier, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
+    Text(tr("병렬 작업 · 조각 ${work.pieces.size}개", "Parallel work · ${work.pieces.size} parts"), modifier, fontSize = TextSize.small, fontWeight = FontWeight.SemiBold, color = Palette.Text)
 
 /** 먼저 끝나야 하는 조각 */
 internal fun afterText(piece: Piece) = piece.after.joinToString { "${it + 1}" }.let { tr("조각 $it 다음에 시작", "Starts after part $it") }
 
 /** @param judged 이뤘는지까지 보여 줄지 */
 @Composable
-internal fun Goals(goals: List<Goal>, judged: Boolean, modifier: Modifier = Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Text(tr("목표", "Goals"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
+internal fun Goals(goals: List<Goal>, judged: Boolean, modifier: Modifier = Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s)) {
+    Text(tr("목표", "Goals"), fontSize = TextSize.body, fontWeight = FontWeight.SemiBold, color = Palette.Text)
     goals.forEachIndexed { i, goal ->
-        Text("${i + 1}. ${goal.text}", fontSize = 13.sp, lineHeight = 20.sp)
+        Text("${i + 1}. ${goal.text}", fontSize = TextSize.body, lineHeight = TextSize.body.reading)
         if (judged) Meta(
             if (goal.met) goal.evidence.joinToString { "${it + 1}" }.let { tr("Planner가 달성으로 판단 · 근거 조각 $it", "The planner says it is met · based on part $it") }
             else tr("아직 확인되지 않음", "Not confirmed yet"),
@@ -67,11 +65,11 @@ internal fun Goals(goals: List<Goal>, judged: Boolean, modifier: Modifier = Modi
 @Composable
 fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, streaming: Boolean, isLast: Boolean) {
     val failed = work.pieces.count { it.failed }
-    if (work.planned) Goals(work.goals, judged = true, Modifier.padding(horizontal = 16.dp))
-    Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (work.planned) Goals(work.goals, judged = true, Modifier.padding(horizontal = Space.l))
+    Column(Modifier.padding(horizontal = Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
         work.pieces.forEachIndexed { i, piece -> PieceRow(vm, i, piece) }
     }
-    val inset = Modifier.padding(horizontal = 16.dp)
+    val inset = Modifier.padding(horizontal = Space.l)
     work.hints.forEach { Hint(tr("더한 지시: $it", "Added: $it"), inset) }
     if (work.facts.isNotEmpty()) Facts(vm, work, inset)
     if (work.findings.isNotEmpty()) Findings(vm, work, inset)
@@ -84,7 +82,7 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
             "조각 ${work.pieces.count { it.done }}/${work.pieces.size} 끝남",
             "${work.pieces.count { it.done }} of ${work.pieces.size} parts finished",
         )
-        return Column(inset, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        return Column(inset, verticalArrangement = Arrangement.spacedBy(Space.s)) {
             PlannerNote(work)
             RefinerNote(work, work.pieces)
             if (vm.canHint(message)) HintField(vm, message, work)
@@ -93,7 +91,7 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
             tokensText(work)?.let { Meta(tr("지금까지 토큰 $it", "$it tokens so far")) }
         }
     }
-    Column(inset, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(inset, verticalArrangement = Arrangement.spacedBy(Space.s)) {
         PlannerNote(work)
         RefinerNote(work, work.pieces)
     }
@@ -116,7 +114,7 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
             Meta(tr("합칠 모델", "Model to merge with"))
             PieceModel(vm, merger) { merger = it }
         }
-        Column(Modifier.padding(horizontal = 12.dp)) {
+        Column(Modifier.padding(horizontal = Space.l)) {
             Choices {
                 if (work.planned) SoftButton({ vm.retryParallel(message) }, enabled = !vm.preparing) { Text(
                     if (failed > 0) tr("못 끝낸 조각 ${failed}개부터 이어서 하기", "Continue with $failed unfinished part(s)") else tr("이어서 계획하기", "Keep planning"),
@@ -135,7 +133,7 @@ fun ParallelCard(vm: ChatViewModel, message: ChatMessage, work: Parallel, stream
 @Composable
 private fun HintField(vm: ChatViewModel, message: ChatMessage, work: Parallel) {
     var text by rememberSaveable(message.id) { mutableStateOf("") }
-    if (work.hints.size < Parallel.MAX_HINTS) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (work.hints.size < Parallel.MAX_HINTS) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
         Field(text, { text = it.take(Parallel.MAX_HINT) }, Modifier.weight(1f), placeholder = { Text(tr("도는 중에 지시 더하기", "Add an instruction")) })
         SoftButton({ if (vm.hintParallel(message, text)) text = "" }, enabled = text.isNotBlank()) { Text(tr("보내기", "Send")) }
     }
@@ -145,11 +143,11 @@ private fun HintField(vm: ChatViewModel, message: ChatMessage, work: Parallel) {
 @Composable
 private fun Facts(vm: ChatViewModel, work: Parallel, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s)) {
         TextAction(tr("서로 알린 사실 ${work.facts.size}개 ${if (open) "접기" else "펼치기"}", "${if (open) "Hide" else "Show"} ${work.facts.size} shared fact(s)")) { open = !open }
         if (!open) return@Column
         if (vm.sshCovered) return@Column LockedBlock(vm)
-        work.facts.forEach { Text("[${it.piece + 1}] ${it.text}", fontSize = 13.sp, lineHeight = 20.sp) }
+        work.facts.forEach { Text("[${it.piece + 1}] ${it.text}", fontSize = TextSize.body, lineHeight = TextSize.body.reading) }
     }
 }
 
@@ -158,13 +156,13 @@ private fun Facts(vm: ChatViewModel, work: Parallel, modifier: Modifier) {
 private fun Corrections(vm: ChatViewModel, work: Parallel, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     val fixes = Fixes.latest(work.fixes)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s)) {
         TextAction(tr("Planner가 바로잡은 정보 ${fixes.size}개 ${if (open) "접기" else "펼치기"}", "${if (open) "Hide" else "Show"} ${fixes.size} correction(s) by the planner")) { open = !open }
         if (!open) return@Column
         if (vm.sshCovered) return@Column LockedBlock(vm)
         fixes.forEach { fix ->
-            Text(fix.wrong, fontSize = 13.sp, lineHeight = 20.sp, color = Palette.Muted, textDecoration = if (fix.kind == Correction.Kind.TASK) null else TextDecoration.LineThrough)
-            Text(fix.text.ifEmpty { tr("틀린 정보로 보고 뺐습니다.", "Withdrawn as wrong.") }, fontSize = 13.sp, lineHeight = 20.sp)
+            Text(fix.wrong, fontSize = TextSize.body, lineHeight = TextSize.body.reading, color = Palette.Muted, textDecoration = if (fix.kind == Correction.Kind.TASK) null else TextDecoration.LineThrough)
+            Text(fix.text.ifEmpty { tr("틀린 정보로 보고 뺐습니다.", "Withdrawn as wrong.") }, fontSize = TextSize.body, lineHeight = TextSize.body.reading)
             Meta(tr("근거 조각 ", "Evidence: part ") + fix.evidence.joinToString { "${it + 1}" })
         }
     }
@@ -176,7 +174,7 @@ private fun Findings(vm: ChatViewModel, work: Parallel, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     val confirmed = work.findings.count { it.verdict == Verdict.CONFIRMED }
     val refuted = work.findings.count { it.verdict == Verdict.REFUTED }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s)) {
         TextAction(tr(
             "발견 ${work.findings.size}개 · 재검증됨 $confirmed · 틀림 $refuted ${if (open) "접기" else "펼치기"}",
             "${if (open) "Hide" else "Show"} ${work.findings.size} finding(s) · $confirmed confirmed · $refuted refuted",
@@ -184,8 +182,8 @@ private fun Findings(vm: ChatViewModel, work: Parallel, modifier: Modifier) {
         if (!open) return@Column
         if (vm.sshCovered) return@Column LockedBlock(vm)
         work.findings.forEachIndexed { i, finding ->
-            Text("[${finding.piece + 1}] ${finding.text}", fontSize = 13.sp, lineHeight = 20.sp)
-            if (finding.quote.isNotEmpty()) Text(finding.quote, fontFamily = JetBrainsMono, fontSize = 11.sp, lineHeight = 16.sp, color = Palette.Muted)
+            Text("[${finding.piece + 1}] ${finding.text}", fontSize = TextSize.body, lineHeight = TextSize.body.reading)
+            if (finding.quote.isNotEmpty()) Text(finding.quote, fontFamily = JetBrainsMono, fontSize = TextSize.small, lineHeight = TextSize.small.reading, color = Palette.Muted)
             when {
                 Fixes.of(work.fixes, Correction.Kind.FINDING, i) != null -> ErrorText(tr("Planner가 틀린 것으로 보고 바로잡음", "Corrected by the planner"))
                 finding.verdict == Verdict.REFUTED -> ErrorText(tr("재검증에서 틀린 것으로 나옴", "Refuted by the re-check"))
@@ -221,7 +219,7 @@ internal fun RefinerNote(work: Parallel, pieces: List<Piece>) {
 @Composable
 internal fun CriteriaText(criteria: Criteria, modifier: Modifier = Modifier) {
     if (criteria.isEmpty) return
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
         listOf(tr("성공", "Success") to criteria.success, tr("실패", "Failure") to criteria.failure, tr("멈출 때", "Stop when") to criteria.stop)
             .filter { it.second.isNotEmpty() }.forEach { (name, text) -> Hint("$name: $text") }
     }
@@ -286,26 +284,26 @@ private fun PieceRow(vm: ChatViewModel, index: Int, piece: Piece) {
         piece.after.isNotEmpty() -> afterText(piece)
         else -> tr("차례 기다림", "Waiting")
     }
-    Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().card(), verticalArrangement = Arrangement.spacedBy(Space.m)) {
         Column(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = Space.l, vertical = Space.m),
+            verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
-            Text("[${index + 1}] ${piece.title}", fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = Palette.Text)
+            Text("[${index + 1}] ${piece.title}", fontSize = TextSize.lead, lineHeight = TextSize.lead.reading, fontWeight = FontWeight.Medium, color = Palette.Text)
             val used = if (!piece.started) "" else if (piece.turns.isNotEmpty()) " · " + tr("명령 ${piece.commands}개 · ${secondsText(piece.seconds)}", "${piece.commands} command(s) · ${secondsText(piece.seconds)}")
             else " · " + tr("${secondsText(piece.seconds)} / 제한 ${minutesText(Parallel.TIME_LIMIT)}", "${secondsText(piece.seconds)} of ${minutesText(Parallel.TIME_LIMIT)}")
             Meta("$state$used · ${piece.answer.model.ifEmpty { piece.model }.substringAfter('/')} · ${if (open) tr("접기", "hide") else tr("펼치기", "show")}", maxLines = 2, strong = piece.ok)
             if (piece.done && error != null && !stopped) ErrorText(error)
         }
         if (open) {
-            val inset = Modifier.padding(horizontal = 14.dp)
+            val inset = Modifier.padding(horizontal = Space.l)
             if (piece.retest.isEmpty() || !vm.sshCovered) Hint(piece.task, inset)
             CriteriaText(piece.criteria, inset)
             if (piece.from.isNotEmpty()) Meta(tr("알려진 사실에서 시작한 일", "Started from a reported fact"), inset)
-            if (vm.sshCovered && piece.showsSsh) return@Column Box(inset.padding(bottom = 10.dp)) { LockedBlock(vm) }
+            if (vm.sshCovered && piece.showsSsh) return@Column Box(inset.padding(bottom = Space.m)) { LockedBlock(vm) }
             Turns(vm, piece.turns)
             AnswerText(vm, remember(piece.answer.content) { parseSegments(piece.answer.content) }, inset, request = null)
-            Meta(telemetry(piece.answer).orEmpty(), inset.padding(bottom = 10.dp))
+            Meta(telemetry(piece.answer).orEmpty(), inset.padding(bottom = Space.m))
         }
     }
 }
@@ -322,7 +320,7 @@ internal fun Turns(vm: ChatViewModel, turns: List<ChatMessage>) {
     turns.drop(hidden).forEach { turn ->
         key(turn.id) {
             when {
-                turn.role == Role.ASSISTANT -> AnswerText(vm, remember(turn.content) { parseSegments(turn.content) }, Modifier.padding(horizontal = 14.dp), request = null)
+                turn.role == Role.ASSISTANT -> AnswerText(vm, remember(turn.content) { parseSegments(turn.content) }, Modifier.padding(horizontal = Space.l), request = null)
                 turn.content.startsWith(Ssh.PREFIX) -> SshResult(vm, turn, isLast = false)
                 else -> Notice(turn)
             }

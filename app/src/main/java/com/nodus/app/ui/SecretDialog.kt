@@ -9,7 +9,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.state.SecretGuard
 import com.nodus.app.tr
@@ -23,7 +22,7 @@ fun SecretDialog(vm: ChatViewModel, question: SecretGuard.Question) = AlertDialo
     shape = DialogShape,
     title = { Text(tr("비밀로 보이는 값이 있습니다", "This looks like it contains secrets")) },
     text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.l)) {
             question.found.forEach { (place, kinds) -> ErrorText("· $place: ${kinds.joinToString { it.label }}") }
             Text(tr(
                 "아직 보내지 않았습니다. 그대로 보내면 OpenRouter와 모델 제공사(등록한 AI 서버의 모델이면 그 서버)에 전달되며 되돌릴 수 없습니다.",

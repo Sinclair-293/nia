@@ -26,7 +26,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.data.SshServer
@@ -168,8 +167,8 @@ private fun WhitelistSettings(vm: ChatViewModel) {
     var text by remember { mutableStateOf(s.sshWhitelist.joinToString("\n")) }
     // 빈 줄을 저장된 목록에 맞춰 지우면 이어서 치는 글자가 다음 줄에 붙는다. 다른 곳에서 바뀌었을 때만 새로 채운다.
     LaunchedEffect(s.sshWhitelist) { if (allowLines(text) != s.sshWhitelist) text = s.sshWhitelist.joinToString("\n") }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(tr("허용 목록 (네트워크 명령 대상)", "Allow list (network command targets)"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+        Text(tr("허용 목록 (네트워크 명령 대상)", "Allow list (network command targets)"), fontSize = TextSize.body, fontWeight = FontWeight.Medium)
         Choices {
             WhitelistMode.entries.forEach { m -> Choice(mode == m, { vm.updateSettings { it.copy(sshWhitelistMode = m.name) } }, m.label) }
         }
@@ -206,13 +205,13 @@ private fun Agreement(vm: ChatViewModel, agreed: Boolean, onDismiss: () -> Unit,
     shape = DialogShape,
     title = { Text(tr("SSH 개인정보 처리와 위험", "SSH privacy and risks")) },
     text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.l)) {
             ErrorText(tr("위험할 수 있는 점", "Risks"))
             risks(vm.lock.rules.sshNever, vm.lock.rules.autoRun).forEach { ErrorText("· $it") }
-            Text(tr("개인정보 처리", "Privacy"), color = Palette.Highlight, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(tr("개인정보 처리", "Privacy"), color = Palette.Highlight, fontSize = TextSize.body, fontWeight = FontWeight.SemiBold)
             processing.forEach { (title, text) ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Palette.Text)
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                    Text(title, fontSize = TextSize.lead, fontWeight = FontWeight.Medium, color = Palette.Text)
                     Hint(text)
                 }
             }
@@ -239,7 +238,7 @@ private fun ServerForm(vm: ChatViewModel) {
     if (guide) ServerGuide()
     // 주소와 아이디가 키보드의 추천 단어로 남지 않게 한다.
     val plain = KeyboardOptions(keyboardType = KeyboardType.Password)
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
         Field(
             host, { typed ->
                 // 하나씩 치는 중에는 나누지 않는다.
@@ -249,11 +248,11 @@ private fun ServerForm(vm: ChatViewModel) {
                     user = it.user
                     port = it.port ?: port
                 }
-            }, Modifier.weight(1f), label = { Text(tr("서버 주소", "Server address")) },
+            }, Modifier.weight(LONG), label = { Text(tr("서버 주소", "Server address")) },
             placeholder = { Text("192.168.0.10") }, singleLine = true, keyboardOptions = plain,
         )
         Field(
-            port, { port = it }, Modifier.weight(0.42f), label = { Text(tr("포트", "Port")) },
+            port, { port = it }, Modifier.weight(SHORT), label = { Text(tr("포트", "Port")) },
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
     }
@@ -273,8 +272,8 @@ private fun ServerForm(vm: ChatViewModel) {
         Text(tr(
             "아래 줄을 서버의 ~/.ssh/authorized_keys에 추가한 뒤, 비밀번호를 비워 둔 채 다시 연결하세요.",
             "Add the line below to ~/.ssh/authorized_keys on the server, then connect again with the password left empty.",
-        ), fontSize = 13.sp, lineHeight = 20.sp)
-        SelectionContainer { Text(line, fontFamily = JetBrainsMono, fontSize = 11.sp, lineHeight = 16.sp, color = Palette.Muted) }
+        ), fontSize = TextSize.body, lineHeight = TextSize.body.reading)
+        SelectionContainer { Text(line, fontFamily = JetBrainsMono, fontSize = TextSize.small, lineHeight = TextSize.small.reading, color = Palette.Muted) }
         SoftButton({ copy(line) }) { Text(tr("복사", "Copy")) }
     }
     Hint(tr(
@@ -286,7 +285,7 @@ private fun ServerForm(vm: ChatViewModel) {
 @Composable
 private fun RegisteredServer(vm: ChatViewModel, server: SshServer) {
     var deleting by remember { mutableStateOf(false) }
-    Text(Ssh.target(server), fontFamily = JetBrainsMono, fontSize = 14.sp)
+    Text(Ssh.target(server), fontFamily = JetBrainsMono, fontSize = TextSize.lead)
     Hint(tr(
         "채팅에서 디버깅을 부탁하면 AI가 실행할 명령을 제안합니다. 직접 실행하려면 /ssh <명령>을 입력하세요. ~/${Ssh.FOLDER} 폴더에서 시작하고 최대 ${Ssh.TIME_LIMIT}초입니다. 명령 자동 실행으로 실행한 것은 시간 제한이 없습니다.",
         "Ask for debugging help in a chat and the AI proposes a command to run. To run one yourself, type /ssh <command>. Commands start in ~/${Ssh.FOLDER} and run for at most ${Ssh.TIME_LIMIT} seconds. Commands that run automatically have no time limit.",
@@ -336,7 +335,7 @@ private fun FirewallSection(vm: ChatViewModel, server: SshServer) {
     var open by remember { mutableStateOf(false) }
     TextAction(if (open) tr("서버 방화벽 명령 접기", "Hide the server firewall command") else tr("더 단단히: 서버 방화벽 명령 만들기 (옵션)", "Harder wall: generate a server firewall command (optional)")) { open = !open }
     if (!open) return
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
         Hint(tr(
             "'${server.user}' 계정의 바깥 연결을 허용 목록과 서버 자신으로만 제한하는 iptables 명령입니다. 허용 목록이 폰에서 거르는 그물이라면, 이건 서버에서 이 계정의 연결 자체를 막는 벽이라 앱이 명령을 잘못 읽어도 통하지 않습니다. 서버에 한 번 붙여 넣으세요.",
             "An iptables command that limits outbound connections of the '${server.user}' account to your allow list and the server itself. Where the allow list is a net on the phone, this is a wall on the server that blocks the account's connections themselves, so it holds even when the app misreads a command. Paste it into the server once.",
@@ -371,11 +370,11 @@ private fun ServerMapView(vm: ChatViewModel, server: SshServer) {
     TextAction(tr("서버 지도 ${assets.size}개 ${if (open) "접기" else "펼치기"}", "${if (open) "Hide" else "Show"} the server map (${assets.size})")) { open = !open }
     if (!open) return
     if (vm.sshCovered) return LockedBlock(vm)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
         remember(assets) { Evidence.tree(assets) }.forEach { (depth, asset) ->
             Column(Modifier.padding(start = (12 * depth).dp)) {
-                Text("${mapKind(asset.kind)} ${asset.name}", fontFamily = JetBrainsMono, fontSize = 12.sp, lineHeight = 18.sp, color = Palette.Text)
-                if (asset.note.isNotEmpty()) Text(mapNote(asset.note), fontSize = 12.sp, lineHeight = 18.sp, color = Palette.Muted)
+                Text("${mapKind(asset.kind)} ${asset.name}", fontFamily = JetBrainsMono, fontSize = TextSize.small, lineHeight = TextSize.small.reading, color = Palette.Text)
+                if (asset.note.isNotEmpty()) Text(mapNote(asset.note), fontSize = TextSize.small, lineHeight = TextSize.small.reading, color = Palette.Muted)
             }
         }
     }
@@ -406,12 +405,12 @@ private fun HostKeyDialog(vm: ChatViewModel, server: SshServer) = AlertDialog(
     shape = DialogShape,
     title = { Text(tr("서버 지문 확인", "Check the server fingerprint")) },
     text = {
-        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(Ssh.target(server), fontFamily = JetBrainsMono, fontSize = 13.sp)
-            Text(remember(server) { Ssh.fingerprint(Base64.getDecoder().decode(server.hostKey)) }, fontFamily = JetBrainsMono, fontSize = 14.sp, color = Palette.Text)
+        Column(Modifier.heightIn(max = Width.dialog).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.l)) {
+            Text(Ssh.target(server), fontFamily = JetBrainsMono, fontSize = TextSize.body)
+            Text(remember(server) { Ssh.fingerprint(Base64.getDecoder().decode(server.hostKey)) }, fontFamily = JetBrainsMono, fontSize = TextSize.lead, color = Palette.Text)
             Hint(tr("서버에서 아래 명령을 실행해 나온 값과 같은지 확인하세요.", "Run the command below on the server and check that the value matches."))
             val file = if (server.hostKeyType == "ssh-rsa") "rsa" else "ecdsa"
-            SelectionContainer { Text("ssh-keygen -lf /etc/ssh/ssh_host_${file}_key.pub", fontFamily = JetBrainsMono, fontSize = 12.sp) }
+            SelectionContainer { Text("ssh-keygen -lf /etc/ssh/ssh_host_${file}_key.pub", fontFamily = JetBrainsMono, fontSize = TextSize.small) }
             ErrorText(tr(
                 "다르면 다른 서버가 끼어든 것일 수 있습니다. 등록하지 마세요. 비밀번호가 새어 나갈 수 있습니다.",
                 "If it differs, another server may be impersonating yours. Do not register it, or your password could leak.",

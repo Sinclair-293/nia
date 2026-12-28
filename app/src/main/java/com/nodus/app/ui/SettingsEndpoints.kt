@@ -17,8 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.data.Endpoint
 import com.nodus.app.logic.EndpointPreset
@@ -53,10 +51,10 @@ fun EndpointsSection(vm: ChatViewModel) {
 }
 
 @Composable
-private fun EndpointCard(vm: ChatViewModel, endpoint: Endpoint, onEdit: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun EndpointCard(vm: ChatViewModel, endpoint: Endpoint, onEdit: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
     val count = remember(endpoint) { endpoint.infos().size }
     Column {
-        Text("@${endpoint.name}", fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+        Text("@${endpoint.name}", fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium, fontSize = TextSize.lead)
         Meta(endpoint.url, maxLines = 2)
         Meta(listOfNotNull(
             tr("모델 ${count}개", plural(count, "model")),
@@ -81,7 +79,7 @@ private fun EndpointCard(vm: ChatViewModel, endpoint: Endpoint, onEdit: () -> Un
 }
 
 @Composable
-private fun EndpointForm(vm: ChatViewModel, old: Endpoint?, onClose: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun EndpointForm(vm: ChatViewModel, old: Endpoint?, onClose: () -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(Space.l)) {
     var preset by remember { mutableStateOf(EndpointPreset.OTHER) }
     var name by remember { mutableStateOf(old?.name.orEmpty()) }
     var address by remember { mutableStateOf(old?.url.orEmpty()) }
@@ -102,7 +100,7 @@ private fun EndpointForm(vm: ChatViewModel, old: Endpoint?, onClose: () -> Unit)
         }
         Field(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(tr("이름 (나중에 바꿀 수 없음)", "Name (cannot be changed later)")) }, placeholder = { Text("mypc") }, singleLine = true)
     } else {
-        Text("@${old.name}", fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+        Text("@${old.name}", fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium, fontSize = TextSize.lead)
     }
     Field(
         value = address,
