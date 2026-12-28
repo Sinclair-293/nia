@@ -1,9 +1,9 @@
 package com.nodus.app.state
 
-import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.nodus.app.Outside
 import com.nodus.app.data.AuthException
 import com.nodus.app.data.DeviceAuth
 import com.nodus.app.data.LockRules
@@ -24,7 +24,7 @@ class AppLock(
     private val scope: CoroutineScope,
     private val prefs: PrefsStore,
     private val auth: DeviceAuth,
-    private val clock: () -> Long = SystemClock::elapsedRealtime,
+    private val clock: () -> Long = Outside.clock,
 ) {
     var rules by mutableStateOf(prefs.lock)
         private set

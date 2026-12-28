@@ -3,6 +3,7 @@ package com.nodus.app.net
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.nodus.app.Outside
 import com.nodus.app.data.AppSettings
 import com.nodus.app.data.Endpoint
 import com.nodus.app.data.Role
@@ -162,8 +163,8 @@ object DirectRequest {
 
 /** 제공사의 API에 직접 연결한다. Anthropic은 Messages API, OpenAI는 Responses API를 쓴다. */
 class DirectClient(
-    anthropicUrl: String = "https://api.anthropic.com/v1/",
-    openAiUrl: String = "https://api.openai.com/v1/",
+    anthropicUrl: String = Outside.urls.anthropic,
+    openAiUrl: String = Outside.urls.openAi,
 ) {
     private val bases = mapOf(Provider.ANTHROPIC to anthropicUrl.toHttpUrl(), Provider.OPENAI to openAiUrl.toHttpUrl())
     private val http = OkHttpClient.Builder()

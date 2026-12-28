@@ -2,6 +2,7 @@ package com.nodus.app.net
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.nodus.app.Outside
 import com.nodus.app.tr
 import java.io.IOException
 import java.util.Base64
@@ -16,7 +17,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /** GitHub REST API. 실패하면 HTTP 코드를 담은 ApiException을 던진다. */
-class GitHubClient(baseUrl: String = "https://api.github.com/") {
+class GitHubClient(baseUrl: String = Outside.urls.gitHub) {
     private val base = baseUrl.toHttpUrl()
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)

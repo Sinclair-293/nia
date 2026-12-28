@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.core.content.edit
 import com.google.gson.Gson
+import com.nodus.app.Outside
 import com.nodus.app.tr
 
 /** 암호화해서 저장하는 값 */
@@ -17,7 +18,7 @@ private data class Secrets(
 )
 
 /** 설정, 메모리, 사용량을 앱 전용 SharedPreferences에 JSON으로 저장한다. API 키, 토큰, SSH 서버 정보와 다른 AI 서버의 주소는 암호화해 다른 파일에 둔다. */
-class PrefsStore(context: Context, private val box: SecretBox = SecretBox.device()) {
+class PrefsStore(context: Context, private val box: SecretBox = Outside.secretBox) {
     private val prefs = context.getSharedPreferences("nodus", Context.MODE_PRIVATE)
     private val vault = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
     private val gson = Gson()

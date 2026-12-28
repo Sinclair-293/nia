@@ -129,7 +129,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val serverMap = ServerMap(app, viewModelScope)
     private val parallel = ParallelWork(ParallelTools(config, chats, files, composer, check, secrets, models, ModelCall(client, config, models, files, tokens, spending), serverMap))
     val auth = SystemAuth(app)
-    val lock = AppLock(viewModelScope, prefs, auth)
+    val lock = AppLock(viewModelScope, prefs, Outside.auth ?: auth)
     val sshLog = SshLog(app, viewModelScope)
     val ssh = SshState(viewModelScope, config, lock, sshLog, show)
     val github = GitHubState(viewModelScope, { settings }, toast)

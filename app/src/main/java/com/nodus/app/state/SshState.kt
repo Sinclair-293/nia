@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.nodus.app.Alert
+import com.nodus.app.Outside
 import com.nodus.app.data.AuthException
 import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.SshKey
@@ -54,7 +55,7 @@ class SshState(
     private val lock: AppLock,
     private val log: SshLog,
     private val show: (Alert) -> Unit,
-    private val keys: SshKeys = SshKeys.device(),
+    private val keys: SshKeys = Outside.sshKeys,
 ) {
     /** 인증을 마쳐 접속 한 번에 쓸 수 있는 키 */
     private class Pass(val key: SshKey, val signature: Signature)

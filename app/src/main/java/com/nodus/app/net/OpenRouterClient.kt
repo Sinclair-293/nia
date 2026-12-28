@@ -2,6 +2,7 @@ package com.nodus.app.net
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.nodus.app.Outside
 import com.nodus.app.data.ModelInfo
 import com.nodus.app.logic.NoRetentionModels
 import com.nodus.app.logic.isEndpointModel
@@ -24,7 +25,7 @@ data class Balance(val remaining: Double, val isKeyLimit: Boolean)
 /** 생성 하나의 요금. [total] 중 [ownKey]는 자체 키(BYOK)로 제공사가 청구하는 금액이다. */
 data class GenerationCost(val total: Double, val ownKey: Double)
 
-class OpenRouterClient(baseUrl: String = "https://openrouter.ai/api/v1/") {
+class OpenRouterClient(baseUrl: String = Outside.urls.openRouter) {
     private val base = baseUrl.toHttpUrl()
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)

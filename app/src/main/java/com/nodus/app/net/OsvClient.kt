@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
+import com.nodus.app.Outside
 import com.nodus.app.tr
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -146,7 +147,7 @@ object Osv {
 }
 
 /** osv.dev에 폰에서 직접 조회한다. 패키지 목록은 AI 제공사로 가지 않는다. 실패하면 IOException을 던진다. */
-class OsvClient(baseUrl: String = "https://api.osv.dev/") {
+class OsvClient(baseUrl: String = Outside.urls.osv) {
     private val base = baseUrl.toHttpUrl()
     private val jsonType = "application/json".toMediaType()
     private val http = OkHttpClient.Builder()

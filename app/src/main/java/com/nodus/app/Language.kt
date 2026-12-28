@@ -24,7 +24,7 @@ object Language {
         private set
 
     /** 시스템 설정을 따를 때는 기기가 한국어면 한국어, 그 외에는 영어를 쓴다. */
-    fun use(choice: AppLanguage, device: Locale = Locale.getDefault()) {
+    fun use(choice: AppLanguage, device: Locale = Outside.locale()) {
         english = when (choice) {
             AppLanguage.AUTO -> device.language != Locale.KOREAN.language
             AppLanguage.KO -> false
