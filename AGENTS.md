@@ -1,4 +1,4 @@
-# Nodus: AI agent를 위한 안내
+# Caerbannog: AI agent를 위한 안내
 
 서버 없이 폰에서 AI API를 직접 부르는 개인용 Android 앱입니다. Kotlin, Compose, OkHttp, JSch를 쓰고 모듈은 `app` 하나입니다.
 파일별로 맡은 일은 [README의 구조](README.md#구조), 테스트 목록은 [app/src/test/README.md](app/src/test/README.md)에 있습니다. 이 문서는 고치기 전에 알아야 하는 것만 적습니다.
@@ -86,6 +86,7 @@ ui  →  ChatViewModel  →  state  →  net, data  →  logic
 ## 걸리기 쉬운 곳
 
 - 저장되는 이름은 바꾸지 않습니다. `AppSettings`, `ChatMessage`, `Parallel`의 필드와 enum 이름은 설정과 대화 파일, 백업에 그대로 적힙니다. 새 필드는 기본값을 둡니다. 이전 파일에는 그 필드가 없습니다.
+- 1.30.0 전의 앱 이름은 Nodus입니다. 화면에 보이는 이름만 Caerbannog이고, 패키지(`com.nodus.app`), 저장 파일과 키의 이름, 백업 형식(`nodus-backup`), 서버의 `~/nodus` 폴더와 `nodus-*` 식별자는 그대로 둡니다. 바꾸면 업데이트 설치가 막히거나 저장한 대화, 키, 서버 등록을 잃습니다.
 - 패키지 이름은 `com.nodus.app`이고 서명 키가 같아야 업데이트로 설치됩니다. `versionCode`는 늘 올립니다.
 - 기기의 정규식 엔진(ICU)은 컴퓨터와 다릅니다. 긴 글에 되풀이가 겹친 정규식을 쓰면 폰에서만 종료될 수 있어, 긴 입력은 줄 단위로 직접 훑습니다.
 - 답변을 받는 동안에는 초당 수십 번 다시 그립니다. 메시지 목록에서 무거운 계산은 `remember`나 `Dispatchers.Default`로 옮깁니다.

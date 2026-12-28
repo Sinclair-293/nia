@@ -14,5 +14,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Nodus"
+rootProject.name = "Caerbannog"
 include(":app")

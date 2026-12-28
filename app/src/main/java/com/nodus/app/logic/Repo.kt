@@ -66,6 +66,6 @@ fun decodeUtf8(bytes: ByteArray): String? {
     }
 }
 
-fun commitMessage(path: String): String = "Update ${path.substringAfterLast('/')} via Nodus"
+fun commitMessage(path: String): String = "Update ${path.substringAfterLast('/')} via Caerbannog"
 
 fun lineCount(text: String): Int = if (text.isEmpty()) 0 else text.removeSuffix("\n").count { it == '\n' } + 1

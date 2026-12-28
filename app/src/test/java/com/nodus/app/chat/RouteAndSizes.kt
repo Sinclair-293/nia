@@ -34,7 +34,7 @@ class UiTestRoute:UiBase() {
 abstract class Bar(val tag:String):UiBase(){ val long="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
   fun y(m:SemanticsNodeInteraction)=m.fetchSemanticsNode().boundsInRoot
   @Test fun bar(){ ready(); for(mdl in listOf("nvidia/nemotron-3.5-super-vl:free",long)){ r.runOnUiThread{ vm.updateSettings{ it.copy(primaryModel=mdl) } }; r.waitForIdle(); shot("BAR_${tag}_${mdl.length}")
-    val n=y(r.onNodeWithText("Nodus")); r.onNodeWithText("roulette").assertDoesNotExist(); val g=y(r.onNodeWithContentDescription("GitHub")); val b=y(r.onNodeWithText("오늘",substring=true)); val mo=y(r.onNodeWithContentDescription("모드 전환",useUnmergedTree=true)); println("BAR $tag one=${mo.center.y in n.top..n.bottom} nodus=$n mode=$mo bal=$b git=$g"); assertTrue(b.right<=g.left+1&&mo.right<=b.left+1||mo.top>=n.bottom) }
+    val n=y(r.onNodeWithText("Caerbannog")); r.onNodeWithText("roulette").assertDoesNotExist(); val g=y(r.onNodeWithContentDescription("GitHub")); val b=y(r.onNodeWithText("오늘",substring=true)); val mo=y(r.onNodeWithContentDescription("모드 전환",useUnmergedTree=true)); println("BAR $tag one=${mo.center.y in n.top..n.bottom} nodus=$n mode=$mo bal=$b git=$g"); assertTrue(b.right<=g.left+1&&mo.right<=b.left+1||mo.top>=n.bottom) }
     r.runOnUiThread{ vm.openArtifact(Segment.Code("c","int main(){}",true)) }; r.waitForIdle(); shot("BAR_${tag}_art") } }
 @RunWith(RobolectricTestRunner::class) @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(sdk=[34], qualifiers="w1280dp-h800dp-land-xhdpi") class UiTestBarS11L:Bar("S11L")
 @RunWith(RobolectricTestRunner::class) @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(sdk=[34], qualifiers="w800dp-h1280dp-port-xhdpi") class UiTestBarS11P:Bar("S11P")

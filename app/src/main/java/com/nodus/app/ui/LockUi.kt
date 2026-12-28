@@ -163,7 +163,7 @@ private fun LockFace(vm: ChatViewModel) = Box(
 ) {
     Column(Modifier.padding(Space.xl), Arrangement.spacedBy(Space.xl), Alignment.CenterHorizontally) {
         Icon(Glyphs.Lock, null, tint = Palette.Muted)
-        Text(tr("Nodus 잠김", "Nodus is locked"), fontSize = TextSize.head, color = Palette.Text)
+        Text(tr("Caerbannog 잠김", "Caerbannog is locked"), fontSize = TextSize.head, color = Palette.Text)
         PrimaryButton(vm::unlock) { Text(tr("잠금 해제", "Unlock")) }
     }
 }

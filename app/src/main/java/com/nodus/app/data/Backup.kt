@@ -23,6 +23,7 @@ import java.util.UUID
 class BackupData(val sessions: List<ChatSession>, val personalization: Personalization?)
 
 object Backup {
+    /** 앱 이름이 Nodus였을 때 만든 백업도 읽도록 그대로 둔다. */
     private const val FORMAT = "nodus-backup"
 
     /** 텍스트 첨부는 512KB까지라 이보다 많을 수 없다. 큰 값을 그대로 두면 합계가 넘쳐 음수가 된다. */
@@ -52,7 +53,7 @@ object Backup {
 
     fun importJson(text: String): BackupData {
         val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
-        require(root != null && root.str("format") == FORMAT) { tr("Nodus JSON 백업 파일이 아닙니다.", "This is not a Nodus JSON backup file.") }
+        require(root != null && root.str("format") == FORMAT) { tr("Caerbannog JSON 백업 파일이 아닙니다.", "This is not a Caerbannog JSON backup file.") }
         val sessions = root.items("sessions").filter { it.isJsonObject }
             .map { decodeSession(it.asJsonObject) }
         return BackupData(sessions, root.obj("personalization")?.let(::decodePersonalization))
@@ -60,7 +61,7 @@ object Backup {
 
     fun exportMarkdown(sessions: List<ChatSession>): String = buildString {
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-        append(tr("# Nodus 대화 백업\n", "# Nodus chat backup\n"))
+        append(tr("# Caerbannog 대화 백업\n", "# Caerbannog chat backup\n"))
         for (session in sessions) {
             append("\n---\n\n## ${session.title}\n\n")
             append(tr(

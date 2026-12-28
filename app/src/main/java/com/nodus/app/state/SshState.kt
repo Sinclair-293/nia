@@ -345,7 +345,7 @@ class SshState(
                 gate.unlock()
             }
         }
-        lock.ask(tr("Nodus 잠금 해제", "Unlock Nodus"))
+        lock.ask(tr("Caerbannog 잠금 해제", "Unlock Caerbannog"))
     }
 
     /** 접속에 필요한 인증을 받아 둔다. 이미 연결돼 있으면 묻지 않는다. */

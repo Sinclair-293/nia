@@ -93,8 +93,8 @@ private fun NotificationsSection(vm: ChatViewModel) {
             allowed = notificationsAllowed(context)
             if (granted) vm.updateSettings { it.copy(notifyDone = true) }
             else fail(tr(
-                "알림 권한이 꺼져 있습니다. 시스템 설정에서 Nodus의 알림을 허용하세요.",
-                "Notifications are turned off. Allow notifications for Nodus in system settings.",
+                "알림 권한이 꺼져 있습니다. 시스템 설정에서 Caerbannog의 알림을 허용하세요.",
+                "Notifications are turned off. Allow notifications for Caerbannog in system settings.",
             ))
         }
         Toggle(tr("답변 완료 알림", "Notify when an answer is ready"), tr(

@@ -172,8 +172,8 @@ private fun BackupButtons(vm: ChatViewModel) {
     fun export(launch: () -> Unit) = vm.revealSsh(vm.sessions.any { it.hasSsh }, launch)
     Text(tr("전체 백업", "Back up all"), Modifier.padding(top = Space.l, start = Space.l), fontSize = TextSize.small, color = Palette.Faint)
     Row {
-        TextButton({ export { exportJson.launch("nodus-backup.json") } }) { Text(tr("JSON 저장", "Save JSON")) }
-        TextButton({ export { exportMarkdown.launch("nodus-backup.md") } }) { Text(tr("Markdown 저장", "Save Markdown")) }
+        TextButton({ export { exportJson.launch("caerbannog-backup.json") } }) { Text(tr("JSON 저장", "Save JSON")) }
+        TextButton({ export { exportMarkdown.launch("caerbannog-backup.md") } }) { Text(tr("Markdown 저장", "Save Markdown")) }
     }
     // 파일 관리자마다 JSON의 MIME 타입을 다르게 보고하므로 모든 파일을 허용하고 내용으로 검증한다.
     TextButton({ import.launch(arrayOf("*/*")) }) { Text(tr("JSON 백업 불러오기", "Import JSON backup")) }

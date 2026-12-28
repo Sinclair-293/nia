@@ -276,7 +276,7 @@ class SshSecApp:SecBase() { override val user="nui5"
     testAuth.pass=false
     ui{ vm.alert=Alert("경고창"); vm.lock.screenOff() }
     r.waitForIdle(); shot("L6app")
-    r.onAllNodesWithText("Nodus 잠김").assertCountEquals(2)
+    r.onAllNodesWithText("Caerbannog 잠김").assertCountEquals(2)
     r.onNodeWithText("경고창").assertDoesNotExist()
     assertTrue(roots().toString(),roots().all{it})
     val q=testAuth.asked.size
@@ -288,7 +288,7 @@ class SshSecApp:SecBase() { override val user="nui5"
     testAuth.pass=true
     act("잠금 해제").performClick()
     wait{ !vm.lock.appCovered }
-    r.onNodeWithText("Nodus 잠김").assertDoesNotExist()
+    r.onNodeWithText("Caerbannog 잠김").assertDoesNotExist()
     r.onNodeWithText("경고창").assertExists()
     ui{ vm.alert=null }
     testAuth.pass=false

@@ -32,7 +32,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
@@ -52,9 +54,11 @@ fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
             phone -> Width.name
             else -> (maxWidth - 600.dp).coerceIn(Width.name * LONG, Width.side)
         }
-        if (oneLine) TitleRow(vm, onMenu) { QuickRow(vm, modelWidth, Modifier.weight(1f).padding(horizontal = Space.m)) }
+        // 좁거나 글씨가 크면 앱 이름보다 잔액을 먼저 보인다.
+        val named = maxWidth - Width.name >= Width.name * LocalDensity.current.fontScale
+        if (oneLine) TitleRow(vm, onMenu, named) { QuickRow(vm, modelWidth, Modifier.weight(1f).padding(horizontal = Space.m)) }
         else Column {
-            TitleRow(vm, onMenu)
+            TitleRow(vm, onMenu, named)
             QuickRow(vm, modelWidth, Modifier.fillMaxWidth().padding(start = Space.l, end = Space.l, bottom = Space.m))
         }
     }
@@ -64,18 +68,18 @@ fun TopBar(vm: ChatViewModel, onMenu: () -> Unit) {
 private val ONE_LINE_WIDTH = 690.dp
 
 @Composable
-private fun TitleRow(vm: ChatViewModel, onMenu: () -> Unit, middle: (@Composable RowScope.() -> Unit)? = null) {
+private fun TitleRow(vm: ChatViewModel, onMenu: () -> Unit, named: Boolean, middle: (@Composable RowScope.() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().height(Space.bar).padding(horizontal = Space.s), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onMenu, Modifier.size(Touch.full)) { Icon(Glyphs.Menu, tr("대화 목록", "Chat list"), Modifier.size(Space.xl)) }
-        Text(
-            "Nodus",
+        if (named) Text(
+            "Caerbannog",
             Modifier.padding(horizontal = Space.s, vertical = Space.m),
             fontSize = TextSize.title,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
         middle?.invoke(this)
-        BalanceText(vm, if (middle == null) Modifier.weight(1f) else Modifier)
+        BalanceText(vm, twoLines = middle == null, if (middle == null) Modifier.weight(1f) else Modifier)
         IconButton(vm.github::openSheet, Modifier.size(Touch.full)) {
             Icon(Glyphs.AccountTree, "GitHub", Modifier.size(Space.xl))
         }
@@ -85,21 +89,24 @@ private fun TitleRow(vm: ChatViewModel, onMenu: () -> Unit, middle: (@Composable
     }
 }
 
-/** 잔액과 오늘 쓴 금액. 누르면 다시 조회한다. */
+/** 잔액과 오늘 쓴 금액. 누르면 다시 조회한다. 좁은 화면에서는 글씨를 줄이는 대신 두 줄로 나눈다. */
 @Composable
-private fun BalanceText(vm: ChatViewModel, modifier: Modifier) {
+private fun BalanceText(vm: ChatViewModel, twoLines: Boolean, modifier: Modifier) {
     val balance = vm.balance
+    val between = if (twoLines) "\n" else " / "
     Text(
         when {
-            balance == null -> "$ - / "
-            balance.isKeyLimit -> tr("한도 ${formatUsd(balance.remaining)}/", "Limit ${formatUsd(balance.remaining)}/")
-            else -> "${formatUsd(balance.remaining)} / "
-        } + tr("오늘 ${formatUsd(vm.usage.today)}", "Today ${formatUsd(vm.usage.today)}"),
+            balance == null -> "$ -"
+            balance.isKeyLimit -> tr("한도 ${formatUsd(balance.remaining)}", "Limit ${formatUsd(balance.remaining)}")
+            else -> formatUsd(balance.remaining)
+        } + between + tr("오늘 ${formatUsd(vm.usage.today)}", "Today ${formatUsd(vm.usage.today)}"),
         modifier.clickable(onClick = vm::refreshBalance).padding(horizontal = Space.m, vertical = Space.m),
         fontFamily = JetBrainsMono,
         // 좁은 화면이나 큰 글씨에서 금액이 잘리지 않게 줄인다.
         autoSize = TextAutoSize.StepBased(7.sp, TextSize.small, 0.5.sp),
-        maxLines = 1,
+        maxLines = if (twoLines) 2 else 1,
+        // 크기가 바뀌므로 줄 높이도 글자 크기에 견준다.
+        lineHeight = if (twoLines) 1.em.tight else TextUnit.Unspecified,
         textAlign = TextAlign.End,
         color = if (vm.balanceError != null || balance != null && balance.remaining <= 0) Palette.Error else Palette.Faint,
     )

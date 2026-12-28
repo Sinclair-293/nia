@@ -21,7 +21,7 @@ class Fix60Buttons:UiBase() {
     key("NOBALKEY"); ShadowToast.reset(); press(); wait{ toast()!=null }; println("NOBAL ${toast()} | ${vm.balance}")
     key(""); ShadowToast.reset(); press(); wait{ toast()!=null }; assertTrue(toast(),"키를 등록" in toast()); assertNull(vm.balance)
     // 화면 위의 금액을 눌러도 같다. 앱이 스스로 확인할 때는 알리지 않는다.
-    ui{ vm.screen=Screen.CHAT }; ShadowToast.reset(); r.onNodeWithText("$ - /",substring=true).performClick(); wait{ toast()!=null }
+    ui{ vm.screen=Screen.CHAT }; ShadowToast.reset(); r.onNodeWithText("$ -",substring=true).performClick(); wait{ toast()!=null }
     ShadowToast.reset(); ui{ vm.saveApiKey("GOODKEY") }; wait{ vm.balance!=null && !vm.checkingKey }; assertFalse(toast().orEmpty(),"잔액" in toast().orEmpty()); key("GOODKEY") }
   @Test fun chatMenu(){ ready(); key("GOODKEY"); type("이름 바꿀 대화"); r.onNodeWithContentDescription("전송").performClick(); wait{ !vm.busy && vm.sessions.isNotEmpty() }
     val id=vm.current.id; fun menu(){ r.onNodeWithContentDescription("대화 목록").performClick(); r.waitForIdle(); r.onAllNodesWithContentDescription("대화 메뉴").onFirst().performClick(); r.waitForIdle() }

@@ -38,7 +38,7 @@ class UiTestDesign:UiBase() {
     send("/hex 4198742"); send("/offset 0x7ffff7dc0000 0x7ffff7e12290"); assertEquals(0.0, vm.usage.total, 0.0)
     send("main 함수를 분석해줘"); wait{ vm.streamingSessionId==null && vm.usage.total>0 }
     println(vm.current.messages.last().let{ "${it.outputTokens} ${it.seconds} ${com.nodus.app.logic.telemetry(it)}" }); shot("4chat")
-    r.onNodeWithText("Nodus").performTouchInput{ longClick() }; assertFalse(vm.covered); r.onNodeWithText("요일",substring=true).assertDoesNotExist(); r.onNodeWithText("roulette").assertDoesNotExist(); cover(); shot("5cover")
+    r.onNodeWithText("Caerbannog").performTouchInput{ longClick() }; assertFalse(vm.covered); r.onNodeWithText("요일",substring=true).assertDoesNotExist(); r.onNodeWithText("roulette").assertDoesNotExist(); cover(); shot("5cover")
     r.runOnUiThread{ vm.alert=Alert("숨김") }; r.onNodeWithText("숨김").assertDoesNotExist()
     uncover(); r.onNodeWithText("숨김").assertExists(); r.onNodeWithText("확인").performClick()
     r.onNodeWithContentDescription("설정").performClick(); shot("6settings"); r.onNodeWithContentDescription("뒤로").performClick()
@@ -142,7 +142,7 @@ class UiTestGitHub:GitHubBase() {
     pick("a.out","a.out"); assertEquals("UTF-8 텍스트 파일만 열 수 있습니다.", vm.github.fileError); r.runOnUiThread{ vm.github.closeSheet() }
     pick("","exploit.py"); shot("G2sheet"); r.onNodeWithText("Artifacts에서 열기").performClick(); r.waitForIdle()
     r.onNodeWithText("직접 편집").performClick(); r.onNodeWithText("GitHub Push").performClick(); r.onNodeWithText("커밋 및 푸시").performClick(); r.onNodeWithText("변경된 내용이 없습니다.").assertExists(); r.onNodeWithText("취소").performClick()
-    editor().performTextReplacement("print(2)\n"); shot("G3editor"); r.onNodeWithText("GitHub Push").performClick(); shot("G4push"); r.onNodeWithText("Update exploit.py via Nodus").assertExists(); r.onNodeWithText("커밋 및 푸시").performClick(); wait{ vm.github.push==null }
+    editor().performTextReplacement("print(2)\n"); shot("G3editor"); r.onNodeWithText("GitHub Push").performClick(); shot("G4push"); r.onNodeWithText("Update exploit.py via Caerbannog").assertExists(); r.onNodeWithText("커밋 및 푸시").performClick(); wait{ vm.github.push==null }
     println("TOAST ${toast()}"); assertEquals("푸시 완료: exploit.py (abcdef1)", toast()); puts().single().let{ assertEquals("src/exploit.py",it.first); assertEquals("print(2)\n",body(it)); assertEquals("main",it.second["branch"].asString) }; assertFalse(vm.artifact!!.modified)
     editor().performTextReplacement("print(3)\n"); r.onNodeWithText("GitHub Push").performClick(); r.onNodeWithText("커밋 및 푸시").performClick(); wait{ vm.github.push==null }; assertEquals("second push uses new sha",2,puts().size)
     remote("src/exploit.py","remote"); editor().performTextReplacement("print(4)\n"); r.onNodeWithText("GitHub Push").performClick(); r.onNodeWithText("커밋 및 푸시").performClick(); wait{ vm.github.push?.question!=null && !vm.github.push!!.busy }; assertTrue(vm.github.push!!.conflict); shot("G5conflict"); r.onNodeWithText("덮어쓰기").performClick(); wait{ vm.github.push==null }; assertEquals("print(4)\n",body(puts().last()))
@@ -156,7 +156,7 @@ class UiTestGitHub:GitHubBase() {
     r.runOnUiThread{ vm.openArtifact(com.nodus.app.logic.Segment.Code("kotlin","class B\nclass C",true)) }; r.onNodeWithText("GitHub Push").performClick(); assertEquals("app/src/main/java/com/nodus/app/ui/MainActivity.kt",vm.github.push!!.path)
     val n=puts().size; r.onNodeWithText("커밋 및 푸시").performClick(); wait{ vm.github.push?.question!=null && !vm.github.push!!.busy }; println("Q ${vm.github.push!!.question}"); assertEquals("asks first",n,puts().size); assertFalse(vm.github.push!!.conflict)
     r.onNodeWithContentDescription("파일 경로").performTextReplacement("../../user"); r.onNodeWithText("커밋 및 푸시").performClick(); assertTrue(vm.github.push!!.error!!.startsWith("올바른 파일 경로")); r.onNodeWithContentDescription("파일 경로").performTextReplacement("new/B.kt"); r.onNodeWithText("커밋 및 푸시").performClick(); wait{ vm.github.push==null }
-    puts().last().let{ assertEquals("new/B.kt",it.first); assertFalse(it.second.has("sha")); assertEquals("class B\nclass C\n",body(it)); assertEquals("Update B.kt via Nodus",it.second["message"].asString) }
+    puts().last().let{ assertEquals("new/B.kt",it.first); assertFalse(it.second.has("sha")); assertEquals("class B\nclass C\n",body(it)); assertEquals("Update B.kt via Caerbannog",it.second["message"].asString) }
   }
 }
 

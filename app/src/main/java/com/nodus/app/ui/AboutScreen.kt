@@ -114,7 +114,7 @@ fun AboutScreen(vm: ChatViewModel) {
     val context = LocalContext.current
     FullScreen(tr("개인정보·오픈소스 라이선스", "Privacy & open-source licenses"), { vm.screen = Screen.SETTINGS }, second = { Licenses() }) {
         val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-        Hint("Nodus $version")
+        Hint("Caerbannog $version")
         Section(tr("개인정보", "Privacy")) {
             privacy.forEach { (title, text) ->
                 Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
