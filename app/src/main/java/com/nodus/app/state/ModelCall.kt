@@ -102,29 +102,127 @@ class ModelCall(
      * @param onChange 지금까지 받은 결과. 끝났을 때도 한 번 부른다.
      */
     suspend fun run(id: String, request: Request, onSend: () -> Unit, onLate: (Double) -> Unit, onChange: (ChatMessage) -> Unit = {}): ChatMessage {
-        val model = request.model
-        val settings = request.settings
-        val direct = catalog.directProvider(model, settings)
-        val info = catalog.find(model)
-        var answer = AnswerBuilder(model, null)
-        var blank = ChatMessage(id = id, role = Role.ASSISTANT, model = model)
-        var wasted: ChatMessage? = null // 연결이 끊겨 버린 답변에 든 토큰
-        var lastChange = 0L
-        var retries = 0
-        var cuts = 0 // 요청이 서버에 닿은 뒤에 끊긴 횟수
-        var tries = 0 // 이어서 연결하지 못한 횟수
-        var sent = false // 지금 보내는 요청을 셌는지. 서버에 닿지 못해 다시 보내는 것은 새 요청으로 세지 않는다.
-        var offlineError: IOException? = null // 아직 연결하지 못하고 있으면 그 이유
-        val web = request.web && reachesWeb(model)
-        var options = Options(
-            pages = web,
-            searchTool = web || settings.searchMode == SearchMode.AUTO && direct == null && catalog.canSearchByTool(listOf(model)),
-            caching = request.cacheSession != null && PromptCache.supports(settings, model),
-            summary = direct != null,
-            reasoning = reasoningFor(info, ReasoningEffort.of(settings.reasoningEffort)),
-        )
+        return Attempt(id, request, onSend, onLate, onChange).run()
+    }
 
-        fun body(): JsonObject {
+    /** 호출 하나. 끊기면 버리고 다시 보내며, 그때까지 든 요금과 토큰을 함께 센다. */
+    private inner class Attempt(
+        id: String,
+        private val request: Request,
+        private val onSend: () -> Unit,
+        private val onLate: (Double) -> Unit,
+        private val onChange: (ChatMessage) -> Unit,
+    ) {
+        private val model = request.model
+        private val settings = request.settings
+        private val direct = catalog.directProvider(model, settings)
+        private val info = catalog.find(model)
+        private var answer = AnswerBuilder(model, null)
+        private var blank = ChatMessage(id = id, role = Role.ASSISTANT, model = model)
+
+        /** 연결이 끊겨 버린 답변에 든 토큰 */
+        private var wasted: ChatMessage? = null
+        private var lastChange = 0L
+
+        /** 요청이 몰려 다시 보낸 횟수 */
+        private var retries = 0
+
+        /** 요청이 서버에 닿은 뒤에 끊긴 횟수 */
+        private var cuts = 0
+
+        /** 이어서 연결하지 못한 횟수 */
+        private var tries = 0
+
+        /** 지금 보내는 요청을 셌는지. 서버에 닿지 못해 다시 보내는 것은 새 요청으로 세지 않는다. */
+        private var sent = false
+
+        /** 아직 연결하지 못하고 있으면 그 이유 */
+        private var offlineError: IOException? = null
+
+        private var options = (request.web && reachesWeb(model)).let { web ->
+            Options(
+                pages = web,
+                searchTool = web || settings.searchMode == SearchMode.AUTO && direct == null && catalog.canSearchByTool(listOf(model)),
+                caching = request.cacheSession != null && PromptCache.supports(settings, model),
+                summary = direct != null,
+                reasoning = reasoningFor(info, ReasoningEffort.of(settings.reasoningEffort)),
+            )
+        }
+
+        suspend fun run(): ChatMessage {
+            try {
+                withTimeout(request.seconds * 1000L) { receive() }
+                answer.error = answer.problem(request.plan)
+                    ?: tr("모델이 답변을 거절했습니다.", "The model refused to answer.").takeIf { answer.text.isBlank() || RefusalDetector.isRefusal(answer.text, answer.finish) }
+            } catch (e: TimeoutCancellationException) {
+                // 답변이 늦은 것이 아니라 끝내 연결하지 못했으면 그 이유를 알린다.
+                answer.error = offlineError?.takeIf { answer.isEmpty }?.let { describeError(it, direct) } ?: timeLimit(request.seconds)
+            } catch (e: CancellationException) {
+                answer.error = ChatMessage.STOPPED
+                throw e
+            } catch (e: IOException) {
+                answer.error = describeError(e, direct) + request.plan.priceCapHint(e)
+            } catch (e: RuntimeException) {
+                // 조각 하나의 예상하지 못한 오류로 나머지까지 멈추지 않게 한다.
+                answer.error = tr("예상하지 못한 오류: ${e.javaClass.simpleName}", "Unexpected error: ${e.javaClass.simpleName}")
+            } finally {
+                settle()
+            }
+            return answer.applyTo(blank)
+        }
+
+        /** 끝까지 받는다. 다시 보내면 될 오류는 기다렸다가 다시 보내고, 아니면 던진다. */
+        private suspend fun receive() {
+            while (true) {
+                try {
+                    return stream()
+                } catch (e: ApiException) {
+                    onRejected(e)
+                } catch (e: IOException) {
+                    onDisconnected(e)
+                }
+            }
+        }
+
+        /** 서버가 오류로 답했다. 요청이 몰렸으면 기다리고, 거부당한 항목이 있으면 그것만 빼고 다시 보낸다. */
+        private suspend fun onRejected(e: ApiException) {
+            offlineError = null
+            tries = 0
+            sent = false
+            val daily = DAILY.containsMatchIn(e.message.orEmpty())
+            if (e.code in BUSY && answer.isEmpty) resting[model] = SystemClock.elapsedRealtime() + if (daily) DAILY_REST else REST
+            if (e.code in BUSY && !daily && retries < request.retries && !(answer.isEmpty && request.others())) {
+                retries++
+                restart()
+                return delay((RETRY_DELAY * retries).coerceAtMost(MAX_DELAY))
+            }
+            if (!answer.isEmpty) throw e
+            val next = options.without(e) ?: throw e
+            if (options.pages && !next.pages) offline[model] = SystemClock.elapsedRealtime() + OFFLINE
+            options = next
+        }
+
+        /** 연결하지 못했거나 받다가 끊겼다. 간격을 늘려 가며 다시 연결한다. */
+        private suspend fun onDisconnected(e: IOException) {
+            // 응답의 형식이 틀렸으면 다시 보내도 같다.
+            if (request.retries == 0 || e.cause is RuntimeException) throw e
+            if (!e.isUnreached) {
+                if (cuts == request.retries) throw e
+                cuts++
+                sent = false
+            }
+            restart()
+            offlineError = e
+            reconnecting++
+            try {
+                delay((RECONNECT_DELAY shl tries.coerceAtMost(4)).coerceAtMost(MAX_RECONNECT_DELAY))
+            } finally {
+                reconnecting--
+            }
+            tries++
+        }
+
+        private fun body(): JsonObject {
             val budget = spending.available?.div(request.share)
             val built = ChatRequest.build(
                 settings = settings,
@@ -146,7 +244,7 @@ class ModelCall(
             return if (direct == null) built else DirectRequest.from(direct, built, options.summary)
         }
 
-        suspend fun stream() {
+        private suspend fun stream() {
             val body = withContext(Dispatchers.IO) { body() }
             if (!sent) onSend()
             sent = true
@@ -164,7 +262,7 @@ class ModelCall(
         }
 
         /** 끊긴 답변을 버리고 처음부터 다시 받을 준비를 한다. 든 요금과 토큰은 남긴다. */
-        fun restart() {
+        private fun restart() {
             val generation = answer.generationId
             if (generation != null) {
                 answer.ended = true
@@ -183,62 +281,8 @@ class ModelCall(
             answer = AnswerBuilder(model, wasted)
         }
 
-        try {
-            withTimeout(request.seconds * 1000L) {
-                while (true) {
-                    try {
-                        stream()
-                        break
-                    } catch (e: ApiException) {
-                        offlineError = null
-                        tries = 0
-                        sent = false
-                        val daily = DAILY.containsMatchIn(e.message.orEmpty())
-                        if (e.code in BUSY && answer.isEmpty) resting[model] = SystemClock.elapsedRealtime() + if (daily) DAILY_REST else REST
-                        if (e.code in BUSY && !daily && retries < request.retries && !(answer.isEmpty && request.others())) {
-                            retries++
-                            restart()
-                            delay((RETRY_DELAY * retries).coerceAtMost(MAX_DELAY))
-                            continue
-                        }
-                        if (!answer.isEmpty) throw e
-                        val next = options.without(e) ?: throw e
-                        if (options.pages && !next.pages) offline[model] = SystemClock.elapsedRealtime() + OFFLINE
-                        options = next
-                    } catch (e: IOException) {
-                        // 응답의 형식이 틀렸으면 다시 보내도 같다.
-                        if (request.retries == 0 || e.cause is RuntimeException) throw e
-                        if (!e.isUnreached) {
-                            if (cuts == request.retries) throw e
-                            cuts++
-                            sent = false
-                        }
-                        restart()
-                        offlineError = e
-                        reconnecting++
-                        try {
-                            delay((RECONNECT_DELAY shl tries.coerceAtMost(4)).coerceAtMost(MAX_RECONNECT_DELAY))
-                        } finally {
-                            reconnecting--
-                        }
-                        tries++
-                    }
-                }
-            }
-            answer.error = answer.problem(request.plan)
-                ?: tr("모델이 답변을 거절했습니다.", "The model refused to answer.").takeIf { answer.text.isBlank() || RefusalDetector.isRefusal(answer.text, answer.finish) }
-        } catch (e: TimeoutCancellationException) {
-            // 답변이 늦은 것이 아니라 끝내 연결하지 못했으면 그 이유를 알린다.
-            answer.error = offlineError?.takeIf { answer.isEmpty }?.let { describeError(it, direct) } ?: timeLimit(request.seconds)
-        } catch (e: CancellationException) {
-            answer.error = ChatMessage.STOPPED
-            throw e
-        } catch (e: IOException) {
-            answer.error = describeError(e, direct) + request.plan.priceCapHint(e)
-        } catch (e: RuntimeException) {
-            // 조각 하나의 예상하지 못한 오류로 나머지까지 멈추지 않게 한다.
-            answer.error = tr("예상하지 못한 오류: ${e.javaClass.simpleName}", "Unexpected error: ${e.javaClass.simpleName}")
-        } finally {
+        /** 끝난 답변의 요금과 토큰을 적는다. 중단했을 때도 한다. */
+        private fun settle() {
             answer.ended = true
             if (direct != null && answer.generationId != null) {
                 answer.cost = answer.priceBy(info) { tokens.estimate(model, request.history) }
@@ -250,7 +294,6 @@ class ModelCall(
             val actual = answer.promptTokens
             if (actual != null && countable && sameModel(answer.served, model)) tokens.learn(model, request.system, request.history, actual)
         }
-        return answer.applyTo(blank)
     }
 
     private companion object {
