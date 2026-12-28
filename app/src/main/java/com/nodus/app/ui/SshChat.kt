@@ -20,7 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
-import com.nodus.app.SshApproval
+import com.nodus.app.state.SshApproval
 import com.nodus.app.data.ChatMessage
 import com.nodus.app.data.Role
 import com.nodus.app.logic.Danger

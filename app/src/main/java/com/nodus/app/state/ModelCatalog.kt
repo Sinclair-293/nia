@@ -156,6 +156,29 @@ class ModelCatalog(
     fun againstPolicy(model: String): Boolean = config.settings.policy == DataPolicy.NO_RETENTION &&
         find(model)?.noRetention == false && directProvider(model) == null
 
+    /** 이 모델에 보낼 키가 있는지 */
+    fun hasKey(model: String): Boolean = directProvider(model) != null || !isEndpointModel(model) && config.settings.apiKey.isNotBlank()
+
+    /** 병렬 작업에 이 모델을 쓸 수 없는 이유 */
+    fun partProblem(model: String): String? = when {
+        model.isBlank() -> tr("모델을 선택하세요.", "Choose a model.")
+        isGone(model) -> reviewProblem(model)
+        !hasKey(model) -> tr("이 모델을 쓸 키가 없습니다 · 설정에서 등록", "No key for this model · register one in Settings")
+        else -> reviewProblem(model)
+    }
+
+    /** 이 모델에 검토를 맡길 수 없는 이유. 목록을 아직 받지 못했으면 막지 않는다. */
+    fun reviewProblem(model: String): String? {
+        if (isGone(model)) return tr("등록을 지운 AI 서버의 모델 · 설정에서 변경", "Model of a removed AI server · change it in Settings")
+        if (models.isEmpty() || directProvider(model) != null) return null
+        val info = find(model) ?: return tr("목록에 없는 모델 · 설정에서 변경", "Model not in the list · change it in Settings")
+        return when {
+            !usable(info) -> tr("사용할 수 없는 모델 · 설정에서 변경", "Model not available · change it in Settings")
+            againstPolicy(model) -> tr("대화를 보관하는 모델 · 설정에서 변경", "Model keeps chats · change it in Settings")
+            else -> null
+        }
+    }
+
     fun readsImages(model: String): Boolean = find(model)?.vision ?: true
 
     /**

@@ -76,6 +76,9 @@ class Conversations(private val store: SessionStore, private val defaultModel: (
         persist(sessionId)
     }
 
+    /** 지금 대화에 앱의 안내를 적는다. AI에게는 보내지 않는다. */
+    fun addNotice(text: String) = append(current.id, ChatMessage(role = Role.NOTICE, content = text))
+
     /** 목록의 맨 앞에 둔다. 아직 목록에 없는 대화면 넣는다. */
     fun moveToFront(session: ChatSession) {
         list = listOf(session) + list.filterNot { it.id == session.id }
