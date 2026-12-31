@@ -2,7 +2,7 @@
 
 Note: Originally
 
-prototyped under internal codenames ALOP and Nodus, the project has evolved through 20+ iterative releases into Carbanog (some legacy module identifiers remain in the codebase for stability)
+prototyped under internal codenames nia and Nodus, the project has evolved through 20+ iterative releases into Carbanog (some legacy module identifiers remain in the codebase for stability)
 
 
 
