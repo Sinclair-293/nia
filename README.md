@@ -1,5 +1,8 @@
 # this project used ai for code
 
+Note: Originally
+
+prototyped under internal codenames ALOP and Nodus, the project has evolved through 20+ iterative releases into Carbanog (some legacy module identifiers remain in the codebase for stability)
 
 
 
