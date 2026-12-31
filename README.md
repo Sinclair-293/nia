@@ -1,3 +1,8 @@
+#this project used ai for code
+
+
+
+
 # Caerbannog
 
 서버 없이 앱에서 OpenRouter API를 직접 호출하는 개인용 Android AI 스튜디오입니다. OpenAI 방식의 API를 받는 다른 서버(내 PC의 Ollama·LM Studio, Hugging Face, Google AI Studio 등)도 등록해 쓸 수 있습니다.
