@@ -3,9 +3,6 @@ package com.nodus.app.ui
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -18,13 +15,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
 import com.nodus.app.data.MemoryItem
 import com.nodus.app.logic.FORMAT_CHIPS
 import com.nodus.app.logic.PromptBuilder
+import com.nodus.app.logic.Secrets
 import com.nodus.app.tr
 
 @Composable
@@ -39,16 +35,21 @@ fun MemoryScreen(vm: ChatViewModel) {
             tr("모든 대화의 시스템 프롬프트에 아래 내용 포함", "Adds the content below to the system prompt of every chat"),
             p.enabled,
         ) { v -> vm.updatePersonalization { it.copy(enabled = v) } }
+        val secrets = remember(p) { Secrets.find((p.memories.map { it.text } + p.preferences + p.customFormat).joinToString("\n")) }
+        if (secrets.isNotEmpty()) ErrorText(tr(
+            "비밀로 보이는 값이 있습니다: ${secrets.joinToString { it.label }}. 이 화면의 내용은 묻지 않고 질문마다 AI에게 전송되니 지우세요.",
+            "This looks like it contains a secret: ${secrets.joinToString { it.label }}. Everything here is sent to the AI with every question without asking, so remove it.",
+        ))
 
         Section(tr("장기 메모리", "Long-term memory")) {
             p.memories.forEach { item ->
                 Surface(color = Palette.Raised, contentColor = Palette.Text, shape = ControlShape) {
-                    Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(item.text, Modifier.weight(1f).padding(vertical = 10.dp), fontSize = 14.sp)
-                        IconButton({ editing = item }) { Icon(Icons.Rounded.Edit, tr("수정", "Edit")) }
+                    Row(Modifier.fillMaxWidth().padding(start = Space.l), verticalAlignment = Alignment.CenterVertically) {
+                        Text(item.text, Modifier.weight(1f).padding(vertical = Space.m), fontSize = TextSize.lead)
+                        IconButton({ editing = item }) { Icon(Glyphs.Edit, tr("수정", "Edit")) }
                         IconButton({
                             vm.updatePersonalization { it.copy(memories = it.memories.filterNot { m -> m.id == item.id }) }
-                        }) { Icon(Icons.Rounded.Delete, tr("삭제", "Delete")) }
+                        }) { Icon(Glyphs.Delete, tr("삭제", "Delete")) }
                     }
                 }
             }
@@ -65,7 +66,7 @@ fun MemoryScreen(vm: ChatViewModel) {
                         newItem = ""
                     },
                     enabled = newItem.isNotBlank(),
-                    modifier = Modifier.padding(start = 10.dp),
+                    modifier = Modifier.padding(start = Space.m),
                 ) { Text(tr("추가", "Add")) }
             }
         }

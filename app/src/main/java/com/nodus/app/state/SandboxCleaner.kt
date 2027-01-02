@@ -22,7 +22,7 @@ class SandboxCleaner(context: Context, private val scope: CoroutineScope) {
         if (mark.exists()) clear()
     }
 
-    /** 임시 대화의 코드로 미리보기나 콘솔을 열었을 때 부른다. */
+    /** 임시 대화의 코드로 미리보기를 열었을 때 부른다. */
     fun onUsed() {
         if (used) return
         used = true

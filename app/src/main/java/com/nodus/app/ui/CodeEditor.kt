@@ -19,9 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Redo
-import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,8 +44,8 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.logic.EDITOR_SYMBOLS
 import com.nodus.app.logic.EDITOR_TAB
 import com.nodus.app.logic.lineNumbers
@@ -60,11 +57,14 @@ import com.nodus.app.tr
 private const val HIGHLIGHT_LIMIT = 20_000
 
 /** 줄 번호와 본문이 같은 스타일을 써야 모든 줄의 높이가 정확히 맞는다. */
+/** 줄 번호가 차지하는 폭 */
+internal val LINE_NUMBER_WIDTH = Space.xxl + Space.l
+
 private val editorStyle = TextStyle(
     color = Palette.Text,
     fontFamily = JetBrainsMono,
-    fontSize = 13.sp,
-    lineHeight = 18.sp,
+    fontSize = TextSize.body,
+    lineHeight = TextSize.body.reading,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
 )
 
@@ -85,7 +85,7 @@ fun CodeEditor(state: ArtifactState) {
                 val numbers = remember(state.code) { lineNumbers(state.code) }
                 Text(
                     numbers,
-                    Modifier.width(48.dp).padding(end = 12.dp, top = 10.dp),
+                    Modifier.width(LINE_NUMBER_WIDTH).padding(end = Space.l, top = Space.m),
                     style = editorStyle.copy(color = Palette.Faint, textAlign = TextAlign.End),
                     softWrap = false,
                 )
@@ -96,7 +96,7 @@ fun CodeEditor(state: ArtifactState) {
                             value = state.field,
                             onValueChange = state::onInput,
                             modifier = Modifier.widthIn(min = viewWidth).heightIn(min = viewHeight)
-                                .padding(top = 10.dp, bottom = 24.dp, end = 24.dp)
+                                .padding(top = Space.m, bottom = Space.xl, end = Space.xl)
                                 .onPreviewKeyEvent { event ->
                                     val action: (() -> Unit)? = when {
                                         event.key == Key.Tab && !event.isShiftPressed -> ({ state.insert(EDITOR_TAB) })
@@ -126,11 +126,11 @@ fun CodeEditor(state: ArtifactState) {
             Modifier.fillMaxWidth().background(Palette.Raised).horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ToolIcon(Icons.AutoMirrored.Rounded.Undo, tr("실행 취소", "Undo"), state.canUndo, state::undo)
-            ToolIcon(Icons.AutoMirrored.Rounded.Redo, tr("다시 실행", "Redo"), state.canRedo, state::redo)
+            ToolIcon(Glyphs.Undo, tr("실행 취소", "Undo"), state.canUndo, state::undo)
+            ToolIcon(Glyphs.Redo, tr("다시 실행", "Redo"), state.canRedo, state::redo)
             // 384dp 폭(S24+ 기본 설정)에서 모든 키가 스크롤 없이 보이는 크기
-            val key = if (LocalLayout.current == Layout.PHONE) 28 else 44
-            ToolKey("Tab", key + 8) { state.insert(EDITOR_TAB) }
+            val key = if (LocalLayout.current == Layout.PHONE) 28.dp else Touch.full
+            ToolKey("Tab", key + Space.m) { state.insert(EDITOR_TAB) }
             EDITOR_SYMBOLS.forEach { symbol -> ToolKey(symbol, key) { state.insert(symbol) } }
         }
     }
@@ -139,14 +139,14 @@ fun CodeEditor(state: ArtifactState) {
 // IconButton과 달리 최소 48dp를 차지하지 않아 한 줄에 많이 들어간다.
 @Composable
 private fun ToolIcon(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(32.dp, 48.dp).clickable(enabled = enabled, onClick = onClick), Alignment.Center) {
-        Icon(icon, description, Modifier.size(18.dp), tint = if (enabled) Palette.Text else Palette.Disabled)
+    Box(Modifier.size(Space.xxl, Touch.full).clickable(enabled = enabled, onClick = onClick), Alignment.Center) {
+        Icon(icon, description, Modifier.size(Space.xl), tint = if (enabled) Palette.Text else Palette.Disabled)
     }
 }
 
 @Composable
-private fun ToolKey(label: String, width: Int, onClick: () -> Unit) {
-    Box(Modifier.width(width.dp).height(48.dp).clickable(onClick = onClick), Alignment.Center) {
-        Text(label, fontFamily = JetBrainsMono, fontSize = 14.sp, color = Palette.Text)
+private fun ToolKey(label: String, width: Dp, onClick: () -> Unit) {
+    Box(Modifier.width(width).height(Touch.full).clickable(onClick = onClick), Alignment.Center) {
+        Text(label, fontFamily = JetBrainsMono, fontSize = TextSize.lead, color = Palette.Text)
     }
 }

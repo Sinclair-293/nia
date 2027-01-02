@@ -19,7 +19,7 @@ fun rememberCopy(): (String) -> Unit {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             // 복사 완료 알림은 시스템이 직접 띄운다. 약 50만 자가 넘으면 프로세스 간 전송 한도(1MB)에 걸려 예외가 난다.
             try {
-                clipboard.setPrimaryClip(ClipData.newPlainText("Nodus", text))
+                clipboard.setPrimaryClip(ClipData.newPlainText("Caerbannog", text))
             } catch (_: RuntimeException) {
                 fail(tr("내용이 너무 길어 복사할 수 없습니다. 파일로 저장하세요.", "The content is too long to copy. Save it as a file."))
             }

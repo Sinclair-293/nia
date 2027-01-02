@@ -18,7 +18,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.nodus.app.AppLanguage
 import com.nodus.app.ChatViewModel
 import com.nodus.app.Screen
-import com.nodus.app.data.PdfEngine
 import com.nodus.app.data.PresetMode
 import com.nodus.app.tr
 
@@ -27,11 +26,19 @@ fun SettingsScreen(vm: ChatViewModel) {
     FullScreen(tr("설정", "Settings"), { vm.screen = Screen.CHAT }, second = { AnswerSettings(vm) }) {
         LanguageSection(vm)
         OpenRouterKeySection(vm)
+        EndpointsSection(vm)
         ProviderKeysSection(vm)
         DataPolicySection(vm)
         CreditsSection(vm)
         Section(tr("GitHub 연동", "GitHub")) { GitHubForm(vm) }
         SshSection(vm)
+        Section(tr("CVE 조회 (OSV)", "CVE lookup (OSV)")) {
+            Hint(tr(
+                "pip·npm 등 패키지의 알려진 취약점을 폰이 osv.dev에 직접 조회합니다. 패키지 목록은 AI 제공사로 가지 않습니다.",
+                "Your phone queries osv.dev directly for known vulnerabilities in pip/npm and other packages. The package list does not go to the AI provider.",
+            ))
+            SoftButton({ vm.screen = Screen.CVE }, Modifier.fillMaxWidth()) { Text(tr("CVE 조회 열기", "Open CVE lookup")) }
+        }
         LockSection(vm)
         DangerSection(vm)
         ModelsSection(vm)
@@ -48,7 +55,6 @@ private fun AnswerSettings(vm: ChatViewModel) {
     WebSearchSection(vm)
     AnswerQualitySection(vm)
     ParallelSection(vm)
-    PdfSection(vm)
     SoftButton({ vm.screen = Screen.MEMORY }, Modifier.fillMaxWidth()) { Text(tr("메모리·맞춤 설정", "Memory & personalization")) }
     SystemPromptSection(vm)
     SoftButton({ vm.screen = Screen.ABOUT }, Modifier.fillMaxWidth()) { Text(tr("개인정보·오픈소스 라이선스", "Privacy & open-source licenses")) }
@@ -87,8 +93,8 @@ private fun NotificationsSection(vm: ChatViewModel) {
             allowed = notificationsAllowed(context)
             if (granted) vm.updateSettings { it.copy(notifyDone = true) }
             else fail(tr(
-                "알림 권한이 꺼져 있습니다. 시스템 설정에서 Nodus의 알림을 허용하세요.",
-                "Notifications are turned off. Allow notifications for Nodus in system settings.",
+                "알림 권한이 꺼져 있습니다. 시스템 설정에서 Caerbannog의 알림을 허용하세요.",
+                "Notifications are turned off. Allow notifications for Caerbannog in system settings.",
             ))
         }
         Toggle(tr("답변 완료 알림", "Notify when an answer is ready"), tr(
@@ -101,22 +107,6 @@ private fun NotificationsSection(vm: ChatViewModel) {
 }
 
 private fun notificationsAllowed(context: Context) = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
-
-@Composable
-private fun PdfSection(vm: ChatViewModel) {
-    val s = vm.settings
-    Section(tr("PDF 처리", "PDF handling")) {
-        Choices {
-            PdfEngine.entries.forEach { item ->
-                Choice(s.pdfEngine == item.name, { vm.updateSettings { it.copy(pdfEngine = item.name) } }, item.label)
-            }
-        }
-        Hint(tr(
-            "자동: PDF를 직접 읽지 못하는 모델은 유료 OCR 사용 (1,000쪽당 $2). 스캔한 PDF는 무료 텍스트 추출로 읽을 수 없습니다.",
-            "Auto: models that cannot read PDFs directly use paid OCR ($2 per 1,000 pages). Free text extraction cannot read scanned PDFs.",
-        ))
-    }
-}
 
 @Composable
 private fun SystemPromptSection(vm: ChatViewModel) {

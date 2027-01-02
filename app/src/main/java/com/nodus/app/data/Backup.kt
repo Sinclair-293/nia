@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.cleanName
 import com.nodus.app.logic.makeTitle
 import com.nodus.app.net.count
 import com.nodus.app.net.dbl
@@ -22,6 +23,7 @@ import java.util.UUID
 class BackupData(val sessions: List<ChatSession>, val personalization: Personalization?)
 
 object Backup {
+    /** 앱 이름이 Nodus였을 때 만든 백업도 읽도록 그대로 둔다. */
     private const val FORMAT = "nodus-backup"
 
     /** 텍스트 첨부는 512KB까지라 이보다 많을 수 없다. 큰 값을 그대로 두면 합계가 넘쳐 음수가 된다. */
@@ -51,7 +53,7 @@ object Backup {
 
     fun importJson(text: String): BackupData {
         val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
-        require(root != null && root.str("format") == FORMAT) { tr("Nodus JSON 백업 파일이 아닙니다.", "This is not a Nodus JSON backup file.") }
+        require(root != null && root.str("format") == FORMAT) { tr("Caerbannog JSON 백업 파일이 아닙니다.", "This is not a Caerbannog JSON backup file.") }
         val sessions = root.items("sessions").filter { it.isJsonObject }
             .map { decodeSession(it.asJsonObject) }
         return BackupData(sessions, root.obj("personalization")?.let(::decodePersonalization))
@@ -59,7 +61,7 @@ object Backup {
 
     fun exportMarkdown(sessions: List<ChatSession>): String = buildString {
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-        append(tr("# Nodus 대화 백업\n", "# Nodus chat backup\n"))
+        append(tr("# Caerbannog 대화 백업\n", "# Caerbannog chat backup\n"))
         for (session in sessions) {
             append("\n---\n\n## ${session.title}\n\n")
             append(tr(
@@ -123,7 +125,7 @@ object Backup {
     private fun decodeVersion(o: JsonObject) = decodeAnswer(o).copy(parallel = o.obj("parallel")?.let(::decodeParallel))
 
     private fun decodeParallel(o: JsonObject): Parallel? {
-        val pieces = o.items("pieces").filter { it.isJsonObject }.take(Parallel.MAX_PLANNED).map {
+        val pieces = o.items("pieces").filter { it.isJsonObject }.take(Parallel.MAX_PIECES).map {
             val p = it.asJsonObject
             Piece(
                 title = p.str("title").orEmpty(),
@@ -138,6 +140,10 @@ object Backup {
                 seconds = p.money("seconds") ?: 0.0,
                 after = p.numbers("after"),
                 skipped = p.str("skipped") == "true",
+                from = p.numbers("from"),
+                retest = p.numbers("retest"),
+                asked = p.str("asked").orEmpty(),
+                criteria = p.obj("criteria")?.let { c -> Criteria(c.str("success").orEmpty(), c.str("failure").orEmpty(), c.str("stop").orEmpty()) } ?: Criteria(),
             )
         }
         if (pieces.isEmpty()) return null
@@ -160,12 +166,33 @@ object Backup {
             },
             facts = o.items("facts").filter { it.isJsonObject }.take(Parallel.MAX_FACTS).map {
                 val f = it.asJsonObject
-                Fact(f.int("piece") ?: 0, f.str("text").orEmpty())
+                Fact(f.int("piece") ?: 0, f.str("text").orEmpty(), f.str("asset").orEmpty())
+            },
+            findings = o.items("findings").filter { it.isJsonObject }.take(Parallel.MAX_FINDINGS).map {
+                val f = it.asJsonObject
+                Finding(
+                    f.int("piece") ?: 0, f.str("text").orEmpty(), f.str("quote").orEmpty(),
+                    proven = f.str("proven") == "true", verdict = Verdict.entries.firstOrNull { v -> v.name == f.str("verdict") } ?: Verdict.NONE,
+                    asset = f.str("asset").orEmpty(),
+                )
+            },
+            fixes = o.items("fixes").filter { it.isJsonObject }.take(Parallel.MAX_FIXES).mapNotNull {
+                val f = it.asJsonObject
+                val kind = Correction.Kind.entries.firstOrNull { k -> k.name == f.str("kind") } ?: return@mapNotNull null
+                Correction(kind, f.int("place") ?: -1, f.str("wrong").orEmpty(), f.str("text").orEmpty(), f.numbers("evidence"))
             },
             todo = o.strings("todo"),
+            hints = o.strings("hints").take(Parallel.MAX_HINTS),
+            tokens = o.long("tokens"),
+            earlierTokens = o.long("earlierTokens"),
+            capped = o.str("capped") == "true",
             plans = o.items("plans").filter { it.isJsonObject }.map { decodeAnswer(it.asJsonObject) },
+            refines = o.items("refines").filter { it.isJsonObject }.map { decodeAnswer(it.asJsonObject) },
+            returned = o.strings("returned"),
         )
     }
+
+    private fun JsonObject.long(key: String) = str(key)?.toLongOrNull()?.coerceAtLeast(0) ?: 0
 
     private fun JsonObject.numbers(key: String) = strings(key).mapNotNull(String::toIntOrNull)
 
@@ -194,8 +221,7 @@ object Backup {
             val id = a.str("id")?.takeIf(safeId::matches) ?: return@mapNotNull null
             Attachment(
                 id = id,
-                name = a.str("name").orEmpty(),
-                isPdf = a.str("isPdf") == "true",
+                name = cleanName(a.str("name").orEmpty()),
                 size = a.money("size")?.toLong() ?: 0,
                 tokens = (a.count("tokens") ?: 0).coerceAtMost(MAX_FILE_TOKENS),
                 repoPath = a.str("repoPath").orEmpty(),

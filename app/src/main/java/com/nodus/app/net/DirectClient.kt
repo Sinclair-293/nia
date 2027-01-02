@@ -3,7 +3,9 @@ package com.nodus.app.net
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.nodus.app.Outside
 import com.nodus.app.data.AppSettings
+import com.nodus.app.data.Endpoint
 import com.nodus.app.data.Role
 import com.nodus.app.tr
 import java.io.IOException
@@ -18,8 +20,22 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
+/** OpenRouter를 거치지 않고 바로 보내는 곳 */
+sealed interface Direct {
+    val label: String
+
+    fun key(settings: AppSettings): String
+}
+
+/** 사용자가 등록한 AI 서버 */
+data class Registered(val endpoint: Endpoint) : Direct {
+    override val label get() = "@${endpoint.name}"
+
+    override fun key(settings: AppSettings) = endpoint.key.trim()
+}
+
 /** 승인받은 조직에만 모델을 열어 주는 제공사. 사용자가 발급받은 API 키로 OpenRouter를 거치지 않고 직접 연결한다. */
-enum class Provider(val label: String, private val prefix: String, private val limitedName: String, val keyHint: String, val models: String) {
+enum class Provider(override val label: String, private val prefix: String, private val limitedName: String, val keyHint: String, val models: String) : Direct {
     ANTHROPIC("Anthropic", "anthropic/", "claude-mythos", "sk-ant-...", "Mythos"),
     OPENAI("OpenAI", "openai/", "cyber", "sk-...", "Cyber");
 
@@ -30,7 +46,7 @@ enum class Provider(val label: String, private val prefix: String, private val l
     fun modelId(slug: String): String = slug.trim().removeSuffix(ONLINE).removePrefix(prefix)
         .let { if (this == ANTHROPIC) it.replace('.', '-') else it }
 
-    fun key(settings: AppSettings): String = when (this) {
+    override fun key(settings: AppSettings): String = when (this) {
         ANTHROPIC -> settings.anthropicKey
         OPENAI -> settings.openAiKey
     }.trim()
@@ -60,7 +76,12 @@ object DirectRequest {
      * [ChatRequest]가 만든 본문을 제공사의 형식으로 바꾼다. 두 제공사의 이 모델들은 temperature를 받지 않아 넣지 않는다.
      * @param summary 추론 요약을 요청할지
      */
-    fun from(provider: Provider, body: JsonObject, summary: Boolean = true): JsonObject {
+    fun from(direct: Direct, body: JsonObject, summary: Boolean = true): JsonObject = when (direct) {
+        is Provider -> from(direct, body, summary)
+        is Registered -> EndpointRequest.from(direct.endpoint, body)
+    }
+
+    private fun from(provider: Provider, body: JsonObject, summary: Boolean): JsonObject {
         val messages = body.items("messages").map { it.asJsonObject }
         val system = messages.filter { it.str("role") == "system" }.mapNotNull { it.str("content") }.joinToString("\n\n")
         val turns = messages.filter { it.str("role") != "system" }
@@ -113,18 +134,15 @@ object DirectRequest {
     }
 
     private fun anthropicPart(part: JsonObject): JsonObject {
-        fun source(type: String, data: String) = JsonObject().apply {
-            addProperty("type", type)
+        if (part.str("type") != "image_url") return part
+        val data = part.obj("image_url")?.str("url").orEmpty()
+        return JsonObject().apply {
+            addProperty("type", "image")
             add("source", JsonObject().apply {
                 addProperty("type", "base64")
                 addProperty("media_type", data.substringAfter("data:").substringBefore(';'))
                 addProperty("data", data.substringAfter(','))
             })
-        }
-        return when (part.str("type")) {
-            "image_url" -> source("image", part.obj("image_url")?.str("url").orEmpty())
-            "file" -> source("document", part.obj("file")?.str("file_data").orEmpty())
-            else -> part
         }
     }
 
@@ -134,11 +152,6 @@ object DirectRequest {
                 addProperty("type", "input_image")
                 addProperty("detail", "auto")
                 addProperty("image_url", part.obj("image_url")?.str("url"))
-            }
-            "file" -> {
-                addProperty("type", "input_file")
-                addProperty("filename", part.obj("file")?.str("filename"))
-                addProperty("file_data", part.obj("file")?.str("file_data"))
             }
             else -> {
                 addProperty("type", "input_text")
@@ -150,8 +163,8 @@ object DirectRequest {
 
 /** 제공사의 API에 직접 연결한다. Anthropic은 Messages API, OpenAI는 Responses API를 쓴다. */
 class DirectClient(
-    anthropicUrl: String = "https://api.anthropic.com/v1/",
-    openAiUrl: String = "https://api.openai.com/v1/",
+    anthropicUrl: String = Outside.urls.anthropic,
+    openAiUrl: String = Outside.urls.openAi,
 ) {
     private val bases = mapOf(Provider.ANTHROPIC to anthropicUrl.toHttpUrl(), Provider.OPENAI to openAiUrl.toHttpUrl())
     private val http = OkHttpClient.Builder()
@@ -163,8 +176,15 @@ class DirectClient(
         .followRedirects(false)
         .build()
 
+    private val endpoints = EndpointClient()
+
     /** @param slug 화면에 표시할 OpenRouter 방식의 모델 이름 */
-    fun stream(provider: Provider, apiKey: String, slug: String, body: JsonObject): Flow<StreamEvent> = eventStream(
+    fun stream(direct: Direct, apiKey: String, slug: String, body: JsonObject): Flow<StreamEvent> = when (direct) {
+        is Provider -> stream(direct, apiKey, slug, body)
+        is Registered -> endpoints.stream(direct.endpoint, slug, body)
+    }
+
+    private fun stream(provider: Provider, apiKey: String, slug: String, body: JsonObject): Flow<StreamEvent> = eventStream(
         http,
         request = {
             request(provider, apiKey, if (provider == Provider.ANTHROPIC) "messages" else "responses")

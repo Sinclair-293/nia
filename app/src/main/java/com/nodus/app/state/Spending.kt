@@ -8,9 +8,11 @@ import com.nodus.app.data.UnsettledCosts
 import com.nodus.app.data.UsageRecord
 import com.nodus.app.logic.Budget
 import com.nodus.app.logic.cost
+import com.nodus.app.logic.formatUsd
 import com.nodus.app.net.ApiException
 import com.nodus.app.net.Balance
 import com.nodus.app.net.OpenRouterClient
+import com.nodus.app.tr
 import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +27,9 @@ private const val BALANCE_LAG_MS = 60_000L
 private val COST_DELAYS_MS = longArrayOf(1500, 3000, 6000, 12000)
 private const val COST_RETRY_AFTER_MS = 25_000L
 private const val COST_MAX_AGE_MS = 24 * 60 * 60 * 1000L
-private const val MAX_UNSETTLED = 20
+
+/** 동시에 돌던 병렬 작업의 조각을 모두 중단해도 하나도 빠지지 않는 수 */
+private const val MAX_UNSETTLED = 500
 
 /** 이 앱의 사용액과 한도, OpenRouter의 잔액. */
 class Spending(
@@ -33,6 +37,7 @@ class Spending(
     private val prefs: PrefsStore,
     private val client: OpenRouterClient,
     private val config: SettingsState,
+    private val toast: (String) -> Unit,
 ) {
     var usage by mutableStateOf(Budget.rollover(prefs.usage, today()))
         private set
@@ -64,15 +69,18 @@ class Spending(
         if (rolled != usage) save(rolled)
     }
 
-    fun refreshBalance() {
+    /** @param manual 사용자가 눌렀는지. 잔액이 그대로여도 확인했다는 것을 알린다. */
+    fun refreshBalance(manual: Boolean = false) {
         balanceJob?.cancel()
         val key = config.settings.apiKey.trim()
         if (key.isEmpty()) {
             balance = null
             balanceError = null
+            if (manual) toast(tr("OpenRouter 키를 등록하면 잔액을 확인할 수 있습니다.", "Register an OpenRouter key to check the balance."))
             return
         }
         settleLate(key)
+        var tell = manual
         balanceJob = scope.launch {
             try {
                 while (true) {
@@ -82,6 +90,8 @@ class Spending(
                     val lag = lastChargeAt + BALANCE_LAG_MS - System.currentTimeMillis()
                     balance = if (lag > 0 && shown != null && shown.remaining < loaded.remaining) shown else loaded
                     balanceError = null
+                    if (tell) balance?.let { toast((if (it.isKeyLimit) tr("키 한도 잔여 ", "Key limit left ") else tr("잔액 ", "Balance ")) + formatUsd(it.remaining)) }
+                    tell = false
                     if (lag <= 0) break
                     delay(lag + 1000)
                 }
@@ -89,6 +99,7 @@ class Spending(
                 // 연결이 잠깐 끊겼다고 알던 잔액을 버리면 비용 검사를 건너뛰게 된다. 키가 거절됐을 때만 지운다.
                 if (e is ApiException && (e.code == 401 || e.code == 403)) balance = null
                 balanceError = describeError(e)
+                if (tell) toast(tr("잔액 조회 실패: $balanceError", "Could not check the balance: $balanceError"))
             }
         }
     }

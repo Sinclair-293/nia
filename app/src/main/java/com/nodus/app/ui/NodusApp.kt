@@ -1,7 +1,6 @@
 package com.nodus.app.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -53,16 +52,16 @@ fun NodusApp(vm: ChatViewModel) {
             Screen.MEMORY -> MemoryScreen(vm)
             Screen.ABOUT -> AboutScreen(vm)
             Screen.SSH_LOG -> SshLogScreen(vm)
+            Screen.CVE -> CveScreen(vm)
         }
-        // 창과 경고가 위장 화면이나 잠금 화면 위에 뜨지 않게 한다. 원래 화면으로 돌아가면 표시된다.
-        when {
-            vm.stealth -> Stealth(vm)
-            vm.lock.appCovered -> LockScreen(vm)
-            else -> Dialogs(vm)
-        }
+        // 창과 경고가 잠금 화면 위에 뜨지 않게 한다. 잠금을 풀면 표시된다.
+        if (vm.covered) LockScreen(vm) else Dialogs(vm)
         CaptureGuard(vm)
     }
 }
+
+/** S24+의 폭 */
+private val MIN_CHAT_WIDTH = 384.dp
 
 /** 대화 목록, 채팅, Artifacts를 화면 크기에 맞게 놓는다. */
 @Composable
@@ -75,11 +74,11 @@ private fun Workspace(vm: ChatViewModel) {
     var sidebar by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(wide) { if (wide) drawer.snapTo(DrawerValue.Closed) }
 
-    // 넓은 화면에서는 Artifacts가 오른쪽 절반을 쓰고 채팅은 왼쪽에 남는다.
-    // 회전해도 편집 위치와 콘솔이 유지되도록 두 경우에 같은 컴포저블을 쓰고 크기만 바꾼다.
+    // 넓은 화면에서는 Artifacts와 채팅이 황금비로 나뉜다. 창이 좁아도 채팅은 폰만큼의 폭을 지킨다.
+    // 회전해도 편집 위치가 유지되도록 두 경우에 같은 컴포저블을 쓰고 크기만 바꾼다.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val artifact = vm.artifact
-        val pane = if (wide) maxWidth / 2 else maxWidth
+        val pane = if (wide) minOf(maxWidth * LONG, maxWidth - MIN_CHAT_WIDTH) else maxWidth
         ModalNavigationDrawer(
             drawerState = drawer,
             gesturesEnabled = !wide,
@@ -89,7 +88,7 @@ private fun Workspace(vm: ChatViewModel) {
         ) {
             Row(Modifier.fillMaxSize().padding(end = if (wide && artifact != null) pane else 0.dp)) {
                 if (wide && sidebar && artifact == null) {
-                    Surface(Modifier.width(300.dp).fillMaxHeight(), color = Palette.Surface) {
+                    Surface(Modifier.width(Width.side).fillMaxHeight(), color = Palette.Surface) {
                         Box(Modifier.systemBarsPadding()) { HistoryPanel(vm, close = {}) }
                     }
                 }
@@ -112,12 +111,6 @@ private fun Workspace(vm: ChatViewModel) {
             }
         }
     }
-}
-
-@Composable
-private fun Stealth(vm: ChatViewModel) {
-    val activity = LocalActivity.current
-    StealthScreen(showHint = !vm.stealthRestored, onExit = { vm.stealth = false }, onBack = { activity?.moveTaskToBack(true) })
 }
 
 @Composable

@@ -17,8 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.logic.CachePolicy
 import com.nodus.app.logic.ReasoningEffort
@@ -40,7 +38,7 @@ import kotlin.math.roundToInt
 fun ModelsSection(vm: ChatViewModel) {
     val s = vm.settings
     Section(tr("모델", "Models")) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.m), verticalAlignment = Alignment.CenterVertically) {
             SoftButton({ vm.refreshModels(manual = true) }, enabled = !vm.loadingModels) { Text(tr("최신 모델 불러오기", "Load latest models")) }
             Meta(modelsStatus(vm))
         }
@@ -74,7 +72,8 @@ fun ReasoningSection(vm: ChatViewModel) {
         val effort = ReasoningEffort.of(s.reasoningEffort)
         val options = reasoningOptions(vm.primaryInfo)
         val applied = appliedOption(vm.primaryInfo, effort)
-        Choices {
+        // 추론을 지원하지 않는 모델이면 고를 것이 없다. 빈 줄이 간격만 차지하지 않게 한다.
+        if (options.isNotEmpty()) Choices {
             options.forEach { (item, label) ->
                 Choice(item == applied, { vm.updateSettings { it.copy(reasoningEffort = item.name) } }, label)
             }
@@ -114,8 +113,8 @@ fun CachingSection(vm: ChatViewModel) {
             },
         )
         Hint(tr(
-            "Claude 모델에 적용 · 저장할 때 입력 요금 1.25배, 다시 읽을 때 0.1배 이하 · 웹 검색이 '항상'이면 쓰지 않음 · 다른 모델은 제공사가 정한 방식을 따름",
-            "For Claude models · caching costs 1.25x the input price, reading back costs 0.1x or less · not used when web search is Always · other models follow their provider's own method",
+            "Claude 모델에 적용 · 저장할 때 입력 요금 1.25배, 다시 읽을 때 0.1배 이하 · 웹 검색이 '항상'이면 검색하는 요청에는 쓰지 않음 · 다른 모델은 제공사가 정한 방식을 따름",
+            "For Claude models · caching costs 1.25x the input price, reading back costs 0.1x or less · when web search is Always, not used for requests that search · other models follow their provider's own method",
         ))
     }
 }
@@ -178,7 +177,7 @@ fun AnswerQualitySection(vm: ChatViewModel) {
             Text(if (s.strictMode) tr(
                 "0.05 (엄격 모드)",
                 "0.05 (strict mode)",
-            ) else String.format(Locale.US, "%.2f", s.temperature), fontFamily = JetBrainsMono, fontSize = 14.sp)
+            ) else String.format(Locale.US, "%.2f", s.temperature), fontFamily = JetBrainsMono, fontSize = TextSize.lead)
         }
         Slider(
             value = s.temperature.toFloat(),
@@ -195,9 +194,9 @@ fun AnswerQualitySection(vm: ChatViewModel) {
 @Composable
 fun ModelRow(vm: ChatViewModel, label: String, slug: String, keyOnly: Boolean = false, onSelect: (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f).padding(end = Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             Hint(label)
-            ModelName(slug.ifEmpty { tr("선택 안 함", "Not selected") }, size = 15.sp)
+            ModelName(slug.ifEmpty { tr("선택 안 함", "Not selected") }, size = TextSize.lead)
             val info = vm.modelInfo(slug)
             when {
                 info?.chat == false -> ErrorText(tr("채팅용이 아니어서 쓸 수 없는 모델입니다.", "This is not a chat model and cannot be used."))
@@ -216,14 +215,15 @@ fun ModelRow(vm: ChatViewModel, label: String, slug: String, keyOnly: Boolean = 
                         ErrorText(tr("${info.expires} 종료 예정 · 다른 모델로 변경하세요.", "Ends ${info.expires} · change to another model."))
                     }
                 }
-                vm.catalog.isNotEmpty() && slug.isNotEmpty() && vm.directProvider(slug) == null ->
+                vm.isGone(slug) -> ErrorText(tr("등록을 지운 AI 서버의 모델입니다. 다른 모델을 고르세요.", "This model's AI server was removed. Choose another model."))
+                vm.openRouterListed && slug.isNotEmpty() && vm.directProvider(slug) == null ->
                     ErrorText(tr("OpenRouter 목록에 없는 모델입니다.", "This model is not in the OpenRouter list."))
             }
         }
         Box {
             var open by remember { mutableStateOf(false) }
             SoftButton({ open = true }) { Text(tr("변경", "Change")) }
-            ModelDropdown(vm, open, slug, { open = false }, keyOnly, onSelect)
+            ModelDropdown(vm, open, slug, { open = false }, keyOnly, onSelect = onSelect)
         }
     }
 }

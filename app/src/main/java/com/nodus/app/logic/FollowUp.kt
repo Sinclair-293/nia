@@ -23,12 +23,13 @@ object FollowUp {
         "Your answer was cut off. Continue from the very next character in the same language. Do not repeat what you already wrote or add any remarks, " +
             "and if it was cut off inside a code block, continue the code without writing the opening fence again."
 
-    private val reopened = Regex("""^\s*```[A-Za-z][\w+#-]*[ \t]*\n""")
+    private val reopened = Regex("""^```[A-Za-z][\w+#-]*[ \t]*\n""")
 
     /** 지시를 어기고 코드 블록을 다시 연 모델이 많다. 이미 열려 있는 블록이면 그 줄을 빼고 잇는다. */
     fun join(before: String, more: String): String {
         val open = (parseSegments(before).lastOrNull() as? Segment.Code)?.closed == false
-        return before + if (open) reopened.replace(more, "") else more
+        val again = if (open) reopened.find(more.trimStart()) else null
+        return before + if (again != null) more.trimStart().removePrefix(again.value) else more
     }
 }
 
@@ -39,6 +40,8 @@ private val modelDate = Regex("""\d{4}(?:\d{2}){0,2}""")
  * (claude-5.6-opus-20261201)을 돌려주기도 한다.
  */
 fun sameModel(served: String, asked: String): Boolean {
+    // 등록한 AI 서버의 모델은 ':' 뒤까지가 이름이고(qwen3:8b), 앱이 그대로 적어 두므로 똑같아야 한다.
+    if (isEndpointModel(served) || isEndpointModel(asked)) return served.trim() == asked.trim()
     fun parts(slug: String) = slug.trim().substringBefore(':').split('/', '-')
     val extra = parts(served).toMutableList()
     if (!parts(asked).all { extra.remove(it) }) return false

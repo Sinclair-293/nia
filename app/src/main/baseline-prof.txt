@@ -1,0 +1,7 @@
+# 기기가 이 코드를 미리 기계어로 바꿔 두게 한다. 없으면 자주 쓰는 코드를 기기가 스스로 알아낼 때까지 해석하며 실행해 느리다.
+# Compose 등 라이브러리는 저마다의 목록을 가지고 있어, 목록이 없는 앱의 코드와 Gson, JSch만 적는다.
+HSPLcom/nodus/app/**->**(**)**
+Lcom/nodus/app/**;
+HSPLcom/google/gson/**->**(**)**
+Lcom/google/gson/**;
+HPLcom/jcraft/jsch/**->**(**)**

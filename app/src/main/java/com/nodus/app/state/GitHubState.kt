@@ -20,6 +20,7 @@ import com.nodus.app.net.GitHubClient
 import com.nodus.app.plural
 import com.nodus.app.tr
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -47,6 +48,7 @@ class PushDraft(val artifact: ArtifactState, val repo: String, val branch: Strin
     fun changePath(value: String) {
         path = value
         question = null
+        conflict = false // 충돌은 바꾸기 전 경로의 파일에서 난 것이다.
         error = null
     }
 }
@@ -236,7 +238,7 @@ class GitHubState(
                 ))
             } catch (e: IOException) {
                 val stale = e is ApiException && (e.code == 409 || e.code == 422 && "sha" in e.message.orEmpty())
-                val latest = if (stale) runCatching { find(token, draft, path) } else null
+                val latest = if (stale) runCatching { find(token, draft, path) }.onFailure { if (it is CancellationException) throw it } else null
                 // 브랜치 보호처럼 다른 이유의 409도 있으므로 원격이 실제로 달라졌을 때만 충돌로 본다.
                 if (latest != null && latest.isSuccess && latest.getOrNull()?.sha != sent) {
                     draft.conflict = true

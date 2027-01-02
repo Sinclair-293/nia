@@ -10,15 +10,24 @@ import com.jcraft.jsch.JSchChangedHostKeyException
 import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.JSchUnknownHostKeyException
 import com.jcraft.jsch.Session
+import com.jcraft.jsch.SocketFactory
 import com.jcraft.jsch.terminate
 import com.jcraft.jsch.UserInfo
 import com.nodus.app.data.SshKey
 import com.nodus.app.data.SshServer
+import com.nodus.app.logic.ServerSetup
 import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.Tailnet
 import com.nodus.app.tr
 import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.ConnectException
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.security.GeneralSecurityException
 import java.security.ProviderException
@@ -82,8 +91,11 @@ class SshClient(private val connectTimeout: Int = 10_000) {
         val session = session(server, Pin(Base64.getDecoder().decode(server.hostKey)), identity)
         session.setConfig("server_host_key", if (server.hostKeyType == "ssh-rsa") RSA else server.hostKeyType)
         session.credentials()
+        val sockets = PatientSockets(connectTimeout)
+        session.setSocketFactory(sockets)
         try {
             connect(session) { session.connect(connectTimeout) }
+            sockets.session = session
         } catch (e: CancellationException) {
             // 로그인이 끝나는 순간에 취소됐으면 이미 연결돼 있을 수 있다. 아무도 쓰지 않을 연결을 남기지 않는다.
             withContext(NonCancellable + Dispatchers.IO) { session.disconnect() }
@@ -103,7 +115,7 @@ class SshClient(private val connectTimeout: Int = 10_000) {
                 result.resume(Unit)
             } catch (e: Exception) {
                 session.disconnect()
-                result.resumeWithException(explain(e))
+                result.resumeWithException(explain(e, session.host))
             }
         }
         result.invokeOnCancellation { io.launch { session.disconnect() } }
@@ -126,9 +138,47 @@ class SshClient(private val connectTimeout: Int = 10_000) {
             setConfig("mac.$way", "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha2-512")
             setConfig("compression.$way", "none")
         }
-        // 출력이 없는 동안에도 연결이 살아 있는지 확인한다.
+        // 이만큼 조용하면 읽기가 멈춘다. 연결이 살아 있는지는 PatientSockets가 확인하므로 JSch는 확인하지 않는다.
         serverAliveInterval = 10_000
-        serverAliveCountMax = 2
+        serverAliveCountMax = 0
+    }
+
+    /**
+     * 조용한 연결이 살아 있는지 확인하며 기다린다. JSch도 같은 일을 하지만 패킷을 받는 도중이었으면 이미 받은 앞부분을 버리고
+     * 처음부터 다시 읽어서, 통신이 잠깐 멈췄다 이어진 멀쩡한 연결을 끊는다. 여기서는 읽던 자리에서 그대로 기다린다.
+     */
+    private class PatientSockets(private val timeout: Int) : SocketFactory {
+        /** 로그인을 마친 연결. 그 전에는 기다리지 않고 실패한다. */
+        @Volatile
+        var session: Session? = null
+
+        override fun createSocket(host: String, port: Int) = Socket().apply {
+            try {
+                connect(InetSocketAddress(host, port), timeout)
+            } catch (e: IOException) {
+                close()
+                throw e
+            }
+        }
+
+        override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
+
+        override fun getInputStream(socket: Socket): InputStream = object : FilterInputStream(socket.getInputStream()) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                var asked = 0
+                while (true) {
+                    try {
+                        return super.read(b, off, len)
+                    } catch (e: SocketTimeoutException) {
+                        val opened = session
+                        if (opened == null || asked == MAX_ASKS) throw e
+                        asked++
+                        // 키를 다시 교환하는 중이면 보내는 쪽이 기다린다. 그 응답을 읽어야 하는 이 스레드가 함께 기다리면 안 된다.
+                        thread(isDaemon = true) { runCatching { opened.sendKeepAliveMsg() } }
+                    }
+                }
+            }
+        }
     }
 
     /** 등록한 호스트 키 하나만 받아들인다. 등록한 것이 없으면 받은 키를 적어 두고 거절한다. */
@@ -172,9 +222,22 @@ class SshClient(private val connectTimeout: Int = 10_000) {
     }
 
     companion object {
+        /** 응답 없는 연결을 끊기 전에 확인하는 횟수 */
+        private const val MAX_ASKS = 2
         private const val RSA = "rsa-sha2-512,rsa-sha2-256"
 
-        fun explain(e: Exception): SshException = e as? SshException ?: SshException(describe(e), loginFailed = isLoginFailure(e))
+        /** @param host 접속하려던 서버. Tailscale 주소인데 이 기기에서 꺼져 있으면 그렇게 알린다. */
+        fun explain(e: Exception, host: String? = null): SshException = e as? SshException ?: SshException(
+            if (host != null && Tailnet.isAddress(host) && isUnreachable(e) && TailnetState.connected() == false) Tailnet.offMessage() else describe(e),
+            loginFailed = isLoginFailure(e),
+        )
+
+        /** 서버의 답을 받지 못한 오류인지 */
+        private fun isUnreachable(e: Exception): Boolean {
+            val causes = generateSequence<Throwable>(e) { it.cause }.take(5).toList()
+            val message = causes.joinToString(" ") { it.message.orEmpty() }.lowercase()
+            return causes.any { it is UnknownHostException } || listOf("unreach", "timeout", "timed out").any { it in message }
+        }
 
         private fun isLoginFailure(e: Exception) = e is JSchException && e.message.orEmpty().startsWith("Auth ")
 
@@ -250,11 +313,25 @@ class SshLink internal constructor(private val session: Session, private val tim
 
     /** 공개키를 서버에 등록하고 폴더를 만든다. */
     suspend fun enroll(key: SshKey): SshEnrollment {
-        val done = execute(Ssh.ENROLL_SCRIPT, key.line)
+        currentCoroutineContext().ensureActive()
+        // 중단해도 서버의 스크립트가 끝나기를 기다린다. 기다리지 않으면, 뒤이어 키를 지운 다음에 스크립트가 키를 넣을 수 있다.
+        val done = withContext(NonCancellable) { execute(Ssh.ENROLL_SCRIPT, key.line) }
         if (done.code == Ssh.UNSAFE_FOLDER) throw unsafeFolder()
         if (done.code == Ssh.NO_TIMEOUT) throw SshException(tr("서버에 timeout 명령(coreutils)이 필요합니다.", "The server needs the timeout command (coreutils)."))
         val answer = done.ready ?: throw SshException(tr("서버에 공개키를 등록하지 못했습니다.", "Could not register the public key on the server.") + done.reason)
         return SshEnrollment(root = " uid=0 " in answer, gdb = "gdb=yes" in answer)
+    }
+
+    /** 서버에 무엇이 준비되어 있는지 본다. 아무것도 바꾸지 않는다. */
+    suspend fun checkup(): ServerSetup.Checkup {
+        val done = execute(ServerSetup.CHECK_SCRIPT, "")
+        return ServerSetup.checkup(done.ready ?: throw SshException(tr("서버를 점검하지 못했습니다.", "Could not check the server.") + done.reason))
+    }
+
+    /** 읽기만 하는 보안 점검. 정해진 명령만 돌리고 아무것도 바꾸지 않는다. */
+    suspend fun securityCheck(): ServerSetup.Security {
+        val done = execute(ServerSetup.SECURITY_SCRIPT, "")
+        return ServerSetup.security(done.ready ?: throw SshException(tr("서버를 점검하지 못했습니다.", "Could not check the server.") + done.reason))
     }
 
     /** 서버에서 공개키를 지운다. */
@@ -267,13 +344,17 @@ class SshLink internal constructor(private val session: Session, private val tim
      * ~/nodus에서 명령 하나를 실행하고 종료 코드를 돌려준다. 취소하면 서버의 프로그램도 멈춘다.
      * @param onOutput 받는 대로 부른다. 화면 스레드가 아니다.
      */
-    suspend fun run(command: String, onOutput: (ByteArray) -> Unit): Int = run(command, Ssh.TIME_LIMIT, MAX_BYTES, onOutput)
+    suspend fun run(command: String, onOutput: (ByteArray) -> Unit): Int = run(command, Ssh.runScript(Ssh.TIME_LIMIT), MAX_BYTES, onOutput)
 
-    /** [run]과 같지만 시간 제한이 없다. 출력도 끝없이 쏟아져 모바일 데이터를 다 쓰는 일만 막는다. */
-    suspend fun runFreely(command: String, onOutput: (ByteArray) -> Unit): Int = run(command, Ssh.NO_LIMIT, MAX_FREE_BYTES, onOutput)
+    /**
+     * [run]과 같지만 시간 제한이 없다. 출력도 끝없이 쏟아져 모바일 데이터를 다 쓰는 일만 막는다.
+     * @param part 있으면 ~/nodus가 아니라 그 안의 이 폴더에서 시작한다. 없으면 만든다.
+     */
+    suspend fun runFreely(command: String, part: String? = null, onOutput: (ByteArray) -> Unit): Int =
+        run(command, Ssh.runScript(Ssh.NO_LIMIT, part), MAX_FREE_BYTES, onOutput)
 
-    private suspend fun run(command: String, seconds: Int, bytes: Int, onOutput: (ByteArray) -> Unit): Int {
-        val done = execute(Ssh.runScript(seconds), command, bytes, onOutput)
+    private suspend fun run(command: String, script: String, bytes: Int, onOutput: (ByteArray) -> Unit): Int {
+        val done = execute(script, command, bytes, onOutput)
         return when {
             done.ready != null -> done.code
             done.code == Ssh.NO_FOLDER -> throw SshException(tr(
@@ -281,6 +362,10 @@ class SshLink internal constructor(private val session: Session, private val tim
                 "There is no ~/${Ssh.FOLDER} folder on the server. Create it or register the server again.",
             ))
             done.code == Ssh.UNSAFE_FOLDER -> throw unsafeFolder()
+            done.code == Ssh.NO_PART -> throw SshException(tr(
+                "~/${Ssh.FOLDER} 안에 조각이 쓸 폴더를 만들지 못했습니다. 디스크 공간과 권한을 확인하세요.",
+                "Could not create a folder for this part inside ~/${Ssh.FOLDER}. Check the disk space and permissions.",
+            ))
             else -> throw SshException(tr("서버에서 명령을 시작하지 못했습니다.", "Could not start the command on the server.") + done.reason)
         }
     }
@@ -415,16 +500,21 @@ class SshLink internal constructor(private val session: Session, private val tim
                     if (rest.isNotEmpty()) onOutput(rest.toByteArray(Charsets.ISO_8859_1))
                 }
             }
-            if (received > maxBytes) {
+            // 준비를 알리기 전의 글은 명령의 출력이 아니다. 끝없이 보내는 서버 때문에 메모리가 바닥나지 않게 한다.
+            val limit = if (ready == null) MAX_BYTES else maxBytes
+            if (received > limit) {
                 // 신호에 대한 서버의 응답을 받으려면 밀린 출력을 계속 읽어야 한다. 읽은 것은 버린다.
                 thread { if (!stop(call)) channel.disconnect() }
                 runCatching { while (stream.read(buffer) >= 0) continue }
-                throw SshException(tr("출력이 ${maxBytes / 1024 / 1024}MB를 넘어 중단했습니다.", "Stopped: the output went over ${maxBytes / 1024 / 1024} MB."))
+                throw SshException(tr("출력이 ${limit / 1024 / 1024}MB를 넘어 중단했습니다.", "Stopped: the output went over ${limit / 1024 / 1024} MB."))
             }
         }
         // 종료 코드는 출력이 끝난 뒤에 따로 온다.
         val deadline = System.nanoTime() + 5_000_000_000
         while (!channel.isClosed && System.nanoTime() < deadline) Thread.sleep(10)
+        // 연결이 끊기면 JSch는 채널을 먼저 닫고 나서 연결이 끊겼다고 표시한다. 바로 확인하면 잘린 출력을 다 받은 것으로 잘못 안다.
+        val settled = System.nanoTime() + LOST_WAIT
+        while (channel.exitStatus < 0 && channel.exitSignal == null && session.isConnected && System.nanoTime() < settled) Thread.sleep(10)
         if (channel.exitStatus < 0 && !session.isConnected) throw SshException(tr("실행 중에 연결이 끊어졌습니다.", "The connection was lost while the command was running."))
         return Done(channel.exitStatus, ready, errors.toString())
     }
@@ -441,6 +531,7 @@ class SshLink internal constructor(private val session: Session, private val tim
         const val MAX_BYTES = 1024 * 1024
         const val MAX_FREE_BYTES = 100 * 1024 * 1024
         const val STOP_WAIT = 3_000_000_000L
+        const val LOST_WAIT = 2_000_000_000L
         val readyLine = Regex("(?:^|\n)(${Ssh.READY}[^\n]*)\n")
     }
 }

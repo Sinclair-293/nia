@@ -68,7 +68,7 @@ fun formatUsd(value: Double): String = when {
 }
 
 private val memoryCommand =
-    Regex("""^/(?:기억해|memory)(?:\s+(.*))?$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    Regex("""^/(?:기억해|memory)(?:\s(.*))?$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
 /** 메모리 명령이 아니면 null, 명령이지만 내용이 없으면 빈 문자열이다. */
 fun parseMemoryCommand(input: String): String? =

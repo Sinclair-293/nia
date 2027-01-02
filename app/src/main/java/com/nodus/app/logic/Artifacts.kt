@@ -7,7 +7,16 @@ sealed interface Segment {
     data class Code(val language: String, val code: String, val closed: Boolean) : Segment
 }
 
-private val fenceOpen = Regex("""^(\s*)(`{3,}|~{3,})\s*([^`]*)$""")
+private class FenceOpen(val indent: Int, val mark: String, val info: String)
+
+/** 코드 블록을 여는 줄이면 그 내용. 기기의 정규식 엔진(ICU)은 수십만 번 되풀이하는 글에서 예외를 던지므로 직접 읽는다. */
+private fun fenceOpen(line: String): FenceOpen? {
+    val content = line.trimStart()
+    val first = content.firstOrNull()?.takeIf { it == '`' || it == '~' } ?: return null
+    val mark = content.takeWhile { it == first }
+    val info = content.drop(mark.length)
+    return if (mark.length < 3 || '`' in info) null else FenceOpen(line.length - content.length, mark, info.trim())
+}
 
 fun parseSegments(markdown: String): List<Segment> {
     val result = mutableListOf<Segment>()
@@ -30,12 +39,12 @@ fun parseSegments(markdown: String): List<Segment> {
     for (line in markdown.replace("\r\n", "\n").split("\n")) {
         val open = fence
         if (open == null) {
-            val match = fenceOpen.matchEntire(line)
-            if (match != null) {
+            val opened = fenceOpen(line)
+            if (opened != null) {
                 flushText()
-                indent = match.groupValues[1].length
-                fence = match.groupValues[2]
-                language = match.groupValues[3].trim().substringBefore(' ').lowercase()
+                indent = opened.indent
+                fence = opened.mark
+                language = opened.info.substringBefore(' ').lowercase()
             } else {
                 buffer += line
             }

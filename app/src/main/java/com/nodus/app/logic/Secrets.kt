@@ -84,6 +84,16 @@ object Secrets {
         return text.substring(end + 1)
     }
 
+    /** 뒤를 잘라 낸 글. [afterCut]과 같은 이유로, 뒷부분이 잘려 나간 줄은 버린다. */
+    fun beforeCut(text: String): String {
+        val skipped = (text.length - MAX_CUT).coerceAtLeast(0)
+        val end = text.substring(skipped)
+        val cut = end.lastIndexOf('\n').takeIf { it >= 0 }
+            ?: end.indexOfLast(Char::isWhitespace).takeIf { it >= 0 }
+            ?: end.indexOfLast { !it.isLetterOrDigit() && it !in "_-+/=." }
+        return if (cut < 0) text else text.substring(0, skipped + cut + 1)
+    }
+
     private fun hits(text: String): List<Hit> = buildList {
         keyBlock.findAll(text).forEach { add(Hit(it.range, SecretKind.PRIVATE_KEY)) }
         // 긴 출력은 가운데를 잘라 내므로 시작하는 줄 없이 키의 뒷부분만 남을 수 있다.

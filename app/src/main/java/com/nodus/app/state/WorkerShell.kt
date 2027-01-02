@@ -20,7 +20,7 @@ import kotlinx.coroutines.sync.withPermit
 class WorkerShell(
     val server: SshServer,
     private val ssh: SshState,
-    private val record: Boolean,
+    val record: Boolean,
     private val allowed: () -> Boolean?,
 ) {
     /**
@@ -39,10 +39,11 @@ class WorkerShell(
 
     /**
      * 명령 하나를 실행한다. 앱을 벗어난 사이 잠겼으면 돌아올 때까지 기다린다.
+     * @param part 이 조각만 쓰는 폴더의 이름. 명령은 거기서 시작한다.
      * @return 서버의 프로그램이 끝까지 돌았는지
      * @throws SshException 자동 실행을 껐으면. 실행하기 전이면 아무것도 실행하지 않고, 실행한 뒤면 출력을 AI에게 보내면 안 된다.
      */
-    suspend fun run(command: String, onChange: (String) -> Unit): Boolean {
+    suspend fun run(command: String, part: String, onChange: (String) -> Unit): Boolean {
         asking.withLock {
             while (true) {
                 refusal?.let { throw it }
@@ -59,7 +60,7 @@ class WorkerShell(
         }
         val finished = slots.withPermit {
             waitForUser() // 인증하거나 차례를 기다리는 사이 설정을 껐거나 앱을 벗어나 잠겼을 수 있다.
-            ssh.run(server, command, record, auto = true, onChange)
+            ssh.run(server, command, record, auto = true, part, onChange)
         }
         if (allowed() == false) throw off()
         return finished

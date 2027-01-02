@@ -11,6 +11,7 @@ import com.nodus.app.data.Role
 import com.nodus.app.logic.SecretKind
 import com.nodus.app.logic.Secrets
 import com.nodus.app.logic.Ssh
+import com.nodus.app.logic.attachedText
 import com.nodus.app.tr
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -186,8 +187,8 @@ class SecretGuard(
         },
     )
 
-    /** PDF와 이미지는 읽을 수 없으므로 검사하지 못한다. */
-    private fun text(file: Attachment): String? = if (file.isPdf || file.isImage) null else files.read(file)?.toString(Charsets.UTF_8)
+    /** 이미지는 읽을 수 없으므로 검사하지 못한다. */
+    private fun text(file: Attachment): String? = if (file.isImage) null else files.read(file)?.let(::attachedText)
 
     private companion object {
         const val SHORT = 50_000

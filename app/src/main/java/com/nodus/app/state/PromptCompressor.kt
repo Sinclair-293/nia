@@ -39,8 +39,8 @@ class PromptCompressor(
         }
 
         val settings = config.settings
-        // 제공사에 직접 보내려는 글을 압축하려고 다른 회사의 모델에 보내지 않는다.
-        if (catalog.directProvider(settings.primaryModel) != null) return result(tidy, tr(
+        // OpenRouter를 거치지 않고 보내려는 글을 압축하려고 다른 회사의 모델에 보내지 않는다.
+        if (catalog.directProvider(settings.primaryModel) != null || catalog.isGone(settings.primaryModel)) return result(tidy, tr(
             "공백과 중복만 정리 (직접 연결 모델은 AI 압축 안 함)",
             "only whitespace and duplicates removed (AI compression is not used for directly connected models)",
         ))

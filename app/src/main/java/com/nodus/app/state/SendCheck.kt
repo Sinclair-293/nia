@@ -12,9 +12,10 @@ import com.nodus.app.logic.SpendPlanner
 import com.nodus.app.logic.find
 import com.nodus.app.logic.formatSize
 import com.nodus.app.logic.formatUsd
-import com.nodus.app.logic.isFree
+import com.nodus.app.logic.isEndpointModel
 import com.nodus.app.logic.rate
 import com.nodus.app.logic.searchMode
+import com.nodus.app.net.goneEndpoint
 import com.nodus.app.tr
 
 private const val MAX_REQUEST_ATTACHMENT_BYTES = 20L * 1024 * 1024
@@ -47,9 +48,16 @@ class SendCheck(
         return !plan.limited || (plan.maxTokens ?: output) >= output
     }
 
+    /** [plan]과 같지만 보낼 수 없어도 알리지 않는다. 다른 모델이 이어받을 수 있는지 볼 때 쓴다. */
+    fun quietPlan(history: List<ChatMessage>, model: String, settings: AppSettings, share: Int): SpendPlanner.Plan.Send? {
+        if (setupProblem(model, settings) != null || contentProblem(history, model) != null || limitProblem(model) != null) return null
+        return spend(history, listOf(model), settings, share) as? SpendPlanner.Plan.Send
+    }
+
     private fun setupProblem(model: String, settings: AppSettings): Alert? {
         val direct = catalog.directProvider(model)
         return when {
+            catalog.isGone(model) -> Alert(goneEndpoint().message.orEmpty(), AlertAction.SETTINGS)
             direct == null && config.settings.apiKey.isBlank() -> Alert(tr(
                 "OpenRouter API 키를 먼저 등록하세요.",
                 "Register your OpenRouter API key first.",
@@ -96,6 +104,10 @@ class SendCheck(
         }
         // 제공사는 금액을 알려 주지 않으므로, 목록에 가격이 없으면 얼마를 썼는지 셀 수 없어 한도도 지킬 수 없다.
         if (catalog.directProvider(model) != null && spending.limitLeft != null && catalog.find(model)?.rate(0) == null) {
+            if (isEndpointModel(model)) return Alert(tr(
+                "$model 모델은 요금을 알 수 없어 사용 한도를 적용할 수 없습니다. 요금이 나오지 않는 곳이면 설정의 'AI 서버'에서 '요금 없음'을 켜고, 아니면 한도 잠금을 끄세요.",
+                "The price of $model is unknown, so the usage limit cannot be applied. If it is free, turn on 'No charge' under AI servers in Settings. Otherwise turn off Limit lock.",
+            ), AlertAction.SETTINGS)
             return Alert(
                 tr("$model 모델은 목록에 가격이 없어 사용 한도를 적용할 수 없습니다. ", "$model has no price in the list, so the usage limit cannot be applied. ") +
                     tr(
@@ -155,11 +167,6 @@ class SendCheck(
                     "API 키 한도가 부족합니다 (잔여 $shown). OpenRouter 키 설정에서 한도를 늘리세요.",
                     "Your API key's limit is not enough ($shown left). Raise it in the OpenRouter key settings.",
                 ))
-            } else if (catalog.find(models.first())?.isFree == true) {
-                Alert(tr(
-                    "잔액이 마이너스($shown)입니다. OpenRouter는 이때 무료 모델도 막으므로, 잔액이 0보다 커지도록 충전하세요.",
-                    "Your balance is negative ($shown). OpenRouter then blocks free models too, so top up until it is above zero.",
-                ), AlertAction.TOP_UP)
             } else {
                 Alert(tr(
                     "선불 크레딧이 부족합니다 (잔액 $shown). 충전하거나 더 저렴한 모델을 선택하세요.",

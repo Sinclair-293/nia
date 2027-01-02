@@ -12,11 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -37,8 +32,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.data.Backup
 import com.nodus.app.data.ChatSession
@@ -66,8 +59,8 @@ fun HistoryPanel(vm: ChatViewModel, close: () -> Unit) {
         value = matched.sortedByDescending { it.pinned }
     }
 
-    Column(Modifier.padding(horizontal = 14.dp, vertical = 16.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(horizontal = Space.l, vertical = Space.l)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
             PrimaryButton(
                 onClick = {
                     vm.newChat()
@@ -75,21 +68,21 @@ fun HistoryPanel(vm: ChatViewModel, close: () -> Unit) {
                 },
                 modifier = Modifier.weight(1f),
             ) {
-                Icon(Icons.Rounded.Add, null, Modifier.size(20.dp))
-                Text(tr("새 대화", "New chat"), Modifier.padding(start = 8.dp))
+                Icon(Glyphs.Add, null, Modifier.size(Space.xl))
+                Text(tr("새 대화", "New chat"), Modifier.padding(start = Space.m))
             }
             SoftButton({
                 vm.newChat(temporary = true)
                 close()
             }) { Text(tr("임시 대화", "Temporary")) }
         }
-        CompactTextField(query, { query = it }, tr("대화 검색", "Search chats"), Modifier.fillMaxWidth().padding(top = 10.dp), singleLine = true)
-        LazyColumn(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        CompactTextField(query, { query = it }, tr("대화 검색", "Search chats"), Modifier.fillMaxWidth().padding(top = Space.m), singleLine = true)
+        LazyColumn(Modifier.weight(1f).padding(vertical = Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             if (found.isEmpty()) {
                 item { Text(if (query.isBlank()) tr(
                     "저장된 대화 없음",
                     "No saved chats",
-                ) else tr("검색 결과 없음", "No results"), Modifier.padding(12.dp), color = Palette.Muted) }
+                ) else tr("검색 결과 없음", "No results"), Modifier.padding(Space.l), color = Palette.Muted) }
             }
             items(found, key = { it.id }) { session ->
                 SessionRow(
@@ -124,11 +117,11 @@ fun HistoryPanel(vm: ChatViewModel, close: () -> Unit) {
 private fun SessionRow(session: ChatSession, query: String, hideSsh: Boolean, selected: Boolean, onOpen: () -> Unit, menu: @Composable () -> Unit) {
     val time = remember { SimpleDateFormat("M/d HH:mm", Locale.KOREA) }
     Surface(color = if (selected) Palette.Selected else Color.Transparent, shape = ControlShape) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = Space.l), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 val snippet = remember(session.id, query, hideSsh) { if (query.isBlank()) null else searchSnippet(session, query, hideSsh) }
-                Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                snippet?.let { Text(it, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, color = Palette.Muted) }
+                Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = TextSize.lead, fontWeight = FontWeight.Medium)
+                snippet?.let { Text(it, fontSize = TextSize.small, lineHeight = TextSize.small.reading, maxLines = 2, color = Palette.Muted) }
                 Meta(
                     (if (session.temporary) tr(
                         "임시 · ",
@@ -137,7 +130,7 @@ private fun SessionRow(session: ChatSession, query: String, hideSsh: Boolean, se
                     strong = selected,
                 )
             }
-            if (session.pinned) Icon(Icons.Rounded.PushPin, tr("고정됨", "Pinned"), Modifier.size(14.dp), tint = Palette.Highlight)
+            if (session.pinned) Icon(Glyphs.PushPin, tr("고정됨", "Pinned"), Modifier.size(Space.l), tint = Palette.Highlight)
             menu()
         }
     }
@@ -149,7 +142,7 @@ private fun SessionMenu(vm: ChatViewModel, session: ChatSession, onRename: () ->
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ open = true }) {
-            Icon(Icons.Rounded.MoreVert, tr("대화 메뉴", "Chat menu"), Modifier.size(20.dp), tint = Palette.Faint)
+            Icon(Glyphs.MoreVert, tr("대화 메뉴", "Chat menu"), Modifier.size(Space.xl), tint = Palette.Faint)
         }
         Menu(open, { open = false }) {
             @Composable
@@ -177,10 +170,10 @@ private fun BackupButtons(vm: ChatViewModel) {
         if (it != null) vm.importBackup(it)
     }
     fun export(launch: () -> Unit) = vm.revealSsh(vm.sessions.any { it.hasSsh }, launch)
-    Text(tr("전체 백업", "Back up all"), Modifier.padding(top = 14.dp, start = 12.dp), fontSize = 12.sp, color = Palette.Faint)
+    Text(tr("전체 백업", "Back up all"), Modifier.padding(top = Space.l, start = Space.l), fontSize = TextSize.small, color = Palette.Faint)
     Row {
-        TextButton({ export { exportJson.launch("nodus-backup.json") } }) { Text(tr("JSON 저장", "Save JSON")) }
-        TextButton({ export { exportMarkdown.launch("nodus-backup.md") } }) { Text(tr("Markdown 저장", "Save Markdown")) }
+        TextButton({ export { exportJson.launch("caerbannog-backup.json") } }) { Text(tr("JSON 저장", "Save JSON")) }
+        TextButton({ export { exportMarkdown.launch("caerbannog-backup.md") } }) { Text(tr("Markdown 저장", "Save Markdown")) }
     }
     // 파일 관리자마다 JSON의 MIME 타입을 다르게 보고하므로 모든 파일을 허용하고 내용으로 검증한다.
     TextButton({ import.launch(arrayOf("*/*")) }) { Text(tr("JSON 백업 불러오기", "Import JSON backup")) }

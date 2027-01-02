@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,20 +30,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.AltRoute
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DocumentScanner
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,8 +56,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.logic.CommandHint
 import com.nodus.app.logic.SearchMode
@@ -74,6 +65,7 @@ import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.rate
 import com.nodus.app.logic.searchMode
 import com.nodus.app.tr
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -87,18 +79,18 @@ fun Composer(vm: ChatViewModel) {
             ErrorText(tr(
                 "현재 모델은 이미지를 읽지 못합니다. 다른 모델을 선택하세요.",
                 "The current model cannot read images. Choose another model.",
-            ), Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+            ), Modifier.padding(start = Space.l, end = Space.l, top = Space.m))
         }
         AutoRunBanner(vm)
         val fixed = vm.compressing || vm.judging || vm.scanning // 압축 중에 고친 글이 전송 후 사라지지 않게 한다.
         val hints = if (fixed) emptyList() else commandHints(vm.input, sshReady = vm.settings.activeSsh != null)
         // 명령은 AI에게 보내지 않으므로, 고르는 동안에는 예상 요금 자리를 목록에 내준다.
-        if (LocalLayout.current == Layout.PHONE && hints.isEmpty()) Estimate(vm, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp))
+        if (LocalLayout.current == Layout.PHONE && hints.isEmpty()) Estimate(vm, Modifier.fillMaxWidth().padding(start = Space.l, end = Space.l, top = Space.m))
         // 폰을 눕히고 키보드까지 열면 남는 높이가 거의 없다. weight를 주면 입력창과 버튼이 먼저 자리를 잡는다.
         if (hints.isNotEmpty()) CommandHints(hints, Modifier.weight(1f, fill = false)) { vm.input = it.name + " " }
         Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().padding(start = Space.l, end = Space.l, top = Space.m),
+            horizontalArrangement = Arrangement.spacedBy(Space.m),
             verticalAlignment = Alignment.Bottom,
         ) {
             CompactTextField(
@@ -106,7 +98,7 @@ fun Composer(vm: ChatViewModel) {
                 { vm.input = it },
                 "enter",
                 readOnly = fixed,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = tr("메시지", "Message") }.onPreviewKeyEvent {
+                modifier = Modifier.weight(1f).heightIn(min = Touch.full).semantics { contentDescription = tr("메시지", "Message") }.onPreviewKeyEvent {
                     // 태블릿 키보드: Ctrl+Enter로 보낸다.
                     val hit = it.type == KeyEventType.KeyDown && it.isCtrlPressed && it.key == Key.Enter
                     if (hit) vm.send()
@@ -114,10 +106,10 @@ fun Composer(vm: ChatViewModel) {
                 },
             )
             if (vm.busy) {
-                MainButton(Icons.Rounded.Stop, tr("중단", "Stop"), Palette.Danger, onClick = vm::stop)
+                MainButton(Glyphs.Stop, tr("중단", "Stop"), Palette.Danger, onClick = vm::stop)
             } else {
                 val ready = !vm.preparing && (vm.input.isNotBlank() || vm.pending.isNotEmpty())
-                MainButton(Icons.AutoMirrored.Rounded.Send, tr("전송", "Send"), Palette.Accent, ready, vm::send)
+                MainButton(Glyphs.Send, tr("전송", "Send"), Palette.Accent, ready, vm::send)
             }
         }
         ToolRow(vm)
@@ -128,15 +120,15 @@ fun Composer(vm: ChatViewModel) {
 @Composable
 private fun CommandHints(hints: List<CommandHint>, modifier: Modifier, onPick: (CommandHint) -> Unit) {
     val short = LocalConfiguration.current.screenHeightDp < 480
-    Column(modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp).card().heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+    Column(modifier.fillMaxWidth().padding(start = Space.l, end = Space.l, top = Space.m).card().heightIn(max = Width.side).verticalScroll(rememberScrollState())) {
         hints.forEach { hint ->
             Column(
-                Modifier.fillMaxWidth().clickable { onPick(hint) }.padding(horizontal = 14.dp, vertical = if (short) 4.dp else 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                Modifier.fillMaxWidth().clickable { onPick(hint) }.padding(horizontal = Space.l, vertical = if (short) Space.s else Space.m),
+                verticalArrangement = Arrangement.spacedBy(Space.xxs),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(hint.name, fontFamily = JetBrainsMono, fontSize = 14.sp, lineHeight = 20.sp, color = Palette.Highlight)
-                    Text(hint.usage, fontSize = 13.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Palette.Text)
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.m), verticalAlignment = Alignment.CenterVertically) {
+                    Text(hint.name, fontFamily = JetBrainsMono, fontSize = TextSize.lead, lineHeight = TextSize.lead.reading, color = Palette.Highlight)
+                    Text(hint.usage, fontSize = TextSize.body, lineHeight = TextSize.body.tight, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Palette.Text)
                     if (short) HintText(hint)
                 }
                 if (!short) HintText(hint)
@@ -146,28 +138,31 @@ private fun CommandHints(hints: List<CommandHint>, modifier: Modifier, onPick: (
 }
 
 @Composable
-private fun HintText(hint: CommandHint) = Text(hint.description, fontSize = 12.sp, lineHeight = 16.sp, color = Palette.Muted)
+private fun HintText(hint: CommandHint) = Text(hint.description, fontSize = TextSize.small, lineHeight = TextSize.small.reading, color = Palette.Muted)
 
 /** 보내기 전의 첨부 파일과 읽는 중인 파일 */
 @Composable
 private fun PendingFiles(vm: ChatViewModel) {
     Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, top = 8.dp, end = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.l, top = Space.m, end = Space.l),
+        horizontalArrangement = Arrangement.spacedBy(Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         vm.pending.forEach { file ->
             Surface(color = Palette.Raised, shape = ControlShape) {
-                Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (file.isImage) Thumbnail(vm, file, Modifier.padding(end = 8.dp).size(28.dp).clip(RoundedCornerShape(4.dp)))
-                    Text(file.name, fontSize = 13.sp, maxLines = 1)
-                    Meta(formatSize(file.size), Modifier.padding(start = 8.dp))
-                    SmallIcon(Icons.Rounded.Close, tr("${file.name} 첨부 삭제", "Remove ${file.name}"), enabled = !vm.sending) { vm.detach(file) }
+                Row(Modifier.padding(start = Space.l), verticalAlignment = Alignment.CenterVertically) {
+                    if (file.isImage) Thumbnail(vm, file, Modifier.padding(end = Space.m).size(Space.xxl).clip(RoundedCornerShape(Space.s)))
+                    Text(file.name, fontSize = TextSize.body, maxLines = 1)
+                    Meta(formatSize(file.size), Modifier.padding(start = Space.m))
+                    SmallIcon(Glyphs.Close, tr("${file.name} 첨부 삭제", "Remove ${file.name}"), enabled = !vm.sending) { vm.detach(file) }
                 }
             }
         }
-        if (vm.attaching) Text(tr("파일 읽는 중", "Reading file"), fontSize = 12.sp, color = Palette.Muted)
-        if (vm.scanning) Text(tr("사진에서 글자 읽는 중", "Reading text from photo"), fontSize = 12.sp, color = Palette.Muted)
+        if (vm.attaching) {
+            Text(tr("파일 읽는 중", "Reading file"), fontSize = TextSize.small, color = Palette.Muted)
+            SmallIcon(Glyphs.Close, tr("파일 읽기 취소", "Stop reading the file"), onClick = vm::cancelAttach)
+        }
+        if (vm.scanning) Text(tr("사진에서 글자 읽는 중", "Reading text from photo"), fontSize = TextSize.small, color = Palette.Muted)
     }
 }
 
@@ -178,19 +173,32 @@ private fun ToolRow(vm: ChatViewModel) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) {
         vm.attach(it)
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        SmallIcon(Icons.Rounded.AttachFile, tr("파일 첨부", "Attach file"), enabled = !vm.preparing) { picker.launch("*/*") }
+    Row(Modifier.fillMaxWidth().padding(horizontal = Space.s, vertical = Space.xxs), verticalAlignment = Alignment.CenterVertically) {
+        SmallIcon(Glyphs.AttachFile, tr("파일 첨부", "Attach file"), enabled = !vm.preparing) { picker.launch("*/*") }
         ScanButton(vm)
         SearchButton(vm)
         // 폰에서는 버튼 옆에 다 들어가지 않아 입력창 위에 따로 보여 준다.
-        if (LocalLayout.current == Layout.PHONE) Spacer(Modifier.weight(1f)) else Estimate(vm, Modifier.weight(1f).padding(horizontal = 12.dp))
+        if (LocalLayout.current == Layout.PHONE) Spacer(Modifier.weight(1f)) else Estimate(vm, Modifier.weight(1f).padding(horizontal = Space.l))
         if (!vm.busy) {
             val typed = vm.input.isNotBlank() && !vm.preparing
             TextAction(tr("에러 분석", "Analyze error"), typed, onClick = vm::analyzeInput)
             TextAction(tr("압축 전송", "Compress & send"), typed, onClick = vm::compressAndSend)
-            if (vm.settings.parallel) SmallIcon(Icons.AutoMirrored.Rounded.AltRoute, tr("병렬 작업", "Parallel"), enabled = typed, onClick = vm::splitAndSend)
+            if (vm.settings.parallel) SmallIcon(Glyphs.AltRoute, tr("병렬 작업", "Parallel"), enabled = typed, onClick = vm::splitAndSend)
         }
     }
+}
+
+/** [since]부터 지난 시간. 답이 올 때까지 달라지는 것이 없어 멈춘 것처럼 보이지 않게 한다. */
+@Composable
+private fun waited(since: Long): String {
+    var seconds by remember(since) { mutableStateOf((SystemClock.elapsedRealtime() - since) / 1000) }
+    LaunchedEffect(since) {
+        while (true) {
+            delay(1000)
+            seconds = (SystemClock.elapsedRealtime() - since) / 1000
+        }
+    }
+    return tr(" · ${seconds}초", " · ${seconds} s")
 }
 
 /** 다음 요청의 입력 토큰과 입력 비용. 답변 비용은 길이를 미리 알 수 없어 넣지 않는다. */
@@ -198,12 +206,12 @@ private fun ToolRow(vm: ChatViewModel) {
 private fun Estimate(vm: ChatViewModel, modifier: Modifier) {
     val tokens = vm.requestTokens
     val price = vm.primaryInfo?.rate(tokens)?.let { " · ${formatUsd(it.first * tokens)}" }.orEmpty()
-    val missing = listOfNotNull("PDF".takeIf { vm.hasPdf }, tr("검색", "search").takeIf { vm.settings.searchMode != SearchMode.OFF })
+    val missing = listOfNotNull(tr("검색", "search").takeIf { vm.settings.searchMode != SearchMode.OFF })
     Meta(
         when {
             vm.compressing -> tr("압축 중", "Compressing")
-            vm.judging && vm.settings.parallelPlan -> tr("계획하는 중", "Planning")
-            vm.judging -> tr("나눌 수 있는지 판단 중", "Checking if it can be split")
+            vm.judging && vm.settings.parallelPlan -> tr("계획하는 중", "Planning") + waited(vm.judgingSince)
+            vm.judging -> tr("나눌 수 있는지 판단 중", "Checking if it can be split") + waited(vm.judgingSince)
             vm.ncSessionId != null -> tr("TCP 연결 중", "Running /nc")
             vm.sshSessionId != null -> tr("SSH 명령 실행 중", "Running over SSH")
             vm.busy -> tr("답변 수신 중", "Receiving answer")
@@ -247,16 +255,16 @@ private fun ScanButton(vm: ChatViewModel) {
         }
     }
     Box {
-        SmallIcon(Icons.Rounded.DocumentScanner, tr("OCR 스캔", "OCR scan"), enabled = !vm.preparing && !vm.compressing) { open = true }
+        SmallIcon(Glyphs.DocumentScanner, tr("OCR 스캔", "OCR scan"), enabled = !vm.preparing && !vm.compressing) { open = true }
         Menu(open, { open = false }) {
             DropdownMenuItem({ Text(tr(
                 "카메라로 촬영",
                 "Take a photo",
-            ), fontSize = 14.sp) }, { start { camera.launch(vm.cameraTarget()) } }, Modifier.height(48.dp))
+            ), fontSize = TextSize.lead) }, { start { camera.launch(vm.cameraTarget()) } }, Modifier.height(Touch.full))
             DropdownMenuItem(
-                { Text(tr("갤러리에서 선택", "Choose from gallery"), fontSize = 14.sp) },
+                { Text(tr("갤러리에서 선택", "Choose from gallery"), fontSize = TextSize.lead) },
                 { start { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
-                Modifier.height(48.dp),
+                Modifier.height(Touch.full),
             )
         }
     }
@@ -269,7 +277,7 @@ private fun SearchButton(vm: ChatViewModel) {
     val on = mode != SearchMode.OFF
     var open by remember { mutableStateOf(false) }
     Box {
-        SmallIcon(Icons.Rounded.TravelExplore, tr(
+        SmallIcon(Glyphs.TravelExplore, tr(
             "웹 검색 ${mode.label}",
             "Web search: ${mode.label}",
         ), if (on) Palette.Highlight else Palette.Muted) { open = true }
@@ -277,8 +285,8 @@ private fun SearchButton(vm: ChatViewModel) {
             Text(
                 mode.label,
                 Modifier.align(Alignment.BottomCenter).clearAndSetSemantics {},
-                fontSize = 9.sp,
-                lineHeight = 10.sp,
+                fontSize = TextSize.badge,
+                lineHeight = TextSize.badge.tight,
                 color = Palette.Highlight,
             )
         }
@@ -286,9 +294,9 @@ private fun SearchButton(vm: ChatViewModel) {
             SearchMode.entries.forEach { item ->
                 DropdownMenuItem(
                     {
-                        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(tr("웹 검색 ${item.label}", "Web search: ${item.label}"), fontSize = 14.sp)
-                            Text(item.description, fontSize = 12.sp, lineHeight = 16.sp, color = Palette.Muted)
+                        Column(Modifier.padding(vertical = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+                            Text(tr("웹 검색 ${item.label}", "Web search: ${item.label}"), fontSize = TextSize.lead)
+                            Text(item.description, fontSize = TextSize.small, lineHeight = TextSize.small.reading, color = Palette.Muted)
                         }
                     },
                     {
@@ -307,13 +315,13 @@ private fun SearchButton(vm: ChatViewModel) {
 private fun MainButton(icon: ImageVector, description: String, color: Color, enabled: Boolean = true, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(56.dp, 48.dp),
+        modifier = Modifier.size(Space.bar, Touch.full),
         enabled = enabled,
         color = if (enabled) color else Palette.Raised,
         shape = CardShape,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, description, Modifier.size(26.dp), tint = if (enabled) Palette.OnAccent else Palette.Disabled)
+            Icon(icon, description, Modifier.size(Space.xl), tint = if (enabled) Palette.OnAccent else Palette.Disabled)
         }
     }
 }

@@ -14,11 +14,13 @@ import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebViewRenderProcess
 import android.webkit.WebViewRenderProcessClient
+import java.io.ByteArrayInputStream
 
 private const val MAX_DIALOGS = 20
 
@@ -27,7 +29,7 @@ private const val MAX_DIALOGS = 20
  * addJavascriptInterface를 쓰지 않고, 파일/콘텐츠 접근과 쿠키를 끄고, 실제로 존재하지 않는 출처에서 실행한다.
  *
  * @param origin 출처가 같은 문서끼리는 저장한 데이터를 서로 읽을 수 있다. sandboxOrigin으로 나눈다.
- * @param dialogs alert, confirm, prompt를 띄워도 되는지. 창 위에 따로 뜨므로 위장 화면도 가린다.
+ * @param dialogs alert, confirm, prompt를 띄워도 되는지. 창 위에 따로 뜨므로 잠금 화면도 가린다.
  */
 @SuppressLint("SetJavaScriptEnabled")
 fun createSandbox(
@@ -36,7 +38,6 @@ fun createSandbox(
     origin: String,
     dialogs: () -> Boolean,
     onConsole: (ConsoleMessage) -> Unit,
-    onLoaded: (WebView) -> Unit = {},
     onGone: () -> Unit,
 ): WebView = WebView(context).apply {
     // 정하지 않으면 높이가 WRAP_CONTENT가 되고, WebView는 그때 문서에 화면 높이를 0으로 알려 100vh나 innerHeight를 쓰는 그림이 잘린다.
@@ -82,20 +83,23 @@ fun createSandbox(
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame) return false
             // 사용자가 직접 누른 웹 링크만 외부 브라우저로 넘기고 나머지 이동은 막는다.
+            // POST로 보내는 양식에서는 불리지 않아 다른 페이지가 열릴 수 있지만, 그 페이지에도 위의 제한이 똑같이 적용된다.
             if (request.hasGesture() && request.url.scheme in setOf("http", "https")) {
                 runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
             }
             return true
         }
 
-        override fun onPageFinished(view: WebView, url: String) = onLoaded(view)
+        /** 앱이 http를 허용하는 것은 등록한 AI 서버 때문이다. 미리보기의 코드가 암호화하지 않고 접속하거나 집 안의 기기를 부르지 못하게 한다. */
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+            if (request.url.scheme.equals("http", ignoreCase = true)) WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0))) else null
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             onGone()
             return true // false를 돌려주면 앱 프로세스까지 종료된다.
         }
     }
-    // 모든 WebView가 렌더러 하나를 함께 쓰므로 무한 루프에 빠진 문서를 두면 다음 미리보기와 콘솔까지 멈춘다.
+    // 모든 WebView가 렌더러 하나를 함께 쓰므로 무한 루프에 빠진 문서를 두면 다음 미리보기까지 멈춘다.
     webViewRenderProcessClient = object : WebViewRenderProcessClient() {
         private var strikes = 0
 
@@ -112,7 +116,7 @@ fun createSandbox(
 }
 
 /**
- * 미리보기와 콘솔에서 실행한 모든 코드가 localStorage 등에 남긴 데이터를 지운다.
+ * 미리보기에서 실행한 모든 코드가 localStorage 등에 남긴 데이터를 지운다.
  * 출처 하나만 지우는 deleteOrigin은 Web SQL만 지운다고 문서에 적혀 있어 쓰지 않는다.
  */
 fun clearSandboxStorage() {

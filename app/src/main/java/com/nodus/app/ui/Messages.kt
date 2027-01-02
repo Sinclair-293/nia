@@ -19,15 +19,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.CallSplit
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.KeyboardDoubleArrowUp
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -50,7 +41,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.data.Attachment
 import com.nodus.app.data.ChatMessage
@@ -67,42 +57,42 @@ import com.nodus.app.tr
 
 @Composable
 fun UserBubble(vm: ChatViewModel, message: ChatMessage, onBranch: (() -> Unit)?) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Space.l)) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             Surface(
-                Modifier.widthIn(max = minOf(this@BoxWithConstraints.maxWidth * 0.9f, 640.dp)),
+                Modifier.widthIn(max = maxOf(minOf(this@BoxWithConstraints.maxWidth * MOST, Width.dialog), this@BoxWithConstraints.maxWidth * LONG)),
                 color = Palette.Accent,
                 contentColor = Palette.OnAccent,
-                shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 4.dp),
+                shape = RoundedCornerShape(topStart = Space.l, topEnd = Space.l, bottomStart = Space.l, bottomEnd = Space.s),
             ) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Column(Modifier.padding(horizontal = Space.l, vertical = Space.m)) {
                     message.attachments.filter { it.isImage }.forEach {
-                        Thumbnail(vm, it, Modifier.padding(bottom = 6.dp).heightIn(max = 220.dp).clip(ControlShape))
+                        Thumbnail(vm, it, Modifier.padding(bottom = Space.s).heightIn(max = Width.name).clip(ControlShape))
                     }
-                    message.attachments.forEach { Text("${it.name} · ${formatSize(it.size)}", Modifier.padding(bottom = 4.dp), fontFamily = JetBrainsMono, fontSize = 11.sp) }
+                    message.attachments.forEach { Text("${it.name} · ${formatSize(it.size)}", Modifier.padding(bottom = Space.s), fontFamily = JetBrainsMono, fontSize = TextSize.small) }
                     var showOriginal by remember { mutableStateOf(false) }
                     if (message.original.isNotEmpty()) {
                         Text(
                             if (showOriginal) tr("원문 · 압축본 보기", "Original · show compressed") else tr("압축본 · 원문 보기", "Compressed · show original"),
-                            Modifier.clickable { showOriginal = !showOriginal }.padding(vertical = 4.dp),
-                            fontSize = 11.sp,
+                            Modifier.clickable { showOriginal = !showOriginal }.padding(vertical = Space.s),
+                            fontSize = TextSize.small,
                         )
                     }
                     val shown = if (showOriginal) message.original else message.content
                     if (shown.isNotEmpty()) {
-                        SelectionContainer { Text(shown, fontSize = 14.sp, lineHeight = 21.sp) }
+                        SelectionContainer { Text(shown, fontSize = TextSize.lead, lineHeight = TextSize.lead.reading) }
                     }
                 }
             }
             Box(
-                Modifier.size(LocalLayout.current.touch + 8.dp, 32.dp)
+                Modifier.size(LocalLayout.current.touch + Space.m, Space.xxl)
                     .clickable(enabled = onBranch != null, onClickLabel = tr("수정/분기", "Edit/branch")) { onBranch?.invoke() },
                 Alignment.CenterEnd,
             ) {
                 Icon(
-                    Icons.AutoMirrored.Rounded.CallSplit,
+                    Glyphs.CallSplit,
                     tr("수정/분기", "Edit/branch"),
-                    Modifier.padding(end = 4.dp).size(16.dp),
+                    Modifier.padding(end = Space.s).size(Space.l),
                     tint = if (onBranch != null) Palette.Faint else Palette.Disabled,
                 )
             }
@@ -117,10 +107,10 @@ fun Notice(message: ChatMessage) {
     SelectionContainer {
         Text(
             shown,
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.s),
             fontFamily = JetBrainsMono,
-            fontSize = 12.sp,
-            lineHeight = 18.sp,
+            fontSize = TextSize.small,
+            lineHeight = TextSize.small.reading,
             color = Palette.Muted,
         )
     }
@@ -130,10 +120,10 @@ fun Notice(message: ChatMessage) {
 fun AssistantMessage(vm: ChatViewModel, message: ChatMessage, streaming: Boolean, isLast: Boolean) {
     val segments = remember(message.content) { parseSegments(message.content) }
     Surface(Modifier.fillMaxWidth(), color = Palette.Background, contentColor = Palette.Text) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val inset = Modifier.padding(horizontal = 16.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
+            val inset = Modifier.padding(horizontal = Space.l)
             val work = message.parallel
-            if (work == null) ModelName(message.model, inset, 12.sp) else ParallelTitle(work, inset)
+            if (work == null) ModelName(message.model, inset, TextSize.small) else ParallelTitle(work, inset)
             if (message.reasoning.isNotEmpty()) Reasoning(message.reasoning)
             // 조각을 다시 실행하는 동안에는 지난번에 이어 붙인 글을 보이지 않는다.
             if (work == null || !streaming || work.merge != null) {
@@ -155,7 +145,7 @@ fun AssistantMessage(vm: ChatViewModel, message: ChatMessage, streaming: Boolean
             }
             message.error?.let {
                 // 직접 멈춘 것은 문제가 아니므로 빨간색으로 알리지 않는다.
-                if (it == ChatMessage.STOPPED) Text(tr(it, "Stopped"), inset, color = Palette.Faint, fontSize = 13.sp) else ErrorText(it, inset)
+                if (it == ChatMessage.STOPPED) Text(tr(it, "Stopped"), inset, color = Palette.Faint, fontSize = TextSize.body) else ErrorText(it, inset)
             }
             if (streaming) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().height(1.dp), trackColor = Palette.Border)
@@ -185,31 +175,31 @@ private fun AnswerActions(vm: ChatViewModel, message: ChatMessage, editable: Boo
     val copy = rememberCopy()
     val share = rememberShare()
     val written = message.content.isNotBlank()
-    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Space.s), verticalAlignment = Alignment.CenterVertically) {
         if (written) {
-            SmallIcon(Icons.Rounded.ContentCopy, tr("답변 복사", "Copy answer")) { vm.revealSsh(message.showsSsh) { copy(message.content) } }
-            SmallIcon(Icons.Rounded.Share, tr("답변 공유", "Share answer")) { vm.revealSsh(message.showsSsh) { share(message.content) } }
+            SmallIcon(Glyphs.ContentCopy, tr("답변 복사", "Copy answer")) { vm.revealSsh(message.showsSsh) { copy(message.content) } }
+            SmallIcon(Glyphs.Share, tr("답변 공유", "Share answer")) { vm.revealSsh(message.showsSsh) { share(message.content) } }
         }
         if (editable) {
-            SmallIcon(Icons.Rounded.Refresh, tr("다시 생성", "Regenerate"), onClick = vm::regenerate)
+            SmallIcon(Glyphs.Refresh, tr("다시 생성", "Regenerate"), onClick = vm::regenerate)
             EscalateButton(vm)
         }
         Spacer(Modifier.weight(1f))
         val pages = message.versions.size + 1
         if (pages > 1) {
             val at = message.versionIndex
-            SmallIcon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, tr(
+            SmallIcon(Glyphs.KeyboardArrowLeft, tr(
                 "이전 답변",
                 "Previous answer",
             ), enabled = at > 0 && !vm.busy) { vm.showVersion(message, at - 1) }
             Meta("${at + 1}/$pages", strong = true)
-            SmallIcon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, tr("다음 답변", "Next answer"), enabled = at < pages - 1 && !vm.busy) {
+            SmallIcon(Glyphs.KeyboardArrowRight, tr("다음 답변", "Next answer"), enabled = at < pages - 1 && !vm.busy) {
                 vm.showVersion(message, at + 1)
             }
         }
     }
     if (editable && written && message.error != null && message.parallel == null) {
-        Box(Modifier.padding(horizontal = 6.dp)) { TextAction(tr("이어서 생성", "Continue"), onClick = vm::continueAnswer) }
+        Box(Modifier.padding(horizontal = Space.s)) { TextAction(tr("이어서 생성", "Continue"), onClick = vm::continueAnswer) }
     }
 }
 
@@ -219,23 +209,22 @@ private fun EscalateButton(vm: ChatViewModel) {
     var open by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     Box {
-        SmallIcon(Icons.Rounded.KeyboardDoubleArrowUp, tr("에스컬레이션", "Escalate")) { open = true }
+        SmallIcon(Glyphs.KeyboardDoubleArrowUp, tr("에스컬레이션", "Escalate")) { open = true }
         Menu(open, { open = false }) {
             val target = vm.settings.escalationModel
             if (target.isNotBlank()) {
                 val problem = vm.escalationProblem(target)
                 DropdownMenuItem(
                     {
-                        Column(Modifier.padding(vertical = 8.dp)) {
-                            Text(tr("에스컬레이션", "Escalate"), fontSize = 14.sp)
+                        Column(Modifier.padding(vertical = Space.m)) {
+                            Text(tr("에스컬레이션", "Escalate"), fontSize = TextSize.lead)
                             Meta(target.substringAfter('/'))
                             if (problem != null) {
                                 ErrorText(problem)
                             } else {
                                 val effort = vm.escalationEffort(target)?.let { tr("추론 $it", "reasoning $it") }
                                 val cost = vm.escalationCost(target)?.let { tr("입력 약 ${formatUsd(it)}", "input about ${formatUsd(it)}") }
-                                val pdf = tr("PDF 제외", "excl. PDF").takeIf { cost != null && vm.current.attachments.any { it.isPdf } }
-                                listOfNotNull(effort, cost, pdf).takeIf { it.isNotEmpty() }?.let { Meta(it.joinToString(" · ")) }
+                                listOfNotNull(effort, cost).takeIf { it.isNotEmpty() }?.let { Meta(it.joinToString(" · ")) }
                             }
                         }
                     },
@@ -247,12 +236,12 @@ private fun EscalateButton(vm: ChatViewModel) {
                 )
             }
             DropdownMenuItem(
-                { Text(tr("모델 직접 선택", "Choose a model"), fontSize = 14.sp) },
+                { Text(tr("모델 직접 선택", "Choose a model"), fontSize = TextSize.lead) },
                 {
                     open = false
                     choosing = true
                 },
-                Modifier.height(48.dp),
+                Modifier.height(Touch.full),
             )
         }
         ModelDropdown(vm, choosing, "", { choosing = false }, onSelect = vm::escalate)
@@ -263,11 +252,11 @@ private fun EscalateButton(vm: ChatViewModel) {
 private fun Reasoning(text: String) {
     var open by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).card().clickable { open = !open }.padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = Space.l).card().clickable { open = !open }.padding(horizontal = Space.l, vertical = Space.m),
+        verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
         Meta(tr("추론 과정 · ${text.length}자 · ${if (open) "접기" else "펼치기"}", "Reasoning · ${text.length} chars · ${if (open) "hide" else "show"}"))
-        if (open) Text(text, fontSize = 13.sp, lineHeight = 20.sp, color = Palette.Muted)
+        if (open) Text(text, fontSize = TextSize.body, lineHeight = TextSize.body.reading, color = Palette.Muted)
     }
 }
 
@@ -283,7 +272,7 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
         highlight(expandTabs(revealHidden(shown.joinToString("\n")), code.language), code.language) to lines.size
     }
     val hidden = remember(code) { hiddenCount(code.code) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).card()) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.l).card()) {
         CardHeader(code.language.ifEmpty { "code" }, if (total > CARD_LINES) tr(
             "${total}줄 중 ${CARD_LINES}줄",
             "$CARD_LINES of $total lines",
@@ -291,10 +280,10 @@ private fun CodeCard(code: Segment.Code, onOpen: (Segment.Code) -> Unit) {
             TextAction(tr("복사", "Copy")) { copy(code.code) }
             TextAction(tr("Artifacts 열기", "Open in Artifacts"), enabled = code.closed) { onOpen(code) }
         }
-        if (hidden > 0) HiddenWarning(hidden, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp))
+        if (hidden > 0) HiddenWarning(hidden, Modifier.padding(start = Space.l, end = Space.l, bottom = Space.m))
         Text(
             preview,
-            Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+            Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.l, end = Space.l, bottom = Space.l),
             fontFamily = JetBrainsMono,
             fontSize = LocalLayout.current.codeSize,
             lineHeight = LocalLayout.current.codeLine,
@@ -316,12 +305,12 @@ fun HiddenWarning(count: Int, modifier: Modifier = Modifier) =
 fun TerminalBox(text: String, title: String = "TCP", copied: String = text, footer: @Composable () -> Unit = {}) {
     val copy = rememberCopy()
     val shown = remember(text) { markProblems(text, lastLineOnly = true) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).card()) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.l).card()) {
         CardHeader(title) { TextAction(tr("복사", "Copy")) { copy(copied) } }
         SelectionContainer {
             Text(
                 shown,
-                Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.l, end = Space.l, bottom = Space.l),
                 fontFamily = JetBrainsMono,
                 fontSize = LocalLayout.current.codeSize,
                 lineHeight = LocalLayout.current.codeLine,
@@ -335,9 +324,9 @@ fun TerminalBox(text: String, title: String = "TCP", copied: String = text, foot
 /** 이름은 왼쪽에, 동작은 오른쪽에 두는 카드의 머리 */
 @Composable
 fun CardHeader(title: String, note: String = "", actions: @Composable RowScope.() -> Unit) =
-    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontFamily = JetBrainsMono, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Palette.Muted, maxLines = 1)
-        Meta(note, Modifier.weight(1f).padding(start = 8.dp))
+    Row(Modifier.fillMaxWidth().padding(start = Space.l, end = Space.s, top = Space.xxs), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontFamily = JetBrainsMono, fontSize = TextSize.small, fontWeight = FontWeight.Medium, color = Palette.Muted, maxLines = 1)
+        Meta(note, Modifier.weight(1f).padding(start = Space.m))
         actions()
     }
 

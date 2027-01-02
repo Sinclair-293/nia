@@ -14,6 +14,7 @@ import com.nodus.app.logic.ReasoningEffort
 import com.nodus.app.logic.RefusalDetector
 import com.nodus.app.logic.SearchMode
 import com.nodus.app.logic.SpendPlanner
+import com.nodus.app.logic.WebSearch
 import com.nodus.app.logic.find
 import com.nodus.app.logic.formatUsd
 import com.nodus.app.logic.reasoningFor
@@ -54,14 +55,18 @@ internal data class Options(
     val reasoning: ReasoningChoice,
     /** 검색할지를 모델에게 맡긴다. 빼면 질문마다 한 번 검색한다. */
     val searchTool: Boolean,
+    /** 웹 문서도 읽게 한다. 거부당하면 검색까지 빼고, 질문마다 검색하는 방식으로 바꾸지 않는다. */
+    val pages: Boolean = false,
 ) {
     /** 거부당한 항목만 뺀다. 그런 항목 때문에 난 오류가 아니면 null이다. */
     fun without(e: ApiException): Options? {
         fun rejected(names: String, vararg codes: Int = intArrayOf(400)) =
             e.code in codes && Regex(names, RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty())
         return when {
+            // 크레딧이 없으면 402, 작업 공간에서 도구를 막았으면 403이 난다. 웹 없이도 일은 할 수 있다.
+            pages && (e.code == 402 || e.code == 403 || rejected(TOOLS, 400, 404)) -> copy(searchTool = false, pages = false)
             // 도구를 지원하는 제공사가 지금 없으면 404가 난다.
-            searchTool && rejected("\\btools?\\b|tool_|server_tools|web_search", 400, 404) -> copy(searchTool = false, caching = false)
+            searchTool && rejected(TOOLS, 400, 404) -> copy(searchTool = false, caching = false)
             // 일부 모델은 temperature/top_p나 둘의 동시 지정을 거부한다.
             sampling && rejected("temperature|top_p|sampling") -> copy(sampling = false)
             caching && rejected("cache_control|session_id") -> copy(caching = false)
@@ -70,6 +75,10 @@ internal data class Options(
             reasoning != ReasoningChoice.Default && rejected("reasoning|effort|thinking") -> copy(reasoning = ReasoningChoice.Default)
             else -> null
         }
+    }
+
+    private companion object {
+        const val TOOLS = "\\btools?\\b|tool_|server_tools|web_search|web_fetch"
     }
 }
 
@@ -102,7 +111,13 @@ class AnswerGenerator(
 
     /** 모델이 거절하고 [models]에 예비 모델이 있으면 첫 예비 모델로 한 번 더 받는다. */
     private suspend fun receive(sessionId: String, models: List<String>, plan: SpendPlanner.Plan.Send, turn: Turn) {
-        val settings = config.settings.let { if (turn.review) FollowUp.reviewSettings(it) else it }
+        val wanted = catalog.searchSettings(
+            config.settings.let { if (turn.review) FollowUp.reviewSettings(it) else it },
+            chats.messages(sessionId),
+            models,
+            more = turn.base != null,
+        )
+        val settings = affordSearch(sessionId, wanted, turn)
         val primary = models.first()
         val fallbacks = if (plan.alone) emptyList() else models.drop(1)
         val first = Attempt(settings, sessionId, primary, fallbacks, plan, turn).run()
@@ -119,6 +134,20 @@ class AnswerGenerator(
             ))
         }
         Attempt(settings, sessionId, fallback, emptyList(), next, turn).run()
+    }
+
+    /** 검색할 돈이 없으면 검색을 끈 설정을 돌려주고, 질문이었으면 검색하지 않았다고 대화에 적는다. */
+    private fun affordSearch(sessionId: String, settings: AppSettings, turn: Turn): AppSettings {
+        if (settings.searchMode == SearchMode.OFF || WebSearch.searches(spending.available) > 0) return settings
+        val messages = chats.messages(sessionId)
+        val notice = tr(
+            "잔액이나 남은 사용 한도가 부족해 웹을 검색하지 않고 답합니다. 웹 검색은 무료 모델에서도 요금이 듭니다.",
+            "Answering without a web search because your balance or remaining usage limit is too low. Web searches cost money even with free models.",
+        )
+        // 다시 생성할 때마다 같은 안내를 쌓지 않는다.
+        val told = messages.takeLastWhile { it.role != Role.USER }.any { it.role == Role.NOTICE && it.content == notice }
+        if (WebSearch.asked(messages, more = turn.base != null) && !told) chats.append(sessionId, ChatMessage(role = Role.NOTICE, content = notice))
+        return settings.copy(webSearch = SearchMode.OFF.name)
     }
 
     /** 다시 생성하거나 검토를 맡긴 답변이 내용 없이 끝났으면 이전 답변으로 되돌리고 이유를 알린다. */
@@ -150,6 +179,7 @@ class AnswerGenerator(
         private val info = catalog.find(model)
         private val system = PromptBuilder.build(settings, config.personalization, config.autoRun())
         private val history = chats.messages(sessionId) + turn.extra
+        private val asked = WebSearch.asked(chats.messages(sessionId), more = turn.base != null)
 
         /**
          * 서버가 이미지를 못 읽는 예비 모델로 넘기면 오류가 나므로 그런 모델은 목록에서 뺀다.
@@ -225,7 +255,8 @@ class AnswerGenerator(
 
         private fun requestBody(options: Options): JsonObject {
             val request = ChatRequest.build(
-                settings = settings,
+                // 모델이 도구를 거부했어도, 질문이 아닌 것으로는 검색하지 않는다.
+                settings = if (options.searchTool || asked) settings else settings.copy(webSearch = SearchMode.OFF.name),
                 model = model,
                 fallbacks = routed,
                 systemPrompt = system,
@@ -258,8 +289,8 @@ class AnswerGenerator(
                     chats.replaceEverywhere(messageId) { it.plusCost(late) }
                 }
             }
-            // 검색 결과와 PDF는 앱이 셀 수 없으므로 그런 요청으로는 보정하지 않는다.
-            val countable = settings.searchMode == SearchMode.OFF && history.none { m -> m.attachments.any { it.isPdf || it.isImage } }
+            // 검색 결과는 앱이 셀 수 없으므로 그런 요청으로는 보정하지 않는다.
+            val countable = settings.searchMode == SearchMode.OFF && history.none { m -> m.attachments.any { it.isImage } }
             val actual = answer.promptTokens
             if (actual != null && countable && sameModel(answer.served, model)) tokens.learn(model, system, history, actual)
         }

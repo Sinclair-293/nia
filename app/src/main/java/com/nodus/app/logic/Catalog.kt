@@ -84,16 +84,12 @@ fun priceRuleLabel(model: ModelInfo): String? {
     return (tiers + timed).joinToString(" · ").ifEmpty { null }
 }
 
-/** 룰렛이 고를 수 있는 모델: 목록의 모델 중 지금 쓸 수 있는 것에서 현재 모델과 곧 종료될 모델을 뺀다. */
-fun rouletteCandidates(models: List<ModelInfo>, current: String): List<ModelInfo> =
-    models.filter { !it.restricted && it.expires.isEmpty() && it.id != current }
-
 fun List<ModelInfo>.find(slug: String): ModelInfo? =
     slug.trim().removeSuffix(":online").let { id -> firstOrNull { it.id == id } }
 
 /** 지금 시각에 짧은 요청에 적용되는 100만 토큰당 가격 */
 fun priceLabel(model: ModelInfo): String {
-    val (input, output) = model.rate(0) ?: return tr("가격 변동", "Variable price")
+    val (input, output) = model.rate(0) ?: return if (isEndpointModel(model.id)) tr("요금 정보 없음", "No price information") else tr("가격 변동", "Variable price")
     return when {
         input == 0.0 && output == 0.0 -> tr("무료", "Free")
         else -> tr(
@@ -208,7 +204,8 @@ object SpendPlanner {
         val rates = known.mapNotNull { it.rate((inputTokens * INPUT_MARGIN).toInt()) }
         val inputPrice = rates.maxOfOrNull { it.first } ?: return asIs
         val price = rates.maxOf { it.second }
-        if (available == null) return asIs
+        // 무료면 잔액이 마이너스여도 막지 않는다. OpenRouter가 받아 줄 수도 있고, 거절해도 돈은 들지 않는다.
+        if (available == null || inputPrice == 0.0 && price == 0.0) return asIs
         val left = available - inputTokens * INPUT_MARGIN * inputFactor * inputPrice
         if (left < 0) return Plan.Insufficient
         if (price == 0.0) return asIs

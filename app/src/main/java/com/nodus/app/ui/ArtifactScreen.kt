@@ -25,11 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -76,8 +71,7 @@ import kotlinx.coroutines.withContext
 private enum class ArtifactTab(private val ko: String, private val en: String) {
     VIEW("코드 보기", "View"),
     EDIT("직접 편집", "Edit"),
-    PREVIEW("웹/3D 미리보기", "Web/3D preview"),
-    CONSOLE("콘솔 실행", "Console");
+    PREVIEW("웹/3D 미리보기", "Web/3D preview");
 
     val label: String get() = tr(ko, en)
 }
@@ -86,22 +80,25 @@ private enum class ArtifactTab(private val ko: String, private val en: String) {
 fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
     BackHandler(onBack = vm::closeArtifact)
     val document = remember(state.code) { ArtifactPreview.document(state.language, state.code) }
-    // AI가 쓴 코드는 인터넷에 연결할 수 있으므로 사용자가 미리보기나 콘솔을 누르기 전에는 실행하지 않는다.
+    // AI가 쓴 코드는 인터넷에 연결할 수 있으므로 사용자가 미리보기를 누르기 전에는 실행하지 않는다.
     var tab by remember(state) { mutableStateOf(ArtifactTab.VIEW) }
     var reload by remember(state) { mutableIntStateOf(0) }
     var hideMachineCode by rememberSaveable { mutableStateOf(false) }
-    val context = LocalContext.current
-    val runner = remember(state) { ConsoleRunner(context, state.storageKey) }
     val copy = rememberCopy()
     val save = rememberSave()
     val focus = LocalFocusManager.current
     LaunchedEffect(tab) {
         if (tab != ArtifactTab.EDIT) focus.clearFocus()
-        if (tab == ArtifactTab.PREVIEW || tab == ArtifactTab.CONSOLE) vm.onSandboxUsed()
+        if (tab == ArtifactTab.PREVIEW) vm.onSandboxUsed()
     }
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
+            if (state.isSsh && vm.sshCovered) {
+                SmallIcon(Glyphs.Close, tr("닫기", "Close"), onClick = vm::closeArtifact)
+                Box(Modifier.padding(Space.l)) { LockedBlock(vm) }
+                return@Column
+            }
             BoxWithConstraints {
                 // S24+ 세로 폭에서는 글자 버튼까지 넣으면 제목이 보이지 않아 아래 줄로 내린다.
                 val narrow = maxWidth < 480.dp
@@ -110,27 +107,27 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                     TextAction("GitHub Push", onClick = vm::pushArtifact)
                 }
                 Column {
-                    Row(Modifier.height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SmallIcon(Icons.Rounded.Close, tr("닫기", "Close"), onClick = vm::closeArtifact)
+                    Row(Modifier.height(Space.bar).padding(horizontal = Space.s), verticalAlignment = Alignment.CenterVertically) {
+                        SmallIcon(Glyphs.Close, tr("닫기", "Close"), onClick = vm::closeArtifact)
                         Text(
                             state.title + if (state.modified) tr(" (수정됨)", " (edited)") else "",
-                            Modifier.weight(1f).padding(horizontal = 8.dp),
+                            Modifier.weight(1f).padding(horizontal = Space.m),
                             fontFamily = JetBrainsMono,
                             fontWeight = FontWeight.Medium,
-                            fontSize = 14.sp,
+                            fontSize = TextSize.lead,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (!narrow) actions()
                         if (tab == ArtifactTab.PREVIEW && document != null) {
-                            SmallIcon(Icons.Rounded.Refresh, tr("미리보기 새로고침", "Refresh preview")) { reload++ }
+                            SmallIcon(Glyphs.Refresh, tr("미리보기 새로고침", "Refresh preview")) { reload++ }
                         }
-                        SmallIcon(Icons.Rounded.Download, tr("Download 폴더에 저장", "Save to Download folder")) {
+                        SmallIcon(Glyphs.Download, tr("Download 폴더에 저장", "Save to Download folder")) {
                             save(state.link?.name ?: artifactFileName(state.language, LocalDateTime.now()), state.code)
                         }
-                        SmallIcon(Icons.Rounded.ContentCopy, tr("코드 복사", "Copy code")) { copy(state.code) }
+                        SmallIcon(Glyphs.ContentCopy, tr("코드 복사", "Copy code")) { copy(state.code) }
                     }
-                    if (narrow) Row(Modifier.padding(start = 8.dp)) { actions() }
+                    if (narrow) Row(Modifier.padding(start = Space.m)) { actions() }
                 }
             }
             Row(Modifier.fillMaxWidth()) {
@@ -138,38 +135,36 @@ fun ArtifactScreen(vm: ChatViewModel, state: ArtifactState) {
                     Column(Modifier.weight(1f).clickable { tab = item }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             item.label,
-                            Modifier.padding(horizontal = 2.dp, vertical = 12.dp),
+                            Modifier.padding(horizontal = Space.xxs, vertical = Space.l),
                             autoSize = TextAutoSize.StepBased(8.sp, LocalLayout.current.actionSize, 0.5.sp),
-                            lineHeight = 16.sp,
+                            lineHeight = LocalLayout.current.actionSize.tight,
                             fontWeight = if (item == tab) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
                             color = if (item == tab) Palette.Text else Palette.Faint,
                         )
-                        Box(Modifier.fillMaxWidth().height(2.dp).background(if (item == tab) Palette.Highlight else Palette.Background))
+                        Box(Modifier.fillMaxWidth().height(Space.xxs).background(if (item == tab) Palette.Highlight else Palette.Background))
                     }
                 }
             }
             HorizontalDivider()
             val hidden = remember(state.code) { hiddenCount(state.code) }
-            if (hidden > 0) HiddenWarning(hidden, Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+            if (hidden > 0) HiddenWarning(hidden, Modifier.padding(horizontal = Space.l, vertical = Space.m))
             Box(Modifier.weight(1f)) {
-                ConsoleHost(runner)
                 when (tab) {
                     ArtifactTab.VIEW -> CodeView(state, hideMachineCode) { hideMachineCode = it }
                     ArtifactTab.EDIT -> CodeEditor(state)
                     ArtifactTab.PREVIEW -> if (document != null) {
                         key(reload, document) { WebPreview(document, state.storageKey, dialogs = { !vm.covered }) }
                     } else {
-                        Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+                        Box(Modifier.fillMaxSize().padding(Space.xl), Alignment.Center) {
                             Text(
                                 tr("미리보기 지원 형식: HTML, SVG, JavaScript(Three.js)", "Preview supports HTML, SVG, and JavaScript (Three.js)"),
                                 textAlign = TextAlign.Center,
-                                fontSize = 13.sp,
+                                fontSize = TextSize.body,
                                 color = Palette.Muted,
                             )
                         }
                     }
-                    ArtifactTab.CONSOLE -> ConsoleTab(state, runner, vm::analyzeArtifactError)
                 }
             }
         }
@@ -212,17 +207,17 @@ private fun CodeView(state: ArtifactState, hideMachineCode: Boolean, onHideMachi
     }
     Column(Modifier.fillMaxSize().background(Palette.Background)) {
         if (hasMachineCode) {
-            Row(Modifier.padding(start = 8.dp)) {
+            Row(Modifier.padding(start = Space.m)) {
                 TextAction(if (hide) tr("기계어 보기", "Show machine code") else tr("기계어 숨기기", "Hide machine code")) { onHideMachineCode(!hide) }
             }
         }
         SelectionContainer {
-            LazyColumn(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(vertical = 10.dp)) {
+            LazyColumn(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(vertical = Space.m)) {
                 itemsIndexed(lines) { index, line ->
                     Row {
                         Text(
                             "${source[index].number}",
-                            Modifier.width(48.dp).padding(end = 12.dp),
+                            Modifier.width(LINE_NUMBER_WIDTH).padding(end = Space.l),
                             color = Palette.Faint,
                             fontFamily = JetBrainsMono,
                             fontSize = LocalLayout.current.codeSize,
@@ -231,7 +226,7 @@ private fun CodeView(state: ArtifactState, hideMachineCode: Boolean, onHideMachi
                         )
                         Text(
                             line,
-                            Modifier.padding(end = 16.dp),
+                            Modifier.padding(end = Space.l),
                             fontFamily = JetBrainsMono,
                             fontSize = LocalLayout.current.codeSize,
                             lineHeight = LocalLayout.current.codeLine,
@@ -257,7 +252,7 @@ private fun WebPreview(document: String, storageKey: String, dialogs: () -> Bool
                 ErrorText(tr(
                     "미리보기가 응답하지 않아 종료되었습니다. 새로고침하면 다시 실행됩니다.",
                     "The preview stopped responding and was closed. Refresh to run it again.",
-                ), Modifier.padding(24.dp))
+                ), Modifier.padding(Space.xl))
             }
         } else {
             AndroidView(
@@ -287,12 +282,12 @@ private fun WebPreview(document: String, storageKey: String, dialogs: () -> Bool
         if (errors.isNotEmpty()) {
             HorizontalDivider()
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 120.dp).background(Palette.Surface)
-                    .verticalScroll(rememberScrollState()).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.fillMaxWidth().heightIn(max = Width.name * LONG).background(Palette.Surface)
+                    .verticalScroll(rememberScrollState()).padding(Space.l),
+                verticalArrangement = Arrangement.spacedBy(Space.s),
             ) {
                 errors.forEach {
-                    Text(it, color = Palette.Error, fontFamily = JetBrainsMono, fontSize = 11.sp, lineHeight = 16.sp)
+                    Text(it, color = Palette.Error, fontFamily = JetBrainsMono, fontSize = TextSize.small, lineHeight = TextSize.small.reading)
                 }
             }
         }

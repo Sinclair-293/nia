@@ -17,8 +17,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
 import com.nodus.app.logic.DataPolicy
 import com.nodus.app.logic.formatUsd
@@ -34,10 +32,10 @@ fun OpenRouterKeySection(vm: ChatViewModel) {
         if (s.apiKey.isBlank() || changingKey) {
             ApiKeyForm(vm, onSaved = { changingKey = false })
         } else {
-            Text(tr("등록됨 …${s.apiKey.takeLast(4)}", "Registered …${s.apiKey.takeLast(4)}"), fontFamily = JetBrainsMono, fontSize = 14.sp)
+            Text(tr("등록됨 …${s.apiKey.takeLast(4)}", "Registered …${s.apiKey.takeLast(4)}"), fontFamily = JetBrainsMono, fontSize = TextSize.lead)
         }
         if (s.apiKey.isNotBlank()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
                 SoftButton({ changingKey = !changingKey }) { Text(if (changingKey) tr("취소", "Cancel") else tr("변경", "Change")) }
                 SoftButton(vm::removeApiKey) { Text(tr("삭제", "Delete")) }
             }
@@ -99,8 +97,8 @@ fun DataPolicySection(vm: ChatViewModel) {
             "If no provider qualifies, nothing is sent and an error is shown. Provider policies are as classified by OpenRouter.",
         ))
         Hint(tr(
-            "웹 검색과 유료 PDF OCR을 맡는 회사, 위에 등록한 Anthropic·OpenAI 키로 직접 연결하는 모델에는 적용되지 않습니다.",
-            "This does not apply to the companies that handle web search and paid PDF OCR, or to models connected directly with the Anthropic or OpenAI keys above.",
+            "웹 검색을 맡는 회사, 위에 등록한 AI 서버와 Anthropic·OpenAI 키로 직접 연결하는 모델에는 적용되지 않습니다.",
+            "This does not apply to the company that handles web search, or to models on the AI servers above or connected directly with the Anthropic or OpenAI keys.",
         ))
         SoftButton(openPrivacy) { Text(tr("OpenRouter 계정 설정", "OpenRouter account settings")) }
     }
@@ -116,8 +114,8 @@ fun CreditsSection(vm: ChatViewModel) {
                 vm.balance?.let { formatUsd(it.remaining) } ?: tr("확인 안 됨", "Not checked"),
                 fontFamily = JetBrainsMono,
                 fontWeight = FontWeight.Medium,
-                fontSize = 22.sp,
-                lineHeight = 30.sp,
+                fontSize = TextSize.big,
+                lineHeight = TextSize.big.tight,
                 color = if (vm.balance?.let { it.remaining <= 0 } == true) Palette.Error else Palette.Text,
             )
         }
@@ -125,7 +123,7 @@ fun CreditsSection(vm: ChatViewModel) {
             " (마지막으로 확인한 잔액 표시)",
             " (showing the last known balance)",
         ) else "") }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
             SoftButton(vm::refreshBalance) { Text(tr("새로고침", "Refresh")) }
             SoftButton(openTopUp) { Text(tr("충전", "Top up")) }
         }
@@ -137,11 +135,11 @@ fun CreditsSection(vm: ChatViewModel) {
 fun LimitsSection(vm: ChatViewModel) {
     val s = vm.settings
     Section(tr("사용 한도", "Usage limits")) {
-        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.xxl)) {
             listOf(tr("오늘 사용", "Used today") to vm.usage.today, tr("누적 사용", "Used in total") to vm.usage.total).forEach { (label, amount) ->
                 Column {
                     Hint(label)
-                    Text(formatUsd(amount), fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium, fontSize = 18.sp, lineHeight = 26.sp)
+                    Text(formatUsd(amount), fontFamily = JetBrainsMono, fontWeight = FontWeight.Medium, fontSize = TextSize.head, lineHeight = TextSize.head.tight)
                 }
             }
         }
@@ -150,7 +148,7 @@ fun LimitsSection(vm: ChatViewModel) {
             tr("한도 도달 시 전송 차단 · 남은 한도에 맞춰 답변 길이 제한", "Blocks sending when a limit is reached · limits answer length to what is left"),
             s.budgetLock,
         ) { v -> vm.updateSettings { it.copy(budgetLock = v) } }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
             NumberField(tr("일일 한도 ($)", "Daily limit ($)"), s.dailyLimit.toString(), Modifier.weight(1f)) { text ->
                 parseLimit(text)?.let { v -> vm.updateSettings { it.copy(dailyLimit = v) } } != null
             }
@@ -171,7 +169,7 @@ fun LimitsSection(vm: ChatViewModel) {
 fun ApiKeyForm(vm: ChatViewModel, onSaved: () -> Unit = {}) {
     var key by remember { mutableStateOf("") }
     DisposableEffect(vm) { onDispose(vm::clearKeyError) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.l)) {
         Field(
             value = key,
             onValueChange = { key = it },
@@ -214,9 +212,9 @@ private fun ProviderKeyForm(vm: ChatViewModel, provider: Provider) {
         Text(tr(
             "${provider.label} 등록됨 …${saved.takeLast(4)}",
             "${provider.label} registered …${saved.takeLast(4)}",
-        ), fontFamily = JetBrainsMono, fontSize = 14.sp)
+        ), fontFamily = JetBrainsMono, fontSize = TextSize.lead)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
         if (saved.isEmpty() || changing) {
             SoftButton({
                 vm.saveProviderKey(provider, key) {

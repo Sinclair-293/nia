@@ -13,6 +13,7 @@ import com.nodus.app.logic.Pieces
 import com.nodus.app.logic.find
 import com.nodus.app.logic.makeTitle
 import com.nodus.app.tr
+import kotlinx.coroutines.flow.StateFlow
 
 /** 갈라진 대화의 제목 뒤에 붙는 표시. 제목은 만들 때의 언어로 남는다. */
 private val branchSuffixes = listOf(" (분기)", " (branch)")
@@ -31,6 +32,14 @@ class Conversations(private val store: SessionStore, private val defaultModel: (
 
     /** 읽지 못한 대화 파일이 있었는지 */
     val damaged: Boolean get() = store.damaged
+
+    /** 저장하지 못한 대화가 있는지 */
+    val unsaved: StateFlow<Boolean> get() = store.unsaved
+
+    fun retrySaving() = store.retry()
+
+    /** 미뤄 둔 저장을 지금 한다. */
+    fun flush() = store.flush()
 
     /** 어느 대화에든 붙어 있는 첨부 파일의 ID */
     val attachmentIds: Set<String>
@@ -66,6 +75,9 @@ class Conversations(private val store: SessionStore, private val defaultModel: (
         moveToFront(titled.copy(messages = titled.messages + message, updatedAt = System.currentTimeMillis()))
         persist(sessionId)
     }
+
+    /** 지금 대화에 앱의 안내를 적는다. AI에게는 보내지 않는다. */
+    fun addNotice(text: String) = append(current.id, ChatMessage(role = Role.NOTICE, content = text))
 
     /** 목록의 맨 앞에 둔다. 아직 목록에 없는 대화면 넣는다. */
     fun moveToFront(session: ChatSession) {

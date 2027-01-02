@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,8 +32,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nodus.app.ChatViewModel
+import com.nodus.app.Screen
 import com.nodus.app.data.Role
 import com.nodus.app.logic.Netcat
 import com.nodus.app.logic.Ssh
@@ -58,13 +59,16 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
     val session = vm.current
     val messages = session.messages
     if (messages.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-            if (vm.keyMissing) ApiKeyForm(vm)
+        Column(Modifier.fillMaxSize().padding(padding).padding(Space.l)) {
+            if (vm.keyMissing) {
+                ApiKeyForm(vm)
+                TextButton({ vm.screen = Screen.SETTINGS }) { Text(tr("내 PC·Hugging Face·Google 등 다른 AI 서버 쓰기", "Use another AI server (your PC, Hugging Face, Google)")) }
+            }
             if (session.temporary) {
                 Text(tr(
                     "임시 대화 · 저장되지 않으며 다른 대화로 이동하면 삭제됩니다.",
                     "Temporary chat · not saved, and deleted when you switch to another chat.",
-                ), fontSize = 13.sp, lineHeight = 20.sp, color = Palette.Muted)
+                ), fontSize = TextSize.body, lineHeight = TextSize.body.reading, color = Palette.Muted)
             }
         }
         return
@@ -92,8 +96,8 @@ private fun MessageList(vm: ChatViewModel, padding: PaddingValues) {
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
         state = list,
-        contentPadding = PaddingValues(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(vertical = Space.l),
+        verticalArrangement = Arrangement.spacedBy(Space.l),
     ) {
         items(messages, key = { it.id }) { message ->
             val isLast = message.id == last.id

@@ -5,7 +5,7 @@ import com.nodus.app.tr
 import java.math.BigInteger
 import java.util.Locale
 
-private val command = Regex("""^/(hex|offset)(?:\s+(.*))?$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val command = Regex("""^/(hex|offset)(?:\s(.*))?$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 private val decimal = Regex("""[+-]?[0-9]+""")
 private val prefixedHex = Regex("""([+-]?)0[xX]([0-9a-fA-F]+)""")
 private val hexadecimal = Regex("""(?:0[xX])?[0-9a-fA-F]{1,16}""")
@@ -13,6 +13,7 @@ private val maxUnsigned = BigInteger.ONE.shiftLeft(64) - BigInteger.ONE
 private val minSigned = -BigInteger.ONE.shiftLeft(63)
 private val maxUnsigned32 = BigInteger.ONE.shiftLeft(32) - BigInteger.ONE
 private val minSigned32 = -BigInteger.ONE.shiftLeft(31)
+private const val MAX_DIGITS = 1000
 
 /** /hex, /offset을 기기 안에서 계산한다. 이 명령이 아니면 null이다. */
 fun runLocalCommand(input: String): String? {
@@ -23,6 +24,8 @@ fun runLocalCommand(input: String): String? {
 }
 
 private fun hex(args: List<String>): String {
+    // 수십만 자리 수는 바꾸는 데 오래 걸려 화면이 멈춘다.
+    if (args.any { it.length > MAX_DIGITS }) return tr("오류: 숫자가 너무 깁니다. 최대 ${MAX_DIGITS}자입니다.", "Error: The number is too long. The limit is $MAX_DIGITS characters.")
     val value = args.singleOrNull()?.let(::parseInteger)
         ?: return tr(
             "오류: 정수 하나를 입력하세요. 16진수는 0x를 붙입니다.\n사용법: /hex <10진수 또는 0x 16진수>",

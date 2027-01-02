@@ -68,13 +68,6 @@ fun EditSnapshot.insert(insertion: String): EditSnapshot {
 
 fun lineNumbers(text: String): String = (1..text.count { it == '\n' } + 1).joinToString("\n")
 
-/** 콘솔에서 실행할 수 있으면 실행기 이름, 아니면 null. */
-fun consoleRuntime(language: String): String? = when (language) {
-    "python", "py", "python3" -> "python"
-    "javascript", "js", "mjs", "node" -> "javascript"
-    else -> null
-}
-
 fun artifactFileName(language: String, now: LocalDateTime): String {
     return "artifact_${now.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))}.${extensionFor(language)}"
 }
@@ -91,12 +84,6 @@ object ErrorAnalysis {
     private const val MAX_LOG = 8000
 
     fun fromLog(log: String): String = "$INSTRUCTION\n\n${block(log)}"
-
-    fun fromCode(language: String, code: String, log: String): String =
-        tr(
-            "$INSTRUCTION\n\n[코드]\n${fencedAs(code, language)}\n\n[에러 로그]\n${block(log)}",
-            "$INSTRUCTION\n\n[Code]\n${fencedAs(code, language)}\n\n[Error log]\n${block(log)}",
-        )
 
     /** 오류의 핵심은 보통 끝에 있으므로 길면 앞부분을 버린다. */
     private fun block(log: String): String {

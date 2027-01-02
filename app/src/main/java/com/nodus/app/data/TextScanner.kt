@@ -5,29 +5,19 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.core.content.FileProvider
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.Text
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.TextRecognizerOptionsInterface
-import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import com.nodus.app.logic.OcrLine
+import com.nodus.app.Outside
 import com.nodus.app.logic.hasHangul
 import com.nodus.app.logic.layoutOcr
 import com.nodus.app.tr
 import java.io.File
 import java.io.IOException
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlin.math.hypot
 import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
-/** 앱에 들어 있는 ML Kit 모델로 사진 속 글자를 읽는다. 사진은 기기 밖으로 나가지 않는다. */
-class TextScanner(private val context: Context) {
+/** 카메라나 갤러리의 사진에서 글자를 읽어, 줄과 들여쓰기를 되살린 글로 만든다. */
+class TextScanner(private val context: Context, private val reader: TextReader = Outside.textReader) {
     private val photo = File(context.cacheDir, "ocr/capture.jpg")
 
     /** 카메라 앱이 사진을 써 넣을 주소. 앱이 종료됐다가 돌아와도 같은 파일을 가리킨다. */
@@ -44,9 +34,9 @@ class TextScanner(private val context: Context) {
     suspend fun scan(uri: Uri): String = withContext(Dispatchers.IO) {
         try {
             val bitmap = decode(uri)
-            val korean = recognize(bitmap, KoreanTextRecognizerOptions.Builder().build())
+            val korean = reader.read(context, bitmap, korean = true)
             // 한글이 없는 코드나 로그는 영문 전용 모델의 결과를 쓴다.
-            val lines = if (hasHangul(korean)) korean else recognize(bitmap, TextRecognizerOptions.DEFAULT_OPTIONS).ifEmpty { korean }
+            val lines = if (hasHangul(korean)) korean else reader.read(context, bitmap, korean = false).ifEmpty { korean }
             layoutOcr(lines)
         } catch (e: IOException) {
             throw IOException(tr("이미지를 읽을 수 없습니다. ${e.message.orEmpty()}", "Could not read the image. ${e.message.orEmpty()}").trim(), e)
@@ -77,31 +67,6 @@ class TextScanner(private val context: Context) {
                 )
             }
         }
-
-    private suspend fun recognize(bitmap: Bitmap, model: TextRecognizerOptionsInterface): List<OcrLine> {
-        OfflineMlKit.start(context)
-        val recognizer = TextRecognition.getClient(model)
-        return try {
-            val text = suspendCancellableCoroutine<Text> { continuation ->
-                recognizer.process(InputImage.fromBitmap(bitmap, 0))
-                    .addOnSuccessListener { continuation.resume(it) }
-                    .addOnFailureListener { continuation.resumeWithException(IOException(tr(
-                        "OCR 실패: ${it.message}",
-                        "OCR failed: ${it.message}",
-                    ), it)) }
-            }
-            text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
-                val p = line.cornerPoints?.takeIf { it.size == 4 } ?: return@mapNotNull null
-                OcrLine(
-                    line.text,
-                    p[0].x.toFloat(), p[0].y.toFloat(), p[1].x.toFloat(), p[1].y.toFloat(),
-                    hypot((p[3].x - p[0].x).toFloat(), (p[3].y - p[0].y).toFloat()),
-                )
-            }
-        } finally {
-            recognizer.close()
-        }
-    }
 
     private companion object {
         const val MAX_PIXELS = 16_000_000.0
